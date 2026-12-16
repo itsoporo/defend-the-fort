@@ -138,9 +138,22 @@ function Orders.issue(team: number, target: BasePart?, pos: Vector3?, attackMove
 		if #miners > 0 then
 			send({ type = "Build", unitIds = miners, structureId = targetId }, at)
 		end
-	elseif targetTeam == team and target:GetAttribute("TypeId") == "Keep" then
-		send({ type = "Garrison", unitIds = ids, structureId = targetId }, at)
-	elseif targetTeam == team then -- own tower / wall / outpost: walk to it
+	elseif targetTeam == team and target:GetAttribute("GarrisonCount") ~= nil then -- own keep or tower
+		local who = ids
+		if target:GetAttribute("TypeId") ~= "Keep" then -- towers only take ranged units
+			who = {}
+			for _, id in ids do
+				local part = unitsFolder:FindFirstChild(tostring(id))
+				local def = part and UnitDefs[part:GetAttribute("TypeId")]
+				if def and def.ranged then
+					table.insert(who, id)
+				end
+			end
+		end
+		if #who > 0 then
+			send({ type = "Garrison", unitIds = who, structureId = targetId }, at)
+		end
+	elseif targetTeam == team then -- own stakes / post / wall / outpost: walk to it
 		send({ type = "Move", unitIds = ids, position = at }, at)
 	else
 		send({ type = "Attack", unitIds = ids, targetId = targetId }, at)

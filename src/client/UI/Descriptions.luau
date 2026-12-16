@@ -74,22 +74,73 @@ function Descriptions.unit(unitType: string): Entry
 	return { title = def.name, text = table.concat(lines, "\n") }
 end
 
-local STRUCTURE_TEXT = {
-	Tower = "Shoots enemies that come in range. Good over a wall or guarding miners.",
-	Wall = "Blocks enemy ground units until they break it. Your own troops walk through. Drag to lay a run.",
-	Outpost = "Forward drop-off: miners unload here instead of walking back to the keep.",
+-- The defence line. Each returns its lines; every number comes from Config.Game.Structures.
+local S = Game.Structures
+local STRUCTURE_TEXT: { [string]: () -> { string } } = {
+	Stakes = function()
+		return {
+			"Cheap sharpened stakes. Blocks enemy ground units and wounds anything pressed against it.",
+			`Deals {S.Stakes.thorns} damage a second to enemies touching it. Drag to lay a row.`,
+		}
+	end,
+	Post = function()
+		return {
+			"Anchor for palisade walls: a wall runs between two posts.",
+			`Upgrades into a {S.Tower.name} for {S.Tower.gold} gold.`,
+		}
+	end,
+	Wall = function()
+		return {
+			`Pick Wall, then click one post and another to wall the gap (at most {S.Wall.maxLength} studs).`,
+			"Enemies must break it; your own troops pass through. Falls if either post falls.",
+		}
+	end,
+	Tower = function()
+		return {
+			`Archers garrison inside, up to {S.Tower.capacity}: right-click it with archers selected.`,
+			`Shoots one lookout arrow plus one per archer, at {S.Tower.garrisonMult}x damage.`,
+		}
+	end,
+	Outpost = function()
+		return { "Forward drop-off: miners unload here instead of walking back to the keep." }
+	end,
 }
 
+local function structureLines(structureType: string): { string }
+	local def = S[structureType]
+	local lines = if STRUCTURE_TEXT[structureType] then STRUCTURE_TEXT[structureType]() else { "A structure raised by miners." }
+	if def.link then
+		table.insert(lines, `HP {def.hpPerStud} per stud`)
+		table.insert(lines, `Cost {def.goldPerStud} gold per stud. Miners build it in about {def.buildTime} s.`)
+	else
+		table.insert(lines, if def.damage then `HP {def.hp}   Damage {def.damage}   Range {def.range}` else `HP {def.hp}`)
+		if def.from then
+			table.insert(lines, `Cost {cost(def)}. Upgraded from a {S[def.from].name}; raises itself in about {def.buildTime} s.`)
+		else
+			table.insert(lines, `Cost {cost(def)}. Miners build it in about {def.buildTime} s.`)
+		end
+	end
+	return lines
+end
+
 function Descriptions.structure(structureType: string, hotkey: string?): Entry
-	local def = Game.Structures[structureType]
-	local lines = { STRUCTURE_TEXT[structureType] or "A structure raised by miners." }
-	table.insert(lines, if def.damage then `HP {def.hp}   Damage {def.damage}   Range {def.range}` else `HP {def.hp}`)
-	table.insert(lines, `Cost {cost(def)}. Miners build it in about {def.buildTime} s.`)
-	table.insert(lines, "Needs at least one miner. Not allowed near the enemy keep.")
+	local lines = structureLines(structureType)
+	if not S[structureType].from then
+		table.insert(lines, `Needs a miner. Not allowed within {Game.BuildExclusion} studs of the enemy keep.`)
+	end
 	if hotkey and hotkey ~= "" then
 		table.insert(lines, `Hotkey {hotkey}`)
 	end
-	return { title = def.name, text = table.concat(lines, "\n") }
+	return { title = S[structureType].name, text = table.concat(lines, "\n") }
+end
+
+-- The upgrade button on a structure of this type (Post -> Tower).
+function Descriptions.upgrade(structureType: string): Entry
+	local to = S[structureType].upgradeTo
+	local lines = structureLines(to)
+	table.insert(lines, "Walls stay attached while it rises.")
+	table.insert(lines, "Hotkey U")
+	return { title = `Upgrade to {S[to].name}`, text = table.concat(lines, "\n") }
 end
 
 Descriptions.Stances = {
@@ -102,8 +153,8 @@ Descriptions.Commands = {
 	Stop = { title = "Stop", text = "Selected units drop their orders and stand where they are.\nHotkey R" },
 	Hold = { title = "Hold ground", text = "Selected units stay put: they attack anything in range but never chase.\nHotkey H" },
 	Formation = { title = "Form ranks", text = "Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHotkey F (forms at the pointer)" },
-	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}.` },
-	Ungarrison = { title = "Ungarrison", text = "Everyone inside the keep comes out." },
+	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
+	Ungarrison = { title = "Empty", text = "Everyone inside comes out." },
 	SelectArmy = { title = "Select army", text = "Selects every fighting unit you own. Miners are left alone.\nHotkey Ctrl+A" },
 } :: { [string]: Entry }
 
@@ -128,9 +179,12 @@ Descriptions.Keys = {
 	{ "H", "Hold ground" },
 	{ "F", "Form ranks" },
 	{ "1-4", "Train" },
-	{ "Z X C", "Build" },
+	{ "Z X C V", "Build" },
+	{ "U", "Upgrade post" },
 	{ "Esc", "Cancel" },
 	{ "F1", "Hide this card" },
 }
+
+Descriptions.KeysNote = "Walls: pick Wall, click two posts"
 
 return Descriptions

@@ -219,7 +219,7 @@ function builders.TrainBar()
 end
 
 function builders.BuildBar()
-	return slotBar("BuildBar", "Build", 3, 2 * MARGIN + 4 * (BTN + GAP) + GAP)
+	return slotBar("BuildBar", "Build", 4, 2 * MARGIN + 4 * (BTN + GAP) + GAP)
 end
 
 function builders.StanceBar()
@@ -255,7 +255,7 @@ function builders.SelectionPanel()
 	local body = new("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 }, p)
 	pad(body, GAP)
 	list(body, false, GAP)
-	label(body, "SubLabel", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 16), Font = BODY, TextSize = 14, TextColor3 = C.InkMuted, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
+	label(body, "SubLabel", { LayoutOrder = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = BODY, TextSize = 14, TextColor3 = C.InkMuted, TextXAlignment = LEFT, TextWrapped = true })
 	local groups = new("Frame", { Name = "Groups", LayoutOrder = 2, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, body)
 	list(groups, false, 0)
 	local hp = bar(body, "HpBar", C.Hp, { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 12) })
@@ -267,8 +267,9 @@ function builders.SelectionPanel()
 	for i, item in { { "Stop", "STOP [R]" }, { "Hold", "HOLD [H]" }, { "Formation", "RANKS [F]" }, { "Garrison", "GARRISON" }, { "Ungarrison", "UNGARRISON" } } do
 		button(commands, item[1] .. "Button", item[2], 13, { LayoutOrder = i })
 	end
-	label(body, "AttackTip", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 15), Text = "ATTACK-MOVE: hold G and click", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
-	label(body, "BuildTip", { LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 15), Text = "BUILD: Z / X / C or the build strip", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
+	button(body, "UpgradeButton", "UPGRADE [U]", 14, { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 44), Visible = false })
+	label(body, "AttackTip", { LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 15), Text = "ATTACK-MOVE: hold G and click", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
+	label(body, "BuildTip", { LayoutOrder = 8, Size = UDim2.new(1, 0, 0, 15), Text = "BUILD: Z / X / C / V or the build strip", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
 	return p
 end
 
@@ -292,12 +293,14 @@ function builders.ControlsButton()
 end
 
 function builders.ControlsCard()
-	local p = panel("ControlsCard", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 3 * MARGIN + 28)), Size = UDim2.fromOffset(236, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	local p = panel("ControlsCard", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 3 * MARGIN + 28)), Size = UDim2.fromOffset(250, 0), AutomaticSize = Enum.AutomaticSize.Y })
 	list(p, false, 0)
 	header(p, "Controls", HEAD).LayoutOrder = 1
 	local rows = new("Frame", { Name = "Rows", LayoutOrder = 2, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, p)
 	pad(rows, GAP)
 	list(rows, false, 0)
+	local note = label(p, "Note", { LayoutOrder = 3, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, TextSize = 14, TextColor3 = C.InkMuted, TextWrapped = true, TextXAlignment = LEFT })
+	new("UIPadding", { PaddingLeft = UDim.new(0, GAP), PaddingRight = UDim.new(0, GAP), PaddingBottom = UDim.new(0, GAP) }, note)
 	return p
 end
 
@@ -306,7 +309,7 @@ function builders.Tooltip()
 	local p = panel("Tooltip", { Size = UDim2.fromOffset(260, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 20, Active = false, Visible = false })
 	list(p, false, 0)
 	header(p, "", 22).LayoutOrder = 1
-	local body = label(p, "Body", { LayoutOrder = 2, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = BODY, TextSize = 14, LineHeight = 1.15, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top })
+	local body = label(p, "Body", { LayoutOrder = 2, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, TextSize = 15, LineHeight = 1.1, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top })
 	pad(body, 8)
 	return p
 end
@@ -359,10 +362,12 @@ function builders.Templates()
 	dot.Parent = templates
 	marker("MinimapKeep", 8).Parent = templates
 	marker("MinimapCrystal", 6, { Rotation = 45 }).Parent = templates
+	marker("MinimapStructure", 4).Parent = templates -- stakes, posts, towers, outposts
+	marker("MinimapWall", 2).Parent = templates -- the runtime sets its length and rotation
 
 	local control = new("Frame", { Name = "ControlRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 17) }, templates)
 	label(control, "KeyLabel", { Size = UDim2.new(0, 84, 1, 0), Font = MONO, TextSize = 12, TextXAlignment = LEFT, Text = "Key" })
-	label(control, "ActionLabel", { Position = UDim2.fromOffset(88, 0), Size = UDim2.new(1, -88, 1, 0), Font = BODY, TextSize = 14, TextColor3 = C.InkMuted, TextXAlignment = LEFT, Text = "Action" })
+	label(control, "ActionLabel", { Position = UDim2.fromOffset(88, 0), Size = UDim2.new(1, -88, 1, 0), TextSize = 14, TextColor3 = C.InkMuted, TextXAlignment = LEFT, Text = "Action" })
 
 	-- World-space pop-up ("+50", "Watchtower built"). The runtime clones it, moves Anchor into
 	-- WorldFolder's clone under Workspace and adorns the gui to it.

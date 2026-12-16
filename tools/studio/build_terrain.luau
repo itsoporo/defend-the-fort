@@ -1,0 +1,113 @@
+-- One-off authoring script: sculpts the battlefield terrain in the open place (run in Studio's
+-- Edit datamodel; it clears and rewrites Workspace.Terrain). The lane is flat at Y = 0 because the
+-- sim is flat; mountains wall in both flanks so nobody goes around.
+local terrain = workspace.Terrain
+local M = Enum.Material
+local LX, LZ = 236, 62 -- playable half extents (Config.Game.Map plus a margin)
+local X0, X1, Z0, Z1, Y0, Y1 = -336, 336, -216, 216, -24, 120
+local KEEPS = { Vector3.new(-200, 0, 0), Vector3.new(200, 0, 0) }
+local NODES = { { -170, 34 }, { -170, -34 }, { -150, -48 }, { 170, 34 }, { 170, -34 }, { 150, 48 }, { 0, 26 }, { 0, -26 }, { 0, 0 } }
+
+local function smooth(a, b, x)
+	local t = math.clamp((x - a) / (b - a), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function height(x, z)
+	-- the valley floor's edge wanders so the playfield does not read as a rectangle
+	local edge = LZ + 7 + 6 * math.noise(x / 44, 0.5, 4.2)
+	local dx, dz = math.max(0, math.abs(x) - LX - 6), math.max(0, math.abs(z) - edge)
+	local d = math.sqrt(dx * dx + dz * dz)
+	if d <= 0 then
+		return 0, 0
+	end
+	local ridge = 1 - math.abs(math.noise(x / 120, z / 120, 3.7)) * 1.7
+	local h = smooth(0, 12, d) * 6 -- a bank right at the edge so it reads as a wall
+		+ smooth(10, 44, d) * (10 + 6 * math.noise(x / 30, z / 30, 2.4)) -- wooded foothill shelf
+		+ smooth(40, 120, d) * (30 + 44 * ridge + 16 * math.noise(x / 40, z / 40, 9.1))
+		+ smooth(0, 30, d) * 3 * math.noise(x / 13, z / 13, 1.3)
+	return math.clamp(h, 0.5, Y1 - 10), d
+end
+
+terrain:Clear()
+task.wait()
+for cx = X0, X1 - 1, 48 do
+	local x1 = math.min(cx + 48, X1)
+	local region = Region3.new(Vector3.new(cx, Y0, Z0), Vector3.new(x1, Y1, Z1))
+	local nx, ny, nz = (x1 - cx) / 4, (Y1 - Y0) / 4, (Z1 - Z0) / 4
+	local mats, occ = table.create(nx), table.create(nx)
+	for ix = 1, nx do
+		local x = cx + ix * 4 - 2
+		mats[ix], occ[ix] = table.create(ny), table.create(ny)
+		for iy = 1, ny do
+			mats[ix][iy], occ[ix][iy] = table.create(nz, M.Air), table.create(nz, 0)
+		end
+		for iz = 1, nz do
+			local z = Z0 + iz * 4 - 2
+			local h, d = height(x, z)
+			local hx = height(x + 4, z) - h
+			local hz = height(x, z + 4) - h
+			local slope = math.sqrt(hx * hx + hz * hz) / 4
+			local top
+			if d <= 0 then
+				-- LeafyGrass has no grass blades: units are under 2 studs tall and must stay readable
+				local road = math.abs(z - 9 * math.sin(x / 46) - 4 * math.sin(x / 17)) - 5 - 2.5 * math.noise(x / 12, z / 12, 5)
+				top = road < 0 and M.Ground or (road < 2.5 and M.Mud or M.LeafyGrass)
+				if math.abs(z) > LZ + 2 then
+					top = M.Grass
+				end
+				for _, k in KEEPS do
+					local kd = math.sqrt((x - k.X) ^ 2 + (z - k.Z) ^ 2)
+					if kd < 24 + 3 * math.noise(x / 7, z / 7, 8) then
+						top = M.Cobblestone
+					elseif kd < 30 and top == M.LeafyGrass then
+						top = M.Ground
+					end
+				end
+				for _, n in NODES do
+					local nd = math.sqrt((x - n[1]) ^ 2 + (z - n[2]) ^ 2)
+					if nd < 7 + 2 * math.noise(x / 5, z / 5, 4) then
+						top = M.Slate
+					end
+				end
+				if math.abs(x) < 34 and top ~= M.Slate and math.noise(x / 18, z / 18, 6.6) > 0.1 then
+					top = M.Rock -- the contested Heart is scarred ground
+				end
+			elseif h > 76 + 8 * math.noise(x / 20, z / 20, 7) then
+				top = slope > 1.5 and M.Rock or M.Snow
+			elseif slope > 1.25 then
+				top = M.Rock
+			elseif h > 52 then
+				top = M.Slate
+			elseif slope > 0.95 then
+				top = M.Ground
+			else
+				top = M.Grass
+			end
+			for iy = 1, ny do
+				local yc = Y0 + iy * 4 - 2
+				local o = math.clamp((h - yc) / 4, 0, 1) -- the surface sits half a voxel above the last full one
+				if o > 0 then
+					occ[ix][iy][iz] = o
+					mats[ix][iy][iz] = (h - yc) < 6 and top or M.Rock
+				end
+			end
+		end
+	end
+	terrain:WriteVoxels(region:ExpandToGrid(4), 4, mats, occ)
+	task.wait()
+end
+
+-- painterly palette and light: the sun travels down the valley, so the mountains never shade the lane
+for m, c in {
+	[M.Grass] = Color3.fromRGB(104, 142, 62), [M.LeafyGrass] = Color3.fromRGB(92, 132, 58), [M.Ground] = Color3.fromRGB(128, 100, 70),
+	[M.Mud] = Color3.fromRGB(96, 78, 58), [M.Rock] = Color3.fromRGB(112, 108, 104), [M.Slate] = Color3.fromRGB(88, 92, 100),
+	[M.Cobblestone] = Color3.fromRGB(140, 134, 124), [M.Snow] = Color3.fromRGB(236, 240, 246),
+} do
+	terrain:SetMaterialColor(m, c)
+end
+terrain.Decoration = true
+local L = game:GetService("Lighting")
+L.GeographicLatitude = 8
+L.ClockTime = 15.2
+return "terrain built"

@@ -2,8 +2,9 @@
 -- commands a player has. Unit micro is the Sim's job. Contract: docs/CONTRACTS.md "Server API".
 -- States: BuildUp -> Attack (stage outside keep arrow range, then siege) -> Regroup -> BuildUp;
 -- Defend overrides while enemies are near the own keep.
--- The army is driven with group AttackMove/Move instead of the Stance command, because Stance
--- empties the keep (healing units, garrisoned archers) and sends reinforcements in one by one.
+-- The army is driven with group AttackMove/Move/Formation instead of the Stance command, because
+-- Stance empties the keep (healing units, garrisoned archers) and sends reinforcements in one by one.
+-- Fortification: a defence line planned once (Brain.planLine) and raised from a capped share of income.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -14,25 +15,35 @@ local Brain = require(script.Parent.Brain)
 
 local OpponentAI = {}
 
+local FULL = Game.Map.halfWidth -- a span this wide is clamped to the whole lane: no gap at the edges
+
 -- interval: seconds between decisions. minerEvery: seconds per extra miner, up to maxMiners.
 -- attackValue: army value (gold + mana cost, scaled by health) needed to leave home.
 -- siegeValue: value needed to walk into the enemy keep's arrows. margin: needed lead over the
 -- enemy army in the field. reaction: seconds a threat must last before the AI responds.
 -- counter: 0..1, how much the enemy's mix steers what is trained.
+-- fort: after = seconds before the first structure; stakeSpan / postSpan = half-width of the stake
+-- row / walled line (0 = none); towers = posts upgraded; builders = miners per site;
+-- rebuild = destroyed pieces are replaced; outpost = drop-off near the mid crystals while attacking.
 OpponentAI.Difficulty = {
-	Easy = { interval = 2.5, maxMiners = 4, minerEvery = 60, attackValue = 1400, siegeValue = 2600, margin = 1.6, reaction = 4, counter = 0.2, incomeMult = 1 },
-	Normal = { interval = 1.5, maxMiners = 6, minerEvery = 40, attackValue = 1200, siegeValue = 2200, margin = 1.3, reaction = 2, counter = 0.6, incomeMult = 1 },
-	Hard = { interval = 1, maxMiners = 8, minerEvery = 30, attackValue = 1100, siegeValue = 2000, margin = 1.15, reaction = 0.8, counter = 0.9, incomeMult = 1 },
-	-- incomeMult is the ONLY cheat and is NOT APPLIED unless Sim exposes Sim.setIncomeMult(teamId, mult).
-	Brutal = { interval = 0.5, maxMiners = 9, minerEvery = 22, attackValue = 1000, siegeValue = 1900, margin = 1.1, reaction = 0, counter = 1, incomeMult = 1.25 },
+	Easy = { interval = 2.5, maxMiners = 4, minerEvery = 60, attackValue = 1400, siegeValue = 2600, margin = 1.6, reaction = 4, counter = 0.2, incomeMult = 1,
+		fort = { after = 240, stakeSpan = 20, postSpan = 0, towers = 0, builders = 1, rebuild = false, outpost = false } },
+	Normal = { interval = 1.5, maxMiners = 6, minerEvery = 40, attackValue = 1200, siegeValue = 2200, margin = 1.3, reaction = 2, counter = 0.6, incomeMult = 1,
+		fort = { after = 90, stakeSpan = 30, postSpan = 12, towers = 1, builders = 2, rebuild = false, outpost = false } },
+	Hard = { interval = 1, maxMiners = 8, minerEvery = 30, attackValue = 1100, siegeValue = 2000, margin = 1.15, reaction = 0.8, counter = 0.9, incomeMult = 1,
+		fort = { after = 60, stakeSpan = FULL, postSpan = FULL, towers = 2, builders = 3, rebuild = true, outpost = true } },
+	-- incomeMult is the ONLY cheat, applied through Sim.setIncomeMult.
+	Brutal = { interval = 0.5, maxMiners = 9, minerEvery = 22, attackValue = 1000, siegeValue = 1900, margin = 1.1, reaction = 0, counter = 1, incomeMult = 1.25,
+		fort = { after = 45, stakeSpan = FULL, postSpan = FULL, towers = 2, builders = 3, rebuild = true, outpost = true } },
 }
 
 local T = {
 	base = { Sword = 1, Archer = 0.9, Spear = 0.8 }, -- composition weights with no enemy in sight
 	defendRadius = 60, -- enemies this close to the own keep trigger Defend
+	lineRadius = 32, -- ...or this close to the army's post behind the defence line (stakes are 14 ahead of it)
 	homeRadius = 100, -- "home" nodes and miners: within this of the own keep
 	raidRadius = 25, -- an enemy this close to a miner is a raid
-	nodeSafe = 40, -- a node with an enemy this close is not used
+	nodeSafe = 40, -- a node or building site with an enemy this close is not used
 	stageMargin = 15, -- staging point: this far outside the enemy keep's arrow range
 	strayRadius = 25, -- idle army units farther than this from the objective are sent to it
 	wave = 3, -- while attacking, reinforcements leave home in groups of at least this
@@ -43,9 +54,20 @@ local T = {
 	manaReserve = 150, -- mine mana while below this, once a mana unit is wanted
 	richGold = 800, -- above this, fill the whole queue instead of 2 slots
 	homeLowGold = 600, -- home gold left below this: part of the miners go to the rich mid nodes
-	-- Share of gold miners sent mid. `controlled` (army is out attacking) is 0 because with the
-	-- current Config numbers a mid trip earns ~2.6 gold/s against ~4.8 at home; raise it if that changes.
-	midShare = { low = 0.6, controlled = 0 },
+	-- Share of gold miners sent mid. `controlled` (army is out attacking) is 0 because without a
+	-- drop-off a mid trip earns ~2.6 gold/s against ~4.8 at home. With an own Outpost there it pays.
+	midShare = { low = 0.6, controlled = 0, outpost = 0.5 },
+
+	-- Defence line geometry (Brain.planLine): posts lineDist in front of the rally point, stakes
+	-- stakeAhead in front of them. stakeSpacing > 2 x Stakes radius or the Sim calls it overlapping.
+	line = { lineDist = 24, stakeAhead = 6, stakeSpacing = 6.2, maxGap = 24 },
+	defShare = 0.25, -- share of income the defence may spend...
+	defSharePressed = 0.5, -- ...and for pressTime seconds after having to Defend or Regroup
+	pressTime = 90,
+	defCap = 400, -- unspent defence allowance never grows past this
+	outpostBack = 10, -- Outpost this far on the own side of the centre crystal
+	stall = 20, -- siege making no ground for this long: focus one piece of the wall in the way
+	breachRadius = 35,
 }
 
 local function near(units: { any }, pos: Vector3, radius: number): { any }
@@ -64,6 +86,15 @@ local function ids(units: { any }): { number }
 		out[i] = u.id
 	end
 	return out
+end
+
+-- Distance to a structure's footprint centre line: walls are segments (a .. b), the rest points.
+local function reach(pos: Vector3, s: any): number
+	if not s.a then
+		return (s.pos - pos).Magnitude
+	end
+	local ab = s.b - s.a
+	return (s.a + ab * math.clamp((pos - s.a):Dot(ab) / ab:Dot(ab), 0, 1) - pos).Magnitude
 end
 
 -- True once `active` has held for the difficulty's reaction delay.
@@ -85,17 +116,22 @@ local function tick(ai: any)
 	end
 	local now = os.clock()
 	local home = team.def
-	local enemyKeepPos = Game.Teams[Sim.enemyTeam(teamId)].keep
-	local function exec(cmd: any): boolean
-		return (Sim.execute(teamId, cmd))
+	local enemyId = Sim.enemyTeam(teamId)
+	local enemyKeepPos = Game.Teams[enemyId].keep
+	local function exec(cmd: any): (boolean, any)
+		return Sim.execute(teamId, cmd)
 	end
 
 	-- Read the world --------------------------------------------------------------------------
 	local miners, army, field, foes = {}, {}, {}, {}
-	local pendingGarrison = 0
+	local pending = {} -- [structureId] = units on their way in
+	local builders = 0
 	for _, u in Sim.unitsOf(teamId) do
-		if u.order and u.order.type == "Garrison" then
-			pendingGarrison += 1
+		local o = u.order
+		if o and o.type == "Garrison" then
+			pending[o.structure] = (pending[o.structure] or 0) + 1
+		elseif o and o.type == "Build" then
+			builders += 1
 		end
 		if u.def.role == "Miner" then
 			table.insert(miners, u)
@@ -106,12 +142,27 @@ local function tick(ai: any)
 			end
 		end
 	end
-	for _, u in Sim.unitsOf(Sim.enemyTeam(teamId)) do
+	for _, u in Sim.unitsOf(enemyId) do
 		if not u.garrisonedIn and u.def.role ~= "Miner" then -- garrisoned enemies are not visible
 			table.insert(foes, u)
 		end
 	end
-	local threats = near(foes, keep.pos, T.defendRadius)
+	local works, barriers = {}, {} -- own built/unbuilt structures (not the keep); finished enemy blockers
+	for _, e in Sim.entities do
+		if e.kind == "Structure" and e.sdef then
+			if e.team == teamId then
+				table.insert(works, e)
+			elseif e.built and e.sdef.blocks then
+				table.insert(barriers, e)
+			end
+		end
+	end
+	local threats = {} -- enemies at the keep, or at the defence line once there is one to hold
+	for _, u in foes do
+		if (u.pos - keep.pos).Magnitude <= T.defendRadius or (#works > 0 and (u.pos - ai.plan.hold).Magnitude <= T.lineRadius) then
+			table.insert(threats, u)
+		end
+	end
 	local ownValue, foeValue = Brain.armyValue(army), Brain.armyValue(foes)
 	local alarmed = sustained(ai, "threat", #threats > 0, now)
 	local popCapped = team.pop >= team.popCap - 1
@@ -139,13 +190,20 @@ local function tick(ai: any)
 	-- Siege is sticky: stepping back out through the arrows costs more than finishing or retreating.
 	local siege = state == "Attack"
 		and (ai.siege or ((ownValue >= d.siegeValue or popCapped) and ownValue >= d.margin * foeValue))
-	local changed = state ~= ai.state or siege ~= ai.siege
+	-- Regroup -> BuildUp gives no new orders: the army keeps the formation it regrouped into.
+	local changed = (state ~= ai.state and not (ai.state == "Regroup" and state == "BuildUp")) or siege ~= ai.siege
 	if state ~= ai.state then
 		ai.state, ai.stateAt = state, now
+		if state == "Defend" or state == "Regroup" then
+			ai.pressedUntil = now + T.pressTime
+		end
 	end
 	ai.siege = siege
+	if not siege then
+		ai.best, ai.progressAt, ai.focusId = nil, now, nil -- breach tracking restarts with each siege
+	end
 
-	local objective = home.rally
+	local objective = ai.plan.hold -- behind the stakes
 	if state == "Defend" and threats[1] then
 		objective = threats[1].pos
 	elseif siege then
@@ -155,8 +213,35 @@ local function tick(ai: any)
 		objective = enemyKeepPos + (home.keep - enemyKeepPos).Unit * (K.range + K.radius + T.stageMargin)
 	end
 
+	-- Towers: man them when on the back foot, empty them to attack ----------------------------------
+	for _, s in works do
+		if s.typeId ~= "Tower" or not s.garrison then
+			continue
+		end
+		if state == "Attack" then
+			if #s.garrison > 0 then
+				table.move(s.garrison, 1, #s.garrison, #field + 1, field) -- they join this tick's orders
+				exec({ type = "Ungarrison", structureId = s.id })
+			end
+		elseif state == "Defend" or state == "Regroup" then
+			local room = s.sdef.capacity - #s.garrison - (pending[s.id] or 0)
+			local group = {}
+			for _, u in field do
+				if #group >= room then
+					break
+				end
+				if u.def.ranged and not (u.order and u.order.type == "Garrison") and (u.pos - s.pos).Magnitude <= T.defendRadius then
+					table.insert(group, u.id)
+				end
+			end
+			if #group > 0 then
+				exec({ type = "Garrison", unitIds = group, structureId = s.id })
+			end
+		end
+	end
+
 	-- Keep: garrison and release ----------------------------------------------------------------
-	local free = Game.Keep.capacity - #keep.garrison - pendingGarrison
+	local free = Game.Keep.capacity - #keep.garrison - (pending[keep.id] or 0)
 	local function garrison(units: { any })
 		local group = {}
 		for _, u in units do
@@ -269,7 +354,7 @@ local function tick(ai: any)
 		exec({ type = "Gather", unitIds = { manaM[1].id }, resourceId = goldNode.id })
 	end
 
-	local homeGold, atMid, homeMiner = 0, 0, nil
+	local homeGold, atMid, homeMiner, outpost = 0, 0, nil, nil
 	for _, r in near(Sim.resources(), keep.pos, T.homeRadius) do
 		if r.resType == "Gold" then
 			homeGold += r.amount
@@ -283,13 +368,124 @@ local function tick(ai: any)
 			homeMiner = m
 		end
 	end
+	for _, s in works do
+		if s.typeId == "Outpost" then
+			outpost = s
+		end
+	end
 	local share = homeGold < T.homeLowGold and T.midShare.low or (state == "Attack" and T.midShare.controlled or 0)
+	if outpost and outpost.built then
+		share = math.max(share, T.midShare.outpost)
+	end
 	if homeMiner and atMid < math.floor(#goldM * share) then
 		local node = safeNode("Gold", true)
 		if node then
 			exec({ type = "Gather", unitIds = { homeMiner.id }, resourceId = node.id }) -- one per tick
 		end
 	end
+
+	-- Fortification -------------------------------------------------------------------------------
+	-- Runs before training so its allowance is real, but the allowance is only a share of income:
+	-- the rest always reaches the army. At most one order per tick, one hand-built site at a time.
+	local F = d.fort
+	local defShare = now < ai.pressedUntil and T.defSharePressed or T.defShare
+	ai.defBudget = math.min(T.defCap, ai.defBudget + math.max(0, team.gold - ai.lastGold) * defShare)
+
+	local function fortify()
+		if now - ai.startAt < F.after or #threats > 0 then
+			return
+		end
+		local function buildersFor(pos: Vector3): { number }
+			local hands = {}
+			for _, m in miners do
+				if not m.garrisonedIn and (not m.order or m.order.type == "Gather") then
+					table.insert(hands, m)
+				end
+			end
+			table.sort(hands, function(a, b)
+				local da, db = (a.pos - pos).Magnitude, (b.pos - pos).Magnitude
+				return if da ~= db then da < db else a.id < b.id
+			end)
+			return ids(table.move(hands, 1, math.min(F.builders, #hands), 1, {}))
+		end
+		for _, s in works do
+			if s.built == false and not s.selfBuild then
+				if builders == 0 and #near(foes, s.pos, T.nodeSafe) == 0 then -- its builders died or were called away
+					exec({ type = "Build", structureId = s.id, unitIds = buildersFor(s.pos) })
+				end
+				return
+			end
+		end
+		local function at(pos: Vector3): any
+			for _, s in works do
+				if (s.pos - pos).Magnitude < 1 then
+					return s
+				end
+			end
+			return nil
+		end
+		-- Returns true when the tick's one fortification step is used up (order given, or saving for it).
+		local function place(key: string, cost: number, pos: Vector3, cmd: any): boolean
+			if ai.dead[key] then
+				return false
+			end
+			if ai.defBudget < cost or team.gold < cost or #near(foes, pos, T.nodeSafe) > 0 then
+				return true
+			end
+			if cmd.type == "Build" then
+				cmd.unitIds = buildersFor(pos)
+			end
+			local ok, why = exec(cmd)
+			if ok then
+				ai.defBudget -= cost
+				ai.dead[key] = not F.rebuild or nil -- without rebuild every piece is placed once
+			elseif why ~= "not enough resources" then
+				ai.dead[key] = true -- e.g. "blocked": never retry that spot
+			end
+			return true
+		end
+
+		local S = Game.Structures
+		if F.outpost and state == "Attack" and not outpost then -- the army holds the middle
+			local pos = Vector3.new(-ai.forward * T.outpostBack, 0, 0)
+			if #near(foes, pos, T.homeRadius / 2) == 0 and place("Outpost", S.Outpost.gold, pos, { type = "Build", structureType = "Outpost", position = pos }) then
+				return
+			end
+		end
+		local plan = ai.plan
+		for i, pos in plan.stakes do
+			if not at(pos) and place("S" .. i, S.Stakes.gold, pos, { type = "Build", structureType = "Stakes", position = pos }) then
+				return
+			end
+		end
+		local posts = {}
+		for i, pos in plan.posts do
+			posts[i] = at(pos)
+			if not posts[i] and place("P" .. i, S.Post.gold, pos, { type = "Build", structureType = "Post", position = pos }) then
+				return
+			end
+		end
+		for i = 1, #plan.posts - 1 do
+			local a, b = posts[i], posts[i + 1]
+			local walled = false
+			for _, w in a and b and a.links or {} do
+				walled = walled or w.posts[1] == b or w.posts[2] == b
+			end
+			if a and b and not walled then
+				local cost = math.ceil((a.pos - b.pos).Magnitude * S.Wall.goldPerStud)
+				if place("W" .. i, cost, (a.pos + b.pos) / 2, { type = "Build", structureType = "Wall", fromId = a.id, toId = b.id }) then
+					return
+				end
+			end
+		end
+		for _, i in plan.towers do
+			local p = posts[i]
+			if p and p.built and p.sdef.upgradeTo and place("T" .. i, S[p.sdef.upgradeTo].gold, p.pos, { type = "Upgrade", structureId = p.id }) then
+				return
+			end
+		end
+	end
+	fortify()
 
 	-- Training ----------------------------------------------------------------------------------
 	local minerCount = #miners
@@ -349,7 +545,8 @@ local function tick(ai: any)
 					table.insert(group, u.id)
 				end
 			end
-			exec({ type = "Move", unitIds = group, position = home.rally }) -- Move ignores enemies: a clean retreat
+			-- Formation walks like Move (ignores enemies: a clean retreat), then holds a line behind the stakes.
+			exec({ type = "Formation", unitIds = group, position = ai.plan.hold })
 		end
 		return
 	end
@@ -364,20 +561,77 @@ local function tick(ai: any)
 	if #group > 0 and (changed or state ~= "Attack" or #group >= T.wave) then
 		exec({ type = "AttackMove", unitIds = group, position = objective })
 	end
+
+	-- Breach: the keep stays the goal, but a siege stuck at a wall focuses the weakest piece in its way.
+	local front = siege and near(field, enemyKeepPos, T.homeRadius) or {}
+	if #front == 0 then
+		return
+	end
+	local centre = Vector3.zero
+	for _, u in front do
+		centre += u.pos / #front
+	end
+	local toKeep = (centre - enemyKeepPos).Magnitude
+	if not ai.best or toKeep < ai.best - 4 then
+		ai.best, ai.progressAt = toKeep, now
+	end
+	if ai.focusId and not Sim.entities[ai.focusId] then
+		ai.focusId, ai.progressAt = nil, now - T.stall + 6 -- broken: 6 s to walk through before the next target
+	end
+	if ai.focusId or now - ai.progressAt < T.stall then
+		return
+	end
+	-- Candidates: blocking pieces near the army, plus the posts of those walls (a post takes its
+	-- walls down with it). Only what is about as close as the closest counts, since anything
+	-- farther stands behind another barrier; among those, the one with the least health.
+	local cands, minD = {}, math.huge
+	local function add(s: any)
+		local dd = reach(centre, s)
+		if dd <= T.breachRadius then
+			table.insert(cands, { s = s, d = dd })
+			minD = math.min(minD, dd)
+		end
+	end
+	for _, s in barriers do
+		add(s)
+		for _, p in s.posts or {} do
+			add(p)
+		end
+	end
+	local target
+	for _, c in cands do
+		if c.d <= minD + 3 and (not target or c.s.hp < target.hp or (c.s.hp == target.hp and c.s.id < target.id)) then
+			target = c.s
+		end
+	end
+	if target then
+		ai.focusId = target.id
+		exec({ type = "Attack", unitIds = ids(near(front, centre, T.breachRadius + 10)), targetId = target.id })
+	end
 end
 
 function OpponentAI.start(Sim: any, teamId: number, difficulty: string?): () -> ()
 	local d = OpponentAI.Difficulty[difficulty or "Normal"] or OpponentAI.Difficulty.Normal
+	local home = Game.Teams[teamId]
 	local byRole = {}
-	for _, typeId in Units.Roster[Game.Teams[teamId].faction] do
+	for _, typeId in Units.Roster[home.faction] do
 		byRole[Units.Defs[typeId].role] = typeId
 	end
+	local forward = math.sign(Game.Teams[Sim.enemyTeam(teamId)].keep.X - home.keep.X)
+	local line = table.clone(T.line)
+	line.stakeSpan, line.postSpan, line.towers = d.fort.stakeSpan, d.fort.postSpan, d.fort.towers
+	line.halfWidth, line.halfLength = Game.Map.halfWidth, Game.Map.halfLength
+	local now = os.clock()
 	local ai = {
 		Sim = Sim, teamId = teamId, d = d, byRole = byRole,
-		state = "BuildUp", stateAt = os.clock(), startAt = os.clock(),
+		state = "BuildUp", stateAt = now, startAt = now,
 		siege = false, wantMana = false, since = {}, alive = true,
+		forward = forward, plan = Brain.planLine(home.rally, forward, line),
+		dead = {}, -- [plan slot key] = true: never (re)build that piece
+		defBudget = 0, lastGold = Sim.teams[teamId].gold, pressedUntil = 0,
+		progressAt = now, best = nil :: number?, focusId = nil :: number?,
 	}
-	if d.incomeMult ~= 1 and Sim.setIncomeMult then -- requested hook; without it Brutal plays fair
+	if d.incomeMult ~= 1 and Sim.setIncomeMult then
 		Sim.setIncomeMult(teamId, d.incomeMult)
 	end
 
@@ -389,6 +643,7 @@ function OpponentAI.start(Sim: any, teamId: number, difficulty: string?): () -> 
 				warned[err] = true
 				warn(`[OpponentAI team {teamId}] {err}`)
 			end
+			ai.lastGold = Sim.teams[teamId].gold -- only the AI spends this team's gold: the rise until next tick is income
 			task.wait(d.interval)
 		end
 	end)

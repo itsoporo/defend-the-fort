@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Game = require(ReplicatedStorage:WaitForChild("Shared").Config.Game)
 
-local TRANSPARENCY = 0.6
+local TRANSPARENCY = 0.75
 local WALK_SPEED = 30 -- an overseer crosses the lane quickly
 local MAX_ZOOM = 140
 

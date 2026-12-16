@@ -2,9 +2,10 @@
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = all of that type on screen),
 -- short still right click orders, G + left click attack-moves. Keys: R stop, H hold, F formation,
--- Ctrl+A all fighters, Escape clear.
+-- Ctrl+A all fighters, Escape clear. (Build keys Z/X/C/V and U = upgrade live in the Hud controller.)
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
--- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a wall line,
+-- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
+-- walls link two posts,
 -- right click, Escape or a second finger cancels.
 
 local Players = game:GetService("Players")
@@ -16,6 +17,7 @@ local Camera = require(script.Parent.Parent.Input.Camera)
 local Orders = require(script.Parent.Parent.Input.Orders)
 local Build = require(script.Parent.Parent.Input.Build)
 local BuildMode = require(script.Parent.Parent.BuildMode)
+local Net = require(ReplicatedStorage.Shared.Net)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
@@ -71,7 +73,12 @@ local function start()
 	local function entityOn(ray: Ray, params: RaycastParams): BasePart?
 		local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
 		local part: Instance? = hit and hit.Instance
-		while part and part:GetAttribute("EntityId") == nil do -- structures have greybox children
+		if part and part:IsDescendantOf(structures) then
+			while part and part.Parent ~= structures do -- a structure is the direct child; its looks are inside
+				part = part.Parent
+			end
+		end
+		while part and part:GetAttribute("EntityId") == nil do
 			part = part.Parent
 		end
 		return part :: BasePart?
@@ -220,14 +227,14 @@ local function start()
 			else
 				Selection.clear()
 			end
-		elseif BuildMode.current then -- placing a structure: no selection, no orders
-			if left and press then
+		elseif left and BuildMode.current then -- placing a structure: no selection, no orders
+			if press then
 				press = nil -- a second finger cancels
 				BuildMode.set(nil)
-			elseif left then
+			else
 				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock(), mode = "build" }
 				Build.pointer = input.Position
-				Build.anchor = if BuildMode.current == "Wall" then Build.point(input.Position) else nil
+				Build.anchor = Build.point(input.Position) -- start of a row drag
 			end
 		elseif left then
 			local attackMove = t == Enum.UserInputType.MouseButton1 and (attackArmed or UserInputService:IsKeyDown(Enum.KeyCode.G))
@@ -313,8 +320,8 @@ local function start()
 		local pos = input.Position
 		local add = addDown()
 		if p.mode == "build" then
-			-- walls chain; anything else leaves build mode after one placement unless Shift/Ctrl is held
-			if BuildMode.current and Build.place() > 0 and BuildMode.current ~= "Wall" and not add then
+			-- wall links chain; anything else leaves build mode after one placement unless Shift/Ctrl is held
+			if BuildMode.current and Build.place() > 0 and not Build.chains() and not add then
 				BuildMode.set(nil)
 			end
 		elseif p.mode == "box" then
@@ -329,6 +336,16 @@ local function start()
 			if (part and isOwn(part)) or not Orders.issue(team, part, Camera.groundAt(pos.X, pos.Y)) then
 				click(part, false)
 			end
+		end
+	end)
+
+	-- An upgraded structure is a new entity: keep it selected.
+	Net.Event.OnClientEvent:Connect(function(name, data)
+		local i = name == "Upgraded" and table.find(Selection.ids, data.from)
+		if i then
+			local ids = table.clone(Selection.ids)
+			ids[i] = data.to
+			Selection.set(ids)
 		end
 	end)
 

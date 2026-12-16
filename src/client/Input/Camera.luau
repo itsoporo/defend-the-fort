@@ -30,6 +30,9 @@ function Camera.start()
 		if typeof(p) == "Vector3" and character then
 			character:PivotTo(character:GetPivot().Rotation + p + Vector3.new(0, 4, 0))
 		end
+		if p ~= nil then
+			cam:SetAttribute("FocusRequest", nil) -- so the same spot can be requested twice in a row
+		end
 	end)
 
 	-- Where the player is, for the minimap.
