@@ -1,0 +1,1296 @@
+{
+ "units": "studs",
+ "axes": "Roblox: +X = character's right, +Y = up, -Z = character's front",
+ "notes": "offset/rotation place the piece ORIGIN relative to attachPart's centre (it equals the named standard R6 attachment). centerOffset is the piece's bounding-box centre relative to attachPart's centre: use it as the weld offset for a MeshPart, whose pivot is its bounding-box centre. size is the bounding box. Rotation is always 0 (transforms applied).",
+ "r6Parts": {
+  "Head": [
+   0,
+   4.5,
+   0
+  ],
+  "Torso": [
+   0,
+   3,
+   0
+  ],
+  "Right Arm": [
+   1.5,
+   3,
+   0
+  ],
+  "Left Arm": [
+   -1.5,
+   3,
+   0
+  ],
+  "Right Leg": [
+   0.5,
+   1,
+   0
+  ],
+  "Left Leg": [
+   -0.5,
+   1,
+   0
+  ]
+ },
+ "palette": {
+  "void": "#1E1F23",
+  "blue": "#2B5EA8",
+  "gold": "#D9AD42",
+  "steel": "#A6B0BA",
+  "ivory": "#E5E0D5",
+  "wood": "#7A5230",
+  "crimson": "#9E1F24",
+  "bone": "#CFC6B4",
+  "green": "#78C83C",
+  "iron": "#6E6A75",
+  "rust": "#6B4A3E"
+ },
+ "pieces": [
+  {
+   "name": "Delver_Head",
+   "unit": "Delver",
+   "faction": "Oathbound",
+   "role": "Miner",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Delver.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.4,
+    0.98,
+    2.283
+   ],
+   "centerOffset": [
+    0.0,
+    0.59,
+    0.0
+   ],
+   "triangles": 106,
+   "colors": [
+    "#A6B0BA",
+    "#2B5EA8",
+    "#D9AD42"
+   ]
+  },
+  {
+   "name": "Delver_Back",
+   "unit": "Delver",
+   "faction": "Oathbound",
+   "role": "Miner",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Delver.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.8,
+    2.188,
+    0.8
+   ],
+   "centerOffset": [
+    0.0,
+    0.394,
+    1.0
+   ],
+   "triangles": 40,
+   "colors": [
+    "#7A5230",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Delver_RightHand",
+   "unit": "Delver",
+   "faction": "Oathbound",
+   "role": "Miner",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Delver.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.35,
+    2.881,
+    2.273
+   ],
+   "centerOffset": [
+    0.0,
+    0.084,
+    -1.009
+   ],
+   "triangles": 76,
+   "colors": [
+    "#7A5230",
+    "#A6B0BA"
+   ]
+  },
+  {
+   "name": "Bladesworn_Head",
+   "unit": "Bladesworn",
+   "faction": "Oathbound",
+   "role": "Sword",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Bladesworn.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.552,
+    2.122,
+    2.766
+   ],
+   "centerOffset": [
+    0.0,
+    0.481,
+    0.084
+   ],
+   "triangles": 114,
+   "colors": [
+    "#A6B0BA",
+    "#1E1F23",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Bladesworn_Back",
+   "unit": "Bladesworn",
+   "faction": "Oathbound",
+   "role": "Sword",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Bladesworn.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.3,
+    1.96,
+    1.882
+   ],
+   "centerOffset": [
+    0.0,
+    0.14,
+    0.321
+   ],
+   "triangles": 44,
+   "colors": [
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Bladesworn_RightHand",
+   "unit": "Bladesworn",
+   "faction": "Oathbound",
+   "role": "Sword",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Bladesworn.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.6,
+    3.637,
+    2.312
+   ],
+   "centerOffset": [
+    0.0,
+    0.276,
+    -0.906
+   ],
+   "triangles": 70,
+   "colors": [
+    "#D9AD42",
+    "#A6B0BA"
+   ]
+  },
+  {
+   "name": "Bladesworn_LeftHand",
+   "unit": "Bladesworn",
+   "faction": "Oathbound",
+   "role": "Sword",
+   "slot": "LeftHand",
+   "prototype": true,
+   "file": "Bladesworn.fbx",
+   "attachPart": "Left Arm",
+   "attachment": "LeftGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.957,
+    2.104,
+    1.483
+   ],
+   "centerOffset": [
+    -0.351,
+    -0.1,
+    -0.858
+   ],
+   "triangles": 102,
+   "colors": [
+    "#D9AD42",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Longbow_Head",
+   "unit": "Longbow",
+   "faction": "Oathbound",
+   "role": "Archer",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Longbow.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.255,
+    2.002,
+    2.591
+   ],
+   "centerOffset": [
+    0.25,
+    0.381,
+    0.27
+   ],
+   "triangles": 116,
+   "colors": [
+    "#2B5EA8",
+    "#1E1F23",
+    "#D9AD42"
+   ]
+  },
+  {
+   "name": "Longbow_Back",
+   "unit": "Longbow",
+   "faction": "Oathbound",
+   "role": "Archer",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Longbow.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.3,
+    4.368,
+    2.173
+   ],
+   "centerOffset": [
+    0.0,
+    -0.025,
+    0.466
+   ],
+   "triangles": 96,
+   "colors": [
+    "#2B5EA8",
+    "#7A5230",
+    "#D9AD42"
+   ]
+  },
+  {
+   "name": "Longbow_RightHand",
+   "unit": "Longbow",
+   "faction": "Oathbound",
+   "role": "Archer",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Longbow.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.44,
+    4.235,
+    1.044
+   ],
+   "centerOffset": [
+    0.0,
+    -0.65,
+    -0.628
+   ],
+   "triangles": 80,
+   "colors": [
+    "#D9AD42",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Bulwark_Head",
+   "unit": "Bulwark",
+   "faction": "Oathbound",
+   "role": "Spear",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Bulwark.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.811,
+    2.92,
+    2.575
+   ],
+   "centerOffset": [
+    0.0,
+    0.84,
+    0.362
+   ],
+   "triangles": 154,
+   "colors": [
+    "#A6B0BA",
+    "#D9AD42",
+    "#1E1F23",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Bulwark_Back",
+   "unit": "Bulwark",
+   "faction": "Oathbound",
+   "role": "Spear",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Bulwark.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.4,
+    3.133,
+    2.131
+   ],
+   "centerOffset": [
+    0.0,
+    -0.447,
+    0.446
+   ],
+   "triangles": 44,
+   "colors": [
+    "#D9AD42",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Bulwark_RightHand",
+   "unit": "Bulwark",
+   "faction": "Oathbound",
+   "role": "Spear",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Bulwark.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.2,
+    7.25,
+    1.039
+   ],
+   "centerOffset": [
+    0.0,
+    0.675,
+    -0.68
+   ],
+   "triangles": 74,
+   "colors": [
+    "#E5E0D5",
+    "#D9AD42",
+    "#A6B0BA"
+   ]
+  },
+  {
+   "name": "Bulwark_LeftHand",
+   "unit": "Bulwark",
+   "faction": "Oathbound",
+   "role": "Spear",
+   "slot": "LeftHand",
+   "prototype": true,
+   "file": "Bulwark.fbx",
+   "attachPart": "Left Arm",
+   "attachment": "LeftGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.892,
+    3.4,
+    1.45
+   ],
+   "centerOffset": [
+    -0.36,
+    -0.45,
+    -0.87
+   ],
+   "triangles": 134,
+   "colors": [
+    "#D9AD42",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Thrall_Head",
+   "unit": "Thrall",
+   "faction": "Gravemark",
+   "role": "Miner",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Thrall.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.864,
+    2.519,
+    2.061
+   ],
+   "centerOffset": [
+    0.0,
+    0.585,
+    0.16
+   ],
+   "triangles": 68,
+   "colors": [
+    "#9E1F24",
+    "#CFC6B4",
+    "#1E1F23"
+   ]
+  },
+  {
+   "name": "Thrall_Back",
+   "unit": "Thrall",
+   "faction": "Gravemark",
+   "role": "Miner",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Thrall.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.7,
+    2.294,
+    1.52
+   ],
+   "centerOffset": [
+    0.0,
+    0.447,
+    1.174
+   ],
+   "triangles": 38,
+   "colors": [
+    "#6B4A3E",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Thrall_RightHand",
+   "unit": "Thrall",
+   "faction": "Gravemark",
+   "role": "Miner",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Thrall.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.36,
+    2.771,
+    2.415
+   ],
+   "centerOffset": [
+    0.0,
+    0.032,
+    -1.085
+   ],
+   "triangles": 36,
+   "colors": [
+    "#CFC6B4",
+    "#6E6A75"
+   ]
+  },
+  {
+   "name": "Reaver_Head",
+   "unit": "Reaver",
+   "faction": "Gravemark",
+   "role": "Sword",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Reaver.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    3.285,
+    2.609,
+    1.749
+   ],
+   "centerOffset": [
+    0.122,
+    0.704,
+    -0.026
+   ],
+   "triangles": 80,
+   "colors": [
+    "#9E1F24",
+    "#1E1F23",
+    "#CFC6B4"
+   ]
+  },
+  {
+   "name": "Reaver_Back",
+   "unit": "Reaver",
+   "faction": "Gravemark",
+   "role": "Sword",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Reaver.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.04,
+    2.742,
+    2.048
+   ],
+   "centerOffset": [
+    0.0,
+    -0.251,
+    0.404
+   ],
+   "triangles": 40,
+   "colors": [
+    "#9E1F24"
+   ]
+  },
+  {
+   "name": "Reaver_RightHand",
+   "unit": "Reaver",
+   "faction": "Gravemark",
+   "role": "Sword",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Reaver.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.3,
+    3.142,
+    2.334
+   ],
+   "centerOffset": [
+    0.0,
+    0.264,
+    -1.076
+   ],
+   "triangles": 44,
+   "colors": [
+    "#CFC6B4",
+    "#6E6A75"
+   ]
+  },
+  {
+   "name": "Reaver_LeftHand",
+   "unit": "Reaver",
+   "faction": "Gravemark",
+   "role": "Sword",
+   "slot": "LeftHand",
+   "prototype": true,
+   "file": "Reaver.fbx",
+   "attachPart": "Left Arm",
+   "attachment": "LeftGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.3,
+    2.066,
+    1.558
+   ],
+   "centerOffset": [
+    0.0,
+    -0.138,
+    -0.766
+   ],
+   "triangles": 44,
+   "colors": [
+    "#CFC6B4",
+    "#6E6A75"
+   ]
+  },
+  {
+   "name": "Bonebow_Head",
+   "unit": "Bonebow",
+   "faction": "Gravemark",
+   "role": "Archer",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Bonebow.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.96,
+    3.017,
+    2.588
+   ],
+   "centerOffset": [
+    0.0,
+    0.559,
+    0.139
+   ],
+   "triangles": 78,
+   "colors": [
+    "#9E1F24",
+    "#CFC6B4",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Bonebow_Back",
+   "unit": "Bonebow",
+   "faction": "Gravemark",
+   "role": "Archer",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Bonebow.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.04,
+    2.658,
+    2.067
+   ],
+   "centerOffset": [
+    0.0,
+    0.587,
+    0.413
+   ],
+   "triangles": 62,
+   "colors": [
+    "#9E1F24",
+    "#CFC6B4",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Bonebow_RightHand",
+   "unit": "Bonebow",
+   "faction": "Gravemark",
+   "role": "Archer",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Bonebow.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    0.424,
+    5.552,
+    1.563
+   ],
+   "centerOffset": [
+    0.0,
+    -0.65,
+    -0.718
+   ],
+   "triangles": 64,
+   "colors": [
+    "#CFC6B4",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Dreadguard_Head",
+   "unit": "Dreadguard",
+   "faction": "Gravemark",
+   "role": "Spear",
+   "slot": "Head",
+   "prototype": true,
+   "file": "Dreadguard.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    3.627,
+    2.876,
+    1.705
+   ],
+   "centerOffset": [
+    0.0,
+    0.738,
+    -0.052
+   ],
+   "triangles": 60,
+   "colors": [
+    "#9E1F24",
+    "#78C83C",
+    "#CFC6B4"
+   ]
+  },
+  {
+   "name": "Dreadguard_Back",
+   "unit": "Dreadguard",
+   "faction": "Gravemark",
+   "role": "Spear",
+   "slot": "Back",
+   "prototype": true,
+   "file": "Dreadguard.fbx",
+   "attachPart": "Torso",
+   "attachment": "BodyBackAttachment",
+   "offset": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.1,
+    3.329,
+    2.173
+   ],
+   "centerOffset": [
+    0.0,
+    -0.545,
+    0.466
+   ],
+   "triangles": 44,
+   "colors": [
+    "#6E6A75",
+    "#9E1F24"
+   ]
+  },
+  {
+   "name": "Dreadguard_RightHand",
+   "unit": "Dreadguard",
+   "faction": "Gravemark",
+   "role": "Spear",
+   "slot": "RightHand",
+   "prototype": true,
+   "file": "Dreadguard.fbx",
+   "attachPart": "Right Arm",
+   "attachment": "RightGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.82,
+    7.27,
+    1.82
+   ],
+   "centerOffset": [
+    0.0,
+    0.685,
+    -0.7
+   ],
+   "triangles": 88,
+   "colors": [
+    "#6E6A75",
+    "#78C83C",
+    "#CFC6B4"
+   ]
+  },
+  {
+   "name": "Dreadguard_LeftHand",
+   "unit": "Dreadguard",
+   "faction": "Gravemark",
+   "role": "Spear",
+   "slot": "LeftHand",
+   "prototype": true,
+   "file": "Dreadguard.fbx",
+   "attachPart": "Left Arm",
+   "attachment": "LeftGripAttachment",
+   "offset": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.774,
+    3.795,
+    1.367
+   ],
+   "centerOffset": [
+    -0.36,
+    -0.4,
+    -0.87
+   ],
+   "triangles": 84,
+   "colors": [
+    "#CFC6B4",
+    "#9E1F24",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Lumen_Head",
+   "unit": "Lumen",
+   "faction": "Oathbound",
+   "role": "Mage",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Lumen.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.9,
+    2.3,
+    2.728
+   ],
+   "centerOffset": [
+    0.0,
+    0.6,
+    -0.043
+   ],
+   "triangles": 154,
+   "colors": [
+    "#2B5EA8",
+    "#1E1F23",
+    "#D9AD42"
+   ]
+  },
+  {
+   "name": "Mender_Head",
+   "unit": "Mender",
+   "faction": "Oathbound",
+   "role": "Healer",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Mender.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.848,
+    2.25,
+    1.899
+   ],
+   "centerOffset": [
+    0.0,
+    0.375,
+    -0.026
+   ],
+   "triangles": 114,
+   "colors": [
+    "#E5E0D5",
+    "#1E1F23",
+    "#2B5EA8",
+    "#D9AD42"
+   ]
+  },
+  {
+   "name": "Seraph_Head",
+   "unit": "Seraph",
+   "faction": "Oathbound",
+   "role": "Flyer",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Seraph.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    3.505,
+    2.517,
+    2.315
+   ],
+   "centerOffset": [
+    0.0,
+    0.679,
+    0.293
+   ],
+   "triangles": 166,
+   "colors": [
+    "#A6B0BA",
+    "#D9AD42",
+    "#1E1F23",
+    "#2B5EA8"
+   ]
+  },
+  {
+   "name": "Hexer_Head",
+   "unit": "Hexer",
+   "faction": "Gravemark",
+   "role": "Mage",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Hexer.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    2.685,
+    2.51,
+    3.1
+   ],
+   "centerOffset": [
+    0.0,
+    0.635,
+    0.0
+   ],
+   "triangles": 108,
+   "colors": [
+    "#9E1F24",
+    "#1E1F23",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Leech_Head",
+   "unit": "Leech",
+   "faction": "Gravemark",
+   "role": "Healer",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Leech.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.84,
+    2.817,
+    1.883
+   ],
+   "centerOffset": [
+    0.0,
+    0.291,
+    -0.041
+   ],
+   "triangles": 90,
+   "colors": [
+    "#CFC6B4",
+    "#9E1F24",
+    "#78C83C"
+   ]
+  },
+  {
+   "name": "Harrow_Head",
+   "unit": "Harrow",
+   "faction": "Gravemark",
+   "role": "Flyer",
+   "slot": "Head",
+   "prototype": false,
+   "file": "Harrow.fbx",
+   "attachPart": "Head",
+   "attachment": "HatAttachment",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "size": [
+    1.95,
+    2.307,
+    3.659
+   ],
+   "centerOffset": [
+    0.0,
+    0.547,
+    -0.23
+   ],
+   "triangles": 78,
+   "colors": [
+    "#9E1F24",
+    "#CFC6B4",
+    "#78C83C"
+   ]
+  }
+ ]
+}

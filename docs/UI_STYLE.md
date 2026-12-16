@@ -5,6 +5,65 @@ Visual tone: Dark forged bronze & slate-obsidian panels over a readable medieval
 
 ---
 
+## Parchment theme (current direction — overrides the palette below)
+
+Menus (Armory, Character, Skill Tree) are full-screen aged parchment pages; in-match HUD stays at screen edges using the same ink, crimson, and paper materials. Built purely with `Frame`, `UICorner`, `UIStroke`, `UIGradient`, `TextLabel`, and `TextButton` (zero image assets).
+
+### Hex Palette
+
+| Token | Hex | Transparency | Usage |
+|---|---|---|---|
+| `ParchmentLight` | `#E2DACB` | `0.00` | Center paper highlight gradient stop |
+| `ParchmentMid` | `#CFC4B0` | `0.00` | Base page fill & unselected card fill |
+| `ParchmentShadow` | `#A89C86` | `0.00` | Paper edge vignette, creases & card shadows |
+| `InkText` | `#1E1B18` | `0.00` | Titles, stat numbers, primary button text |
+| `InkMuted` | `#5A5247` | `0.00` | Stat labels, descriptions, diamond bullets, inner strokes |
+| `HeaderBlack` | `#1C1A19` | `0.00` | Top tab bar (`#242120` → `#141211`), HUD backing frame |
+| `CrimsonAccent` | `#8B2323` | `0.00` | Active tab, selected card, crimson title (`#9E2B2B` → `#731B1B`) |
+| `CrimsonHover` | `#A83232` | `0.00` | Hovered active tab or crimson CTA |
+| `CrimsonPressed` | `#661717` | `0.00` | Pressed crimson tab/button |
+| `GoldProgress` | `#D9B65B` | `0.00` | Level/upgrade/train bar (`#E6C875` → `#BA943B` on `#7A7368` track) |
+| `DisabledGrey` | `#8E887E` | `0.15` | Locked/unaffordable fill (`#6E685F` text & stroke) |
+
+### Aged Paper & Torn Edges (No Textures)
+
+- **Paper gradient & vignette**: Base `Frame` (`#CFC4B0`) with vertical `UIGradient` (`Rotation = 90`: `0.00 #A89C86`, `0.14 #CFC4B0`, `0.50 #E2DACB`, `0.86 #CFC4B0`, `1.00 #A89C86`) plus an overlay `Frame` (`#5A5247`, `BackgroundTransparency = 0.88`, `UIGradient` `Rotation = 135` fading `0.45 → 0.95 → 0.45`) to darken corners.
+- **Noise & crease substitutes**: Add `4`–`6` thin `Frame` streaks (`1`–`2` × `60`–`180` px, `#8C806C`, `BackgroundTransparency = 0.86`, `Rotation = -2` to `3`) and `8`–`12` small `Frame` flecks (`2×2` to `6×3` px, `#7A6E5C`, `BackgroundTransparency = 0.84`) near edges, framed by an inset `UIStroke` (`1` px, `#8C806C`, `Transparency = 0.55`).
+- **Torn edge strip**: Along the header-to-page seam (or card edges), overlap `12`–`20` small `Frame` teeth (`18`–`34` × `4`–`8` px, `Rotation = -4` to `+4`, alternating `#CFC4B0`, `#DFD6C5`, `#B5A892`) over the `#1C1A19` edge, backed by a `1` px `#1C1A19` shadow strip (`Transparency = 0.72`, offset `+2` px Y).
+
+### Component Recipes
+
+- **Top tab bar**: Full-width `Frame`, `Height = 48` px (`40` px phone), `#1C1A19` (`UIGradient` `Rotation = 90`, `#242120` → `#141211`), centered `UIListLayout` (`Padding = 16` px), `#D6CFC2` inactive text (`17` px desktop / `13` px phone), flanked by `28×18` px `UICorner (0, 3)` shoulder-key pills (`#383330`, `1` px `#5A5247` stroke).
+- **Active tab**: `TextButton` (`150×52` px desktop / `116×44` px phone, overlapping `4` px below bar), `#8B2323` (`UIGradient` `#9E2B2B` → `#731B1B`), `UIStroke (1 px, #C29B52, Transparency = 0.35)`, `#FAF6EE` serif caps, plus an `8×8` px `45°` diamond `Frame` (`#8B2323`, bottom `1` px `#FAF6EE` border) centered `4` px below the bottom edge.
+- **Section header + dashed divider**: `Frame` (`Height = 22` px) with `7×7` px `45°` diamond `Frame` (`#5A5247`), `8` px gap, `#1E1B18` serif caps (`15` px / `12` px phone), `8` px gap, and a `1` px row of `6×1` px `#8C806C` (`Transparency = 0.35`) `Frame` dashes (`UIListLayout`, `Padding = 4` px).
+- **Stat row**: `Frame` (`Height = 26` px, `BackgroundTransparency = 1`), optional `14×14` px `#5A5247` geometric glyph on left, `#4A433A` uppercase label (`14` px) left-aligned, `#1E1B18` value (`15` px) right-aligned (`12` / `13` px phone).
+- **Square ability / unit button**: `64×64` px (`52×52` px phone) `TextButton` (`UIAspectRatioConstraint = 1`), `UICorner (0, 2)`, fill `#B5AA96` (`UIGradient` `#C2B7A3` → `#9E927E`), outer `UIStroke (2 px, #5A5247)` + `3` px inset `Frame` (`UIStroke 1 px, #EFE9DC, Transparency = 0.50`). Active/queued state uses `#8B2323` fill and `#C29B52` outer stroke.
+- **Primary button**: `180×36` px (`144×34` px phone) `TextButton`, `UICorner (0, 4)`, `#DFD7C8` (`UIGradient` `#EAE3D5` → `#C7BCA8`), `UIStroke (1.5 px, #5A5247)`, centered `#1E1B18` serif caps (`15` px / `13` px phone), `4×4` px `45°` `#5A5247` diamond pips `6` px from left/right edges. Hover `#EAE3D5` + `#8B2323` stroke; Pressed `#C2B7A3`; Disabled `#8E887E`.
+- **Progress bar**: `Height = 7` px (`12` px with overlaid text), track `#7A7368` (`Transparency = 0.25`, `UICorner (0, 1)`, `UIStroke 1 px, #5A5247, Transparency = 0.40`), fill `#D9B65B` (`UIGradient` `Rotation = 0`, `#E6C875` → `#BA943B`), optional right-aligned `#4A433A` rank label (`13` px) above.
+- **Selected card**: `132×74` px (`104×62` px phone) `TextButton`, `UICorner (0, 2)`. Unselected: `#CFC4B0` (`#D8CEBC` → `#BDB19B`), `UIStroke (1.5 px, #8C806C)`. Selected: `#8B2323` (`#9E2B2B` → `#661717`), `UIStroke (2 px, #C29B52)`, `3` px inset `#EFE9DC` stroke (`Transparency = 0.65`), `#FAF6EE` label.
+
+### Typography (Built-in Roblox Fonts)
+
+Because Roblox `TextLabel` lacks native letter-spacing, fake spaced serif caps on short titles by inserting thin spaces (`\u{200A}` or single space) between uppercase characters in `Enum.Font.Antique` (e.g., `"A R M O R Y"`).
+
+| Role | `Enum.Font` | Desktop | Phone | Style |
+|---|---|---|---|---|
+| **Hero / Unit Title** | `Antique` | `28` px | `20` px | Spaced `UPPERCASE`, `#1E1B18` (or `#8B2323`) |
+| **Tab / Section Header** | `Antique` | `16`–`18` px | `13`–`15` px | `UPPERCASE`, `#FAF6EE` (tabs) / `#1E1B18` (sections) |
+| **Stat Row & Primary CTA** | `Antique` | `14`–`15` px | `12`–`13` px | `UPPERCASE`, `#4A433A` label / `#1E1B18` value |
+| **Body / Lore Copy** | `SourceSansSemibold` | `13`–`14` px | `11`–`12` px | `#5A5247`, `LineHeight = 1.15` |
+| **HUD Timers & Costs** | `RobotoMono` | `13`–`15` px | `11`–`13` px | `#1E1B18` on parchment, `#FAF6EE` on `#1C1A19` |
+
+### In-Match Edge HUD Readability
+
+Confine parchment panels to screen edges (`Top ≤ 7%` H, `Bottom` dock `≤ 18%` H; bottom-center open on phone) with `BackgroundTransparency = 0.02`–`0.05`—never translucent—so bright 3D terrain and spell flashes cannot wash out text. Wrap every `#CFC4B0` parchment HUD card in a `2` px `#1C1A19` outer `UIStroke` (and a `#1C1A19` `0.08`-transparency tray strip behind bottom slots) to separate paper from snow or grass, keep resource readouts in `#FAF6EE` on `#1C1A19` top pills, and reserve `#8B2323` crimson exclusively for the active stance, selected card, and `Possess` button.
+
+### Original Unit Visual Rule
+
+All original R6 units use flat, matte near-black bodies (`#111114`, zero surface texture) so silhouettes pop cleanly over both light terrain and parchment portraits; faction identity and unit role read solely through `2`–`3` large, cleanly blocked pieces of gear (helmet/crest, shield, cape/pauldron, or oversized weapon) rendered in crisp faction colours, with an optional single bright glowing eye slit (`#F2F6FF` or faction tint) tucked inside the helmet shadow.
+
+---
+
 ## 1. Colour Palette (Hex)
 
 | Token | Hex | Transparency | Usage |

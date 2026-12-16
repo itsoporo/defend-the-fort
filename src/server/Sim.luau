@@ -87,6 +87,11 @@ function Sim.getTeam(teamId: number)
 	return Sim.teams[teamId]
 end
 
+-- Brutal AI handicap; never called for player teams.
+function Sim.setIncomeMult(teamId: number, mult: number)
+	Sim.teams[teamId].incomeMult = mult
+end
+
 function Sim.unitsOf(teamId: number)
 	local out = {}
 	for _, e in Sim.entities do
@@ -433,7 +438,7 @@ local function stepKeep(s, dt: number)
 end
 
 local function stepTeam(team, dt: number)
-	team.gold += Game.Start.passiveGold * dt
+	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * dt
 	local q = team.queue[1]
 	if q then
 		q.t -= dt

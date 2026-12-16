@@ -1,0 +1,114 @@
+[
+  {
+    "name": "impact_spark",
+    "file": "impact_spark.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "additive",
+    "fps": 160,
+    "lifetime": 0.4,
+    "size": 3
+  },
+  {
+    "name": "dust_puff",
+    "file": "dust_puff.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "alpha",
+    "fps": 80,
+    "lifetime": 0.8,
+    "size": 5
+  },
+  {
+    "name": "fire_burst",
+    "file": "fire_burst.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "additive",
+    "fps": 64,
+    "lifetime": 1.0,
+    "size": 22
+  },
+  {
+    "name": "lightning_strike",
+    "file": "lightning_strike.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "additive",
+    "fps": 85,
+    "lifetime": 0.75,
+    "size": 30
+  },
+  {
+    "name": "arcane_ring",
+    "file": "arcane_ring.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "additive",
+    "fps": 64,
+    "lifetime": 1.0,
+    "size": 14
+  },
+  {
+    "name": "heal_motes",
+    "file": "heal_motes.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": true,
+    "blend": "additive",
+    "fps": 32,
+    "lifetime": 2.0,
+    "size": 6
+  },
+  {
+    "name": "crystal_glint",
+    "file": "crystal_glint.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": false,
+    "blend": "additive",
+    "fps": 128,
+    "lifetime": 0.5,
+    "size": 2.5
+  },
+  {
+    "name": "arrow_trail_wisp",
+    "file": "arrow_trail_wisp.png",
+    "grid": [
+      8,
+      8
+    ],
+    "frames": 64,
+    "loop": true,
+    "blend": "alpha",
+    "fps": 64,
+    "lifetime": 0.5,
+    "size": 3
+  }
+]
