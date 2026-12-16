@@ -18,7 +18,6 @@ local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
 local LONG_PRESS = 0.4
 local MOUSE_SLOP, TOUCH_SLOP = 18, 36 -- px around the pointer that still picks a unit
-local PARCHMENT = Color3.fromRGB(232, 220, 190)
 
 type Press = { touch: InputObject?, start: Vector3, last: Vector3, time: number, mode: string? }
 
@@ -43,20 +42,8 @@ local function start()
 	allParams.FilterDescendantsInstances = { units, structures, resources }
 	solidParams.FilterDescendantsInstances = { structures, resources }
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "SelectionBox"
-	gui.ResetOnSpawn = false
-	local box = Instance.new("Frame")
-	box.BackgroundColor3 = PARCHMENT
-	box.BackgroundTransparency = 0.9
-	box.BorderSizePixel = 0
-	box.Visible = false
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = PARCHMENT
-	stroke.Thickness = 1.5
-	stroke.Parent = box
-	box.Parent = gui
-	gui.Parent = player:WaitForChild("PlayerGui")
+	-- The drag rectangle is authored in StarterGui.Hud; the Hud controller puts Hud into PlayerGui.
+	local box = player:WaitForChild("PlayerGui"):WaitForChild("Hud"):WaitForChild("MainFrame"):WaitForChild("SelectionBox") :: Frame
 
 	local function active(): boolean
 		return matchState:GetAttribute("Winner") == nil
