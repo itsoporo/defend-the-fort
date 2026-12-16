@@ -5,7 +5,7 @@ local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local MapBuilder = require(script.MapBuilder)
 local Sim = require(script.Sim)
 
-Players.CharacterAutoLoads = false -- players are overseers; possession comes in M2
+Players.CharacterAutoLoads = true -- players walk the field as ghosts of their own avatar
 
 Sim.start(MapBuilder.build())
 
@@ -17,7 +17,7 @@ local function assign(player: Player)
 		if not owner[teamId] then
 			owner[teamId] = player
 			player:SetAttribute("Team", teamId)
-			task.spawn(require(script.Overseer).spawn, player, teamId)
+			require(script.Overseer).attach(player, teamId)
 			return
 		end
 	end

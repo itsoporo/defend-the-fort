@@ -4,6 +4,9 @@ local Game = {}
 
 Game.Start = { gold = 400, mana = 0, popCap = 20, miners = 2, passiveGold = 1 } -- passiveGold per second
 Game.MaxQueue = 5
+Game.UnitSize = Vector3.new(0.8, 1.85, 0.8) -- root part; matches the R6 rig in Assets.Models.Units.Rig
+Game.FormationSpacing = 1.6
+Game.FormationRow = 8
 Game.ProjectileSpeed = 60
 
 Game.Keep = {
@@ -44,13 +47,21 @@ Game.RichMult = 2.5
 
 -- Buildable structures (built by miners). radius = footprint for range/overlap checks.
 -- blocks = enemy ground units cannot pass and must break it. dropoff = miners unload here.
+-- The defence line: Stakes first (cheap, hurt what touches them), then Posts, a Wall between any two
+-- posts (link; priced and armoured per stud), and a Post upgrades into a Tower that archers man.
 Game.Structures = {
-	Tower = { name = "Watchtower", gold = 300, hp = 800, radius = 2.5, size = Vector3.new(5, 14, 5), buildTime = 12,
-		range = 38, damage = 14, cooldown = 1 },
-	Wall = { name = "Wall", gold = 60, hp = 600, radius = 2, size = Vector3.new(4, 6, 4), buildTime = 5, blocks = true },
+	Stakes = { name = "Spike Barricade", gold = 40, hp = 260, radius = 3, size = Vector3.new(6, 1.8, 1.3), buildTime = 4,
+		blocks = true, thorns = 6 }, -- thorns = damage per second to enemies pressed against it
+	Post = { name = "Timber Post", gold = 70, hp = 400, radius = 1.2, size = Vector3.new(2.4, 4, 2.4), buildTime = 5,
+		post = true, upgradeTo = "Tower" },
+	Tower = { name = "Watchtower", gold = 220, hp = 900, radius = 2.2, size = Vector3.new(4, 11, 4), buildTime = 10,
+		post = true, from = "Post", range = 38, damage = 10, cooldown = 1.2, capacity = 4, garrisonMult = 1.5 },
+	-- gold = a typical span, for UI that expects a number; the real price is goldPerStud * length
+	Wall = { name = "Palisade Wall", gold = 60, goldPerStud = 4, hpPerStud = 60, radius = 0.8, size = Vector3.new(6, 4, 1.6),
+		buildTime = 6, blocks = true, link = true, maxLength = 28 },
 	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 15, dropoff = true },
 }
-Game.BuildOrder = { "Tower", "Wall", "Outpost" }
+Game.BuildOrder = { "Stakes", "Post", "Wall", "Outpost" }
 Game.BuildExclusion = 55 -- no building this close to the enemy keep
 
 return Game

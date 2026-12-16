@@ -10,7 +10,7 @@ X = -200, team 2 at X = +200. All constants: `ReplicatedStorage.Shared.Config.Ga
 
 | Folder | Children | Attributes |
 |---|---|---|
-| `Workspace.Units` | one invisible anchored `Part` (1.5 x 3 x 1.5, centre Y = 1.5) per unit, named by id. The server moves its CFrame at 15 Hz; it faces its look vector. | `EntityId` number, `Kind`="Unit", `Team` 1/2, `TypeId` (key of `Config.Units.Defs`), `HP`, `MaxHP`, `State`, `AttackTick` (increments once per swing/shot), `Carry` ("Gold"/"Mana"/nil) |
+| `Workspace.Units` | one invisible anchored `Part` (`Config.Game.UnitSize`, 0.8 x 1.85 x 0.8, feet on Y = 0) per unit, named by id. The server moves its CFrame at 15 Hz; it faces its look vector. | `EntityId` number, `Kind`="Unit", `Team` 1/2, `TypeId` (key of `Config.Units.Defs`), `HP`, `MaxHP`, `State`, `AttackTick` (increments once per swing/shot), `Carry` ("Gold"/"Mana"/nil) |
 | `Workspace.Structures` | one `Part` per structure (greybox children inside) | `EntityId`, `Kind`="Structure", `Team`, `TypeId`="Keep", `HP`, `MaxHP`, `GarrisonCount` |
 | `Workspace.Resources` | one `Part` per crystal node | `EntityId`, `Kind`="Resource", `Team`=0, `TypeId`="Gold"/"Mana", `Amount`, `Rich` |
 
@@ -25,7 +25,8 @@ Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points.
 ("Defend"/"Advance"/"Retreat"), `KeepId`, `QueueCount`, `QueueType` (TypeId or ""), `QueueProgress` 0..1.
 
 The local player's team: `Players.LocalPlayer:GetAttribute("Team")` (1, 2, or 0 = spectator; may
-be nil for a moment after join — wait for it). Players have no character; the camera is yours.
+be nil for a moment after join — wait for it). Each player has a normal Roblox character (a translucent
+"ghost" of their avatar, WalkSpeed 30, default Roblox camera and movement). Never script the camera.
 
 ## Commands (client -> server)
 
@@ -41,8 +42,10 @@ be nil for a moment after join — wait for it). Players have no character; the 
 | `Ungarrison` | `structureId` | Everyone out |
 | `Stop` / `Hold` | `unitIds` | Clear orders / hold ground (attack in range, never chase) |
 | `Stance` | `stance` = `Defend` / `Advance` / `Retreat` | Whole army: rally home / attack-move to enemy keep / garrison |
+| `Formation` | `unitIds`, optional `position` | Line the units up in ranks (shields and blades in front, archers behind) facing the enemy, holding ground |
 | `Train` | `unitType` | Queue a unit (max 5 queued). Fails silently if unaffordable. |
-| `Build` | `structureType` + `position` + `unitIds` (miners), or `structureId` + `unitIds` | Place a structure from `Config.Game.Structures` (Tower / Wall / Outpost) and send the miners to build it, or send miners to an unfinished one. Fails silently if unaffordable, overlapping (footprints: `radius`) or within `Game.BuildExclusion` of the enemy keep. |
+| `Build` | `structureType` + `position` + optional `yaw` (radians) + `unitIds` (miners); or `structureType = "Wall"` + `fromId` + `toId` + `unitIds`; or `structureId` + `unitIds` | Place a structure from `Config.Game.Structures` and send the miners to build it; wall two of your own Posts/Towers together (`link` defs: at most `maxLength` apart, costs `goldPerStud` x length); or send miners to an unfinished one. Defs with `from` (Tower) cannot be placed, only upgraded into. Without `yaw` the front (-Z) faces the enemy. Fails if unaffordable, overlapping or within `Game.BuildExclusion` of the enemy keep. |
+| `Upgrade` | `structureId` | A finished structure whose def has `upgradeTo` (Post -> Tower) becomes that type. It builds itself; the entity id changes (see the `Upgraded` event). |
 
 ## Events (server -> all clients)
 
@@ -54,6 +57,8 @@ be nil for a moment after join — wait for it). Players have no character; the 
 | `Death` | `id`, `kind`, `typeId`, `team`, `position` |
 | `MatchEnd` | `winner` |
 | `Built` | `id`, `typeId`, `team`, `position` |
+| `Deposit` | `id` (miner), `team`, `amount`, `resType` ("Gold"/"Mana"), `position` |
+| `Upgraded` | `from` (old id), `to` (new id), `typeId`, `team`, `position` |
 
 Melee hits have no event: watch `AttackTick` on the attacker.
 
@@ -103,3 +108,11 @@ Need a change in someone else's file or in the contract? Don't edit it: say so i
 - No asset ids exist yet. Anything visual must work with built-in primitives; hook real assets behind a
   config table that falls back when the id is 0.
 - Keep it small. Performance target: 150 units on a phone.
+
+
+## Defence line (structures)
+
+- **Stakes** (Spike Barricade): cheap, blocks enemies, deals `thorns` damage per second to enemies touching it.
+- **Post**: anchor for walls; upgrades to **Tower**. Towers have `GarrisonCount`; only ranged units may garrison (`Garrison` command, `capacity` 4). A tower fires one arrow of its own plus one per archer inside (`garrisonMult`).
+- **Wall**: a segment between two posts. Its part is centred between them with X along the wall and `Size.X` = its length. Falls when either post falls.
+- Structure parts are prefabs from `ReplicatedStorage.Assets.Models.Structures.<TypeId>`: a root BasePart (the footprint box, carries all attributes) with the visible parts inside it. Unfinished ones are drawn semi-transparent by the server. Always resolve a hit part to its ancestor that is a direct child of `Workspace.Structures`.

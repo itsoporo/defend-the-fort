@@ -1,76 +1,62 @@
--- The player's own avatar as a giant translucent "ghost" standing behind their keep, watching the lane.
--- Purely visual: anchored, no collisions, not selectable.
+-- The player walks the battlefield as a translucent "ghost" of their own avatar, with the normal
+-- Roblox movement and camera, and commands the army from there. The ghost cannot be hurt and
+-- does not block units (their parts never collide).
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local Game = require(ReplicatedStorage:WaitForChild("Shared").Config.Game)
 
-local SCALE = 7
-local TRANSPARENCY = 0.65
-local BEHIND = 34 -- studs behind the keep
+local TRANSPARENCY = 0.6
+local WALK_SPEED = 30 -- an overseer crosses the lane quickly
+local MAX_ZOOM = 140
 
 local Overseer = {}
 
-function Overseer.spawn(player: Player, teamId: number)
-	local def = Game.Teams[teamId]
-	if not def then
-		return
-	end
-	local ok, model = pcall(function()
-		local description = Players:GetHumanoidDescriptionFromUserIdAsync(math.max(player.UserId, 1))
-		return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R6)
-	end)
-	if not ok or not model then
-		warn(`[Overseer] could not load avatar for {player.Name}: {model}`)
-		return
-	end
-
-	model.Name = `Overseer_{player.UserId}`
-	for _, d in model:GetDescendants() do
+local function ghostify(character: Model)
+	local function apply(d: Instance)
 		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide = false
-			d.CanQuery = false
-			d.CanTouch = false
+			if d.Name ~= "HumanoidRootPart" then
+				d.Transparency = TRANSPARENCY
+			end
 			d.CastShadow = false
-			d.Transparency = if d.Name == "HumanoidRootPart" then 1 else TRANSPARENCY
+			d.CanQuery = false -- clicks pass through the ghost to units and ground
 		elseif d:IsA("Decal") then
 			d.Transparency = TRANSPARENCY
-		elseif d:IsA("LuaSourceContainer") then
-			d:Destroy()
 		end
 	end
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid then
+	for _, d in character:GetDescendants() do
+		apply(d)
+	end
+	character.DescendantAdded:Connect(apply)
+end
+
+function Overseer.attach(player: Player, teamId: number)
+	local def = Game.Teams[teamId]
+	player.CameraMaxZoomDistance = MAX_ZOOM
+	player.CameraMinZoomDistance = 8
+	player.DevEnableMouseLock = false -- Shift is free for commands
+
+	local function onCharacter(character: Model)
+		local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+		-- shortcut: plain Humanoid tuning; move to the Character Controller Library if overseers get abilities.
+		humanoid.WalkSpeed = WALK_SPEED
+		humanoid.MaxHealth = math.huge
+		humanoid.Health = math.huge
 		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		ghostify(character)
+		local dir = teamId == 1 and 1 or -1
+		local at = def.rally - Vector3.new(dir * 8, 0, 0) + Vector3.new(0, 4, 0)
+		character:PivotTo(CFrame.lookAt(at, at + Vector3.new(dir, 0, 0)))
 	end
-	-- Oversized accessories (auras, wings) would dwarf the lane once scaled up.
-	for _, accessory in model:GetChildren() do
-		local handle = accessory:IsA("Accessory") and accessory:FindFirstChild("Handle")
-		if handle and handle:IsA("BasePart") and handle.Size.Magnitude > 6 then
-			accessory:Destroy()
-		end
-	end
-	model:ScaleTo(SCALE)
 
-	-- Place by the root part, not the bounding box: an R6 root sits 3 studs above the feet.
-	local dir = teamId == 1 and 1 or -1
-	local root = model:FindFirstChild("HumanoidRootPart")
-	if root and root:IsA("BasePart") then
-		model.PrimaryPart = root
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
+	else -- joined before auto-loading was switched on
+		task.spawn(function()
+			player:LoadCharacterAsync()
+		end)
 	end
-	local at = def.keep - Vector3.new(dir * BEHIND, 0, 0) + Vector3.new(0, 3 * SCALE, 0)
-	model:PivotTo(CFrame.lookAt(at, at + Vector3.new(dir, 0, 0)))
-	model:SetAttribute("Team", teamId)
-	model.Parent = Workspace
-
-	player.AncestryChanged:Connect(function()
-		if not player.Parent then
-			model:Destroy()
-		end
-	end)
 end
 
 return Overseer

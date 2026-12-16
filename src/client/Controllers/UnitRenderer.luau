@@ -1,9 +1,11 @@
 --!native
 -- Draws every unit: the server replicates one invisible root Part per unit (moved at 15 Hz); this
--- builds a miniature rig for it, glides it toward the root every frame and animates it from the
--- `State` / `AttackTick` / `Carry` attributes. Also selection rings and HP bars (units + structures).
+-- builds an R6 rig for it, glides it toward the root every frame and animates it from the
+-- `State` / `AttackTick` / `Carry` attributes. Also selection rings, HP bars (units + structures)
+-- and the ring under the local player's ghost.
 -- One PreRender loop for everything; attributes are polled in slices, not connected per unit.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -18,15 +20,15 @@ local Overlays = require(Render.Overlays)
 
 local SMOOTH = 14 -- 1/s: how hard a rig chases its root (the root steps at 15 Hz)
 local SNAP = 12 -- studs: further than this is a teleport (ungarrison), not a walk
-local STRIDE = 2.6 -- walk-cycle radians per stud travelled, so feet do not slide
+local STRIDE = 1.6 -- walk-cycle radians per stud travelled
 local POLL_EVERY = 4 -- frames between attribute reads of one unit
-local FAR_EVERY = 8 -- frames between updates of an off-screen unit (never animated)
-local GROUND = Vector3.new(0, -1.5, 0) -- root centre -> feet
+local FAR_EVERY = 8 -- frames between updates of an off-screen unit (never animated); also structure polls
 
 local container: Folder
 local list = {} -- array of unit records, for the frame loop
 local byRoot = {} -- root Part -> record
-local structures = {} -- structure Part -> { part, bar, hp }
+local structures = {} -- structure Part -> { part, bar, shown }
+local myRing = nil -- ring under the local player's character
 local selected: { [number]: boolean } = {}
 local moveParts: { BasePart }, moveCFs: { CFrame } = {}, {}
 local scratch = Animations.new()
@@ -36,7 +38,7 @@ local function refreshOverlays(u)
 	local alive = u.rig ~= nil and not u.hidden and u.state ~= "Dead"
 	local sel = alive and selected[u.id] == true
 	if sel and not u.ring then
-		u.ring = Overlays.ring(Looks.TeamColor[u.team] or Color3.new(1, 1, 1))
+		u.ring = Overlays.ring(Looks.TeamColor[u.team] or Color3.new(1, 1, 1), Looks.Ring.radius, Looks.Ring.thickness)
 	elseif not sel and u.ring then
 		Overlays.freeRing(u.ring)
 		u.ring = nil
@@ -65,7 +67,7 @@ local function poll(u, now: number)
 			return -- attributes not here yet; try again next poll
 		end
 		local def = Units.Defs[typeId]
-		rig = Rig.acquire(typeId)
+		rig = Rig.acquire(typeId, def and Looks.TorsoTint[def.faction])
 		rig.model.Parent = container
 		u.rig = rig
 		u.id = root:GetAttribute("EntityId") or 0
@@ -112,7 +114,7 @@ local function addUnit(root: Instance)
 		return
 	end
 	local u = {
-		root = root, index = #list + 1, cf = root.CFrame, pose = Animations.new(),
+		root = root, index = #list + 1, cf = root.CFrame, half = root.Size.Y / 2, pose = Animations.new(),
 		rig = nil, id = 0, team = 0, style = "Swing", stance = nil,
 		state = "", hidden = false, tick = false :: any, carry = nil :: any, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil :: number?, moveAmt = 0, walk = 0, seed = math.random() * 10,
@@ -145,10 +147,37 @@ local function removeUnit(root: Instance)
 	end
 end
 
+-- A structure only gets a bar while it is damaged, selected or under construction.
+local function pollStructure(s)
+	local part: BasePart = s.part
+	local maxHp = part:GetAttribute("MaxHP") or 1
+	local hp = part:GetAttribute("HP") or maxHp
+	local building = part:GetAttribute("Built") == false
+	local want = hp > 0 and (building or hp < maxHp or selected[part:GetAttribute("EntityId")] == true)
+	if want and not s.bar then
+		local b = Looks.Bars.structure
+		local width = math.clamp(math.max(part.Size.X, part.Size.Z) * b.widthPerStud, b.minWidth, b.maxWidth)
+		s.bar = Overlays.bar(width, width * b.heightPerWidth)
+		s.shown = nil
+	elseif not want and s.bar then
+		Overlays.freeBar(s.bar)
+		s.bar = nil
+	end
+	if s.bar then
+		local frac = if building then part:GetAttribute("Progress") or 0 else hp / maxHp
+		local key = frac + (if building then 2 else 0)
+		if key ~= s.shown then
+			s.shown = key
+			Overlays.setBar(s.bar, frac, if building then Looks.Bars.build else nil)
+		end
+	end
+end
+
 local function addStructure(part: Instance)
 	if part:IsA("BasePart") and not structures[part] then
-		local b = Looks.Bars.structure
-		structures[part] = { part = part, bar = Overlays.bar(b.width, b.height), hp = nil :: number? }
+		local s = { part = part, bar = nil :: any, shown = nil :: number? }
+		structures[part] = s
+		pollStructure(s)
 	end
 end
 
@@ -156,7 +185,28 @@ local function removeStructure(part: Instance)
 	local s = structures[part]
 	if s then
 		structures[part] = nil
-		Overlays.freeBar(s.bar)
+		if s.bar then
+			Overlays.freeBar(s.bar)
+		end
+	end
+end
+
+-- Soft team-coloured ring on the ground (Y = 0) under the local player's ghost.
+local function movePlayerRing()
+	local me = Players.LocalPlayer
+	local char = me.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not myRing then
+		local team = me:GetAttribute("Team")
+		if not hrp or team == nil then
+			return
+		end
+		local r = Looks.PlayerRing
+		myRing = Overlays.ring(Looks.TeamColor[team] or Color3.new(1, 1, 1), r.radius, r.thickness, r.transparency)
+	end
+	myRing.a.Visible = hrp ~= nil
+	if hrp and hrp:IsA("BasePart") then
+		Overlays.moveRing(myRing, Vector3.new(hrp.Position.X, 0, hrp.Position.Z), 1)
 	end
 end
 
@@ -172,7 +222,7 @@ local function step(dt: number)
 	local mx, my = view.X * 0.08 + 40, view.Y * 0.08 + 40 -- off-screen margin, px
 	local chase = 1 - math.exp(-dt * SMOOTH)
 	local ease = math.min(dt * 22, 1)
-	local barUp = Vector3.new(0, Looks.Bars.unit.y, 0)
+	local barY = Looks.Bars.unit.y
 
 	table.clear(moveParts)
 	table.clear(moveCFs)
@@ -186,11 +236,17 @@ local function step(dt: number)
 			continue
 		end
 
-		-- glide toward the root
+		-- glide toward the root; only its position and heading are used, so the rig always stands upright
 		local target: CFrame = u.root.CFrame
 		local cf: CFrame = u.cf
+		local to, look = target.Position, target.LookVector
+		if to.X ~= to.X or look.X ~= look.X then
+			continue -- NaN from the server: keep the last good pose
+		end
+		local flat = Vector3.new(look.X, 0, look.Z)
+		target = if flat.Magnitude > 0.01 then CFrame.lookAlong(to, flat) else CFrame.new(to) * cf.Rotation
 		local from = cf.Position
-		cf = if (target.Position - from).Magnitude > SNAP then target else cf:Lerp(target, chase)
+		cf = if (to - from).Magnitude > SNAP then target else cf:Lerp(target, chase)
 		u.cf = cf
 		local pos = cf.Position
 		local moved = (pos - from).Magnitude
@@ -209,9 +265,11 @@ local function step(dt: number)
 			Animations.pose(scratch, u.state, u.style, now + u.seed, u.moveAmt, u.walk, now - u.attackAt, deadT, u.stance)
 			Animations.blend(pose, scratch, ease)
 		end
+		local half: number = u.half
+		cf *= CFrame.new(0, -half, 0) -- root centre -> feet
 		if u.deadAt then -- tip over backwards about the feet, then fade
 			local f = pose.fall
-			cf = cf * CFrame.new(0, -1.5 + 0.25 * f, 0) * CFrame.Angles(f * 1.5, 0, 0) * CFrame.new(0, 1.5, 0)
+			cf = cf * CFrame.new(0, Rig.unit * 0.5 * f, 0) * CFrame.Angles(f * 1.5, 0, 0)
 			local fade = math.floor(math.clamp((deadT - 0.7) / 0.6, 0, 1) * 8) / 8
 			if fade ~= rig.fade then
 				Rig.setFade(rig, fade)
@@ -219,26 +277,33 @@ local function step(dt: number)
 		end
 		n = Rig.place(rig, cf, pose, moveParts, moveCFs, n)
 
-		if u.ring then
-			Overlays.moveRing(u.ring, pos + GROUND)
-		end
-		if u.bar then
-			Overlays.moveBar(u.bar, pos + barUp, camRot)
+		if u.ring or u.bar then
+			local scale = Overlays.scaleAt(sp.Z)
+			if u.ring then
+				Overlays.moveRing(u.ring, pos - Vector3.new(0, half, 0), scale)
+			end
+			if u.bar then
+				Overlays.moveBar(u.bar, pos + Vector3.new(0, half + barY * scale, 0), camRot, scale)
+			end
 		end
 	end
 	if n > 0 then
 		Workspace:BulkMoveTo(moveParts, moveCFs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
+	local camPos = cam.CFrame.Position
 	for part, s in structures do
-		local maxHp = part:GetAttribute("MaxHP") or 1
-		local hp = part:GetAttribute("HP") or maxHp
-		if hp ~= s.hp then
-			s.hp = hp
-			Overlays.setBar(s.bar, hp / maxHp)
+		if frame % FAR_EVERY == 0 then
+			pollStructure(s)
 		end
-		Overlays.moveBar(s.bar, part.Position + Vector3.new(0, part.Size.Y / 2 + Looks.Bars.structure.y, 0), camRot)
+		if s.bar then
+			local top = part.Position + Vector3.new(0, part.Size.Y / 2, 0)
+			local scale = Overlays.scaleAt((top - camPos).Magnitude)
+			Overlays.moveBar(s.bar, top + Vector3.new(0, Looks.Bars.structure.y * scale, 0), camRot, scale)
+		end
 	end
+
+	movePlayerRing()
 end
 
 local function watch(folder: Instance, added: (Instance) -> (), removed: (Instance) -> ())
@@ -253,7 +318,7 @@ local UnitRenderer = {}
 
 function UnitRenderer.start()
 	if not game:IsLoaded() then
-		game.Loaded:Wait() -- the owner's gear models in ReplicatedStorage must be here before rigs are built
+		game.Loaded:Wait() -- the owner's rig and gear models in ReplicatedStorage must be here before rigs are built
 	end
 	container = Instance.new("Folder")
 	container.Name = "UnitRender"
@@ -270,6 +335,9 @@ function UnitRenderer.start()
 		end
 		for _, u in list do
 			refreshOverlays(u)
+		end
+		for _, s in structures do
+			pollStructure(s)
 		end
 	end)
 	for _, id in Selection.ids do

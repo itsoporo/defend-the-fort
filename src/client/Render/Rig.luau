@@ -1,6 +1,10 @@
 --!native
--- Builds the miniature blocky rigs from UnitLooks: one template Model per unit type, cloned per unit
--- and pooled. Every part is anchored and non-colliding; the renderer moves them with BulkMoveTo.
+-- Builds unit rigs: the six limbs cloned from the owner's R6 rig asset plus the gear from UnitLooks.
+-- One template Model per unit type, cloned per unit and pooled. Every part is anchored and inert;
+-- the renderer moves them with BulkMoveTo.
+--
+-- Nothing about the body is hard-coded: limb sizes, joint pivots (hips, shoulders, neck) and the
+-- gear scale (Rig.unit) are measured from the asset, so swapping or rescaling it just works.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,26 +13,27 @@ local Animations = require(script.Parent.Animations)
 
 local Rig = {}
 
-local JOINT = { Torso = 1, Head = 2, RightArm = 3, LeftArm = 4, RightLeg = 5, LeftLeg = 6 }
+-- World studs per "rig stud" (the unit UnitLooks is written in): torso height / 2. 0.365 for the
+-- supplied rig; set for real when the body loads.
+Rig.unit = 0.365
 
--- Body, in the root part's space (root centre = origin, feet at -1.5, faces -Z). 2.9 studs tall.
-local BODY = {
-	{ "Torso", Vector3.new(1.05, 1.1, 0.55) },
-	{ "Head", Vector3.new(0.8, 0.8, 0.8) },
-	{ "RightArm", Vector3.new(0.4, 1.05, 0.4) },
-	{ "LeftArm", Vector3.new(0.4, 1.05, 0.4) },
-	{ "RightLeg", Vector3.new(0.48, 1, 0.48) },
-	{ "LeftLeg", Vector3.new(0.48, 1, 0.48) },
-}
-local HIP_Y = -0.5
-local TORSO_C = CFrame.new(0, 0.55, 0) -- from the hips
-local NECK, HEAD_C = CFrame.new(0, 1.1, 0), CFrame.new(0, 0.4, 0)
-local R_SHOULDER, L_SHOULDER, ARM_C = CFrame.new(0.73, 1, 0), CFrame.new(-0.73, 1, 0), CFrame.new(0, -0.45, 0)
-local R_HIP, L_HIP, LEG_C = CFrame.new(0.27, 0, 0), CFrame.new(-0.27, 0, 0), CFrame.new(0, -0.5, 0)
+local MIN_THICK = 0.08 -- world studs; thinner than this flickers at overseer distance
+
+local JOINT = { Torso = 1, Head = 2, RightArm = 3, LeftArm = 4, RightLeg = 5, LeftLeg = 6 }
+local R6 = { "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" } -- asset names, JOINT order
+local TORSO, HEAD = 1, 2
 
 local AXES = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
 local function comp(v: Vector3, i: number): number
 	return if i == 1 then v.X elseif i == 2 then v.Y else v.Z
+end
+
+local function find(path: { string }): Instance?
+	local inst: Instance? = ReplicatedStorage
+	for _, step in path do
+		inst = inst and inst:FindFirstChild(step)
+	end
+	return inst
 end
 
 local function inert(part: BasePart)
@@ -39,6 +44,110 @@ local function inert(part: BasePart)
 	part.CastShadow = false
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Body
+
+-- Only used when the rig asset is missing: plain blocks in standard R6 x 0.365 layout.
+local function plainRig(): Model
+	local s = 0.365
+	local model = Instance.new("Model")
+	local spec: { [string]: { Vector3 } } = {
+		Torso = { Vector3.new(2, 2, 1), Vector3.new(0, 3, 0) },
+		Head = { Vector3.new(1.25, 1.25, 1.25), Vector3.new(0, 4.6, 0) },
+		["Right Arm"] = { Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0) },
+		["Left Arm"] = { Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0) },
+		["Right Leg"] = { Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0) },
+		["Left Leg"] = { Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0) },
+	}
+	for name, d in spec do
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = d[1] * s
+		part.CFrame = CFrame.new(d[2] * s)
+		part.Parent = model
+	end
+	return model
+end
+
+local function sixParts(model: Instance?): { BasePart }?
+	local out = {}
+	for j, name in R6 do
+		local part = model and model:FindFirstChild(name)
+		if not (part and part:IsA("BasePart")) then
+			return nil
+		end
+		out[j] = part
+	end
+	return out
+end
+
+local bodyParts: { BasePart }? = nil -- stripped limb templates, JOINT order
+local hip = Vector3.zero -- lean pivot (bottom of the torso), above the feet point
+local PIVOT: { CFrame } = {} -- joint pivot relative to the hips (neck, shoulders, leg tops)
+local CENTRE: { CFrame } = {} -- part centre relative to its pivot (torso: relative to the hips)
+
+local function loadBody(): { BasePart }
+	if bodyParts then
+		return bodyParts
+	end
+	local src = find(Looks.RigPath)
+	local found = sixParts(src)
+	if not found then
+		warn(`[UnitRenderer] rig asset ReplicatedStorage.{table.concat(Looks.RigPath, ".")} is missing or incomplete; using plain parts`)
+		src = plainRig()
+		found = sixParts(src) :: { BasePart }
+	end
+
+	-- Everything is measured in the rig's own frame, with the origin on the ground under its root.
+	local rootPart = (src :: Instance):FindFirstChild("HumanoidRootPart")
+	local ref = if rootPart and rootPart:IsA("BasePart") then rootPart.CFrame else found[TORSO].CFrame
+	local rest: { CFrame } = {}
+	local feet = math.huge
+	for j, part in found do
+		rest[j] = ref:ToObjectSpace(part.CFrame)
+		feet = math.min(feet, rest[j].Position.Y - part.Size.Y / 2)
+	end
+	local size: { Vector3 } = {}
+	for j, part in found do
+		rest[j] = CFrame.new(0, -feet, 0) * rest[j]
+		size[j] = part.Size
+	end
+
+	Rig.unit = size[TORSO].Y / 2
+	hip = rest[TORSO] * Vector3.new(0, -size[TORSO].Y / 2, 0)
+	CENTRE[TORSO] = CFrame.new(hip):ToObjectSpace(rest[TORSO])
+	for j = 2, 6 do
+		local s = size[j]
+		local up = if j == HEAD then -s.Y / 2 -- neck: bottom of the head
+			elseif j <= JOINT.LeftArm then s.Y / 2 - s.X / 2 -- shoulder: half an arm-width below the top
+			else s.Y / 2 -- hip joint: top of the leg
+		local pivot = rest[j] * Vector3.new(0, up, 0)
+		PIVOT[j] = CFrame.new(pivot - hip)
+		CENTRE[j] = CFrame.new(pivot):ToObjectSpace(rest[j])
+	end
+
+	local parts: { BasePart } = {}
+	for j, original in found do
+		local part = original:Clone()
+		for _, child in part:GetChildren() do -- keep meshes everywhere and the face on the head
+			if not (child:IsA("DataModelMesh") or (j == HEAD and child:IsA("Decal"))) then
+				child:Destroy()
+			end
+		end
+		inert(part)
+		part.Material = Enum.Material.SmoothPlastic
+		part.Color = Looks.Body
+		part.Transparency = 0
+		part.CastShadow = j == TORSO and Looks.TorsoShadow
+		parts[j] = part
+	end
+	bodyParts = parts
+	return parts
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Gear
+
 local function newPart(piece: Looks.Piece): BasePart
 	local part = Instance.new(if piece.shape == "Wedge" then "WedgePart" else "Part") :: BasePart
 	if piece.shape == "Ball" or piece.shape == "Cylinder" then
@@ -47,18 +156,21 @@ local function newPart(piece: Looks.Piece): BasePart
 	inert(part)
 	part.Material = if piece.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	part.Color = piece.color or Looks.Body
-	part.Size = piece.size or Vector3.one
+	part.Size = ((piece.size or Vector3.one) * Rig.unit):Max(Vector3.one * MIN_THICK)
 	return part
 end
 
--- Clones one of the owner's Studio models, scales it to `fit` and works out how it sits in the hand.
--- Returns { { part, offset } } with offset relative to the piece's `at`, or nil when it is missing.
+-- UnitLooks offsets are in rig studs: scale the position, keep the rotation.
+local function scaled(at: CFrame): CFrame
+	return CFrame.new(at.Position * Rig.unit) * at.Rotation
+end
+
+-- Clones one of the owner's Studio models, scales it so its longest side is `fit` world studs and
+-- works out how it sits in the hand. Returns { { part, offset } } (offset relative to the piece's
+-- `at`), or nil when the model is missing.
 local function loadAsset(name: string, fit: number): { { part: BasePart, offset: CFrame } }?
 	local def = Looks.Assets[name]
-	local src: Instance? = ReplicatedStorage
-	for _, step in def.path do
-		src = src and src:FindFirstChild(step)
-	end
+	local src = find(def.path)
 	if not (src and src:IsA("Model")) then
 		return nil
 	end
@@ -127,95 +239,23 @@ local function loadAsset(name: string, fit: number): { { part: BasePart, offset:
 	local frame = handle.CFrame * CFrame.fromMatrix(origin * scale, x, y, z)
 	local out = {}
 	for n, p in parts do
+		p.Size = p.Size:Max(Vector3.one * MIN_THICK) -- a full-size spear shaft is a hair at this scale
 		out[n] = { part = p, offset = frame:ToObjectSpace(p.CFrame) }
 	end
 	return out
 end
 
--- Prefab rigs: a Model in ReplicatedStorage.Assets.Models.Units named after the unit type, split
--- into child Models (head, torso, left/right arm, left/right leg, plus gear such as sword, shield,
--- bow, quiver). When present it replaces the code-built body and gear and is animated by the same
--- six joints. Attribute FrontYaw (degrees, default 180) turns it to face the root's -Z.
-local HIPS = CFrame.new(0, HIP_Y, 0)
-local REST = {
-	Torso = HIPS * TORSO_C,
-	Head = HIPS * NECK * HEAD_C,
-	RightArm = HIPS * R_SHOULDER * ARM_C,
-	LeftArm = HIPS * L_SHOULDER * ARM_C,
-	RightLeg = HIPS * R_HIP * LEG_C,
-	LeftLeg = HIPS * L_HIP * LEG_C,
-}
-local BODY_HEIGHT = 2.9
-
-local function loadPrefab(typeId: string): { { part: BasePart, on: string, rel: CFrame } }?
-	local src: Instance? = ReplicatedStorage
-	for _, step in { "Assets", "Models", "Units", typeId } do
-		src = src and src:FindFirstChild(step)
-	end
-	if not (src and src:IsA("Model")) then
-		return nil
-	end
-	local model = src:Clone()
-
-	-- Scale by the body (feet to top of head), not by a tall spear or plume.
-	local function bodySpan(): (number, number)
-		local lo, hi = math.huge, -math.huge
-		for _, group in model:GetChildren() do
-			local name = string.lower(group.Name)
-			if group:IsA("Model") and (name == "head" or string.find(name, "leg")) then
-				local cf, size = group:GetBoundingBox()
-				lo, hi = math.min(lo, cf.Position.Y - size.Y / 2), math.max(hi, cf.Position.Y + size.Y / 2)
-			end
-		end
-		if hi <= lo then
-			local cf, size = model:GetBoundingBox()
-			lo, hi = cf.Position.Y - size.Y / 2, cf.Position.Y + size.Y / 2
-		end
-		return lo, hi
-	end
-	local lo, hi = bodySpan()
-	model:ScaleTo(model:GetScale() * BODY_HEIGHT / (hi - lo))
-	lo, hi = bodySpan()
-	local centre = model:GetBoundingBox().Position
-	local yaw = math.rad((src:GetAttribute("FrontYaw") :: number?) or 180)
-	local toRoot = CFrame.new(0, -1.5, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-centre.X, -lo, -centre.Z)
-
-	local out = {}
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			local group: Instance = d
-			while group.Parent and group.Parent ~= model do
-				group = group.Parent
-			end
-			local name = string.lower(group.Name)
-			local cf = toRoot * d.CFrame
-			local right = cf.Position.X > 0 -- the root faces -Z, so +X is the unit's right
-			local on
-			if name == "head" then
-				on = "Head"
-			elseif string.find(name, "arm") then
-				on = if right then "RightArm" else "LeftArm"
-			elseif string.find(name, "leg") then
-				on = if right then "RightLeg" else "LeftLeg"
-			elseif name == "torso" or name == "quiver" or name == "backpack" then
-				on = "Torso"
-			else -- held gear follows the nearer hand
-				on = if right then "RightArm" else "LeftArm"
-			end
-			inert(d)
-			table.insert(out, { part = d, on = on, rel = REST[on]:ToObjectSpace(cf) })
-		end
-	end
-	return if #out > 0 then out else nil
-end
+-- ---------------------------------------------------------------------------------------------
+-- Templates and pooling
 
 local templates = {}
 
-local function template(typeId: string)
+local function template(typeId: string, torsoTint: Color3?)
 	local tpl = templates[typeId]
 	if tpl then
 		return tpl
 	end
+	local body = loadBody()
 	local look: Looks.Look = Looks.Units[typeId] or Looks.Default
 	local model = Instance.new("Model")
 	model.Name = typeId
@@ -234,8 +274,9 @@ local function template(typeId: string)
 	end
 
 	local function addPiece(piece: Looks.Piece)
+		local at = scaled(piece.at)
 		if piece.asset then
-			local found = loadAsset(piece.asset, piece.fit or 1)
+			local found = loadAsset(piece.asset, (piece.fit or 1) * Rig.unit)
 			if found then
 				for _, a in found do
 					if piece.tint then
@@ -245,7 +286,7 @@ local function template(typeId: string)
 							skin.Color = piece.tint
 						end
 					end
-					add(a.part, piece.on, piece.at * a.offset)
+					add(a.part, piece.on, at * a.offset)
 				end
 			else
 				for _, f in piece.fallback or {} do
@@ -254,36 +295,32 @@ local function template(typeId: string)
 			end
 			return
 		end
-		add(newPart(piece), piece.on, piece.at)
+		add(newPart(piece), piece.on, at)
 	end
 
-	local prefab = loadPrefab(typeId)
-	if prefab then
-		for _, e in prefab do
-			add(e.part, e.on, e.rel)
+	for name, j in JOINT do
+		local part = body[j]:Clone()
+		if j == TORSO and torsoTint then
+			part.Color = torsoTint
 		end
-	else
-		for _, b in BODY do
-			local part = newPart({ on = b[1], at = CFrame.identity, size = b[2] })
-			part.CastShadow = b[1] == "Torso" and Looks.TorsoShadow
-			add(part, b[1], nil)
-		end
-		for _, piece in look.gear do
-			addPiece(piece)
-		end
+		add(part, name, nil)
+	end
+	for _, piece in look.gear do
+		addPiece(piece)
 	end
 	if look.carryAt then
 		local crystal = newPart({ on = "Torso", at = look.carryAt, size = Looks.Carry.size, neon = true })
 		crystal.Transparency = 1
-		add(crystal, "Torso", look.carryAt)
+		add(crystal, "Torso", scaled(look.carryAt))
 		tpl.carry = tpl.count
 	end
 	return tpl
 end
 
 -- A rig is { model, parts, tpl, fade, carrying }. The caller parents rig.model.
-function Rig.acquire(typeId: string)
-	local tpl = template(typeId)
+-- torsoTint is only read the first time a unit type is built.
+function Rig.acquire(typeId: string, torsoTint: Color3?)
+	local tpl = template(typeId, torsoTint)
 	local rig = table.remove(tpl.pool)
 	if not rig then
 		local model = tpl.model:Clone()
@@ -326,17 +363,18 @@ end
 local J: { CFrame } = table.create(6, CFrame.identity)
 local angles = CFrame.Angles
 
--- Appends this rig's parts and their world CFrames (root CFrame `base` + pose) to the two arrays
--- that go to BulkMoveTo. Returns the new count.
-function Rig.place(rig, base: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number): number
-	local hips = base * CFrame.new(0, HIP_Y + p.y, -p.z)
+-- Appends this rig's parts and their world CFrames to the two arrays that go to BulkMoveTo.
+-- `feet` = the point on the ground under the unit, facing its look direction. Returns the new count.
+function Rig.place(rig, feet: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number): number
+	local u = Rig.unit
+	local hips = feet * CFrame.new(hip.X, hip.Y + p.y * u, hip.Z - p.z * u)
 	local body = hips * angles(p.lean, p.twist, 0)
-	J[1] = body * TORSO_C
-	J[2] = body * NECK * angles(p.head, 0, 0) * HEAD_C
-	J[3] = body * R_SHOULDER * angles(p.ra, 0, p.raz) * ARM_C
-	J[4] = body * L_SHOULDER * angles(p.la, 0, -p.laz) * ARM_C
-	J[5] = hips * R_HIP * angles(p.rl, 0, 0) * LEG_C
-	J[6] = hips * L_HIP * angles(p.ll, 0, 0) * LEG_C
+	J[1] = body * CENTRE[1]
+	J[2] = body * PIVOT[2] * angles(p.head, 0, 0) * CENTRE[2]
+	J[3] = body * PIVOT[3] * angles(p.ra, 0, p.raz) * CENTRE[3]
+	J[4] = body * PIVOT[4] * angles(p.la, 0, -p.laz) * CENTRE[4]
+	J[5] = hips * PIVOT[5] * angles(p.rl, 0, 0) * CENTRE[5]
+	J[6] = hips * PIVOT[6] * angles(p.ll, 0, 0) * CENTRE[6]
 
 	local tpl = rig.tpl
 	local joint, rel = tpl.joint, tpl.rel

@@ -1,6 +1,9 @@
--- Overseer input: camera (Input/Camera), selection (shared Selection module) and orders (Input/Orders).
--- Mouse: left click/drag selects, right click orders, A + left click attack-moves, S stop, H hold.
--- Touch: tap selects or orders, drag pans, long-press drag box-selects, long-press alone deselects.
+-- Army input: selection (shared Selection module) and orders (Input/Orders). The player walks a ghost
+-- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
+-- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = all of that type on screen),
+-- short still right click orders, G + left click attack-moves. Keys: R stop, H hold, F formation,
+-- Ctrl+A all fighters, Escape clear.
+-- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a wall line,
 -- right click, Escape or a second finger cancels.
 
@@ -19,7 +22,9 @@ local DOUBLE_CLICK = 0.35
 local LONG_PRESS = 0.4
 local MOUSE_SLOP, TOUCH_SLOP = 18, 36 -- px around the pointer that still picks a unit
 
-type Press = { touch: InputObject?, start: Vector3, last: Vector3, time: number, mode: string? }
+local RMB_MOVE, RMB_TIME = 6, 0.35 -- px / s: beyond either, a right press was a camera drag
+
+type Press = { touch: InputObject?, start: Vector3, time: number, mode: string? }
 
 local function start()
 	local player = Players.LocalPlayer
@@ -27,9 +32,9 @@ local function start()
 		player:GetAttributeChangedSignal("Team"):Wait()
 	end
 	local team: number = player:GetAttribute("Team")
-	Camera.start(team)
+	Camera.start()
 	if team == 0 then
-		return -- spectators only get the camera
+		return -- spectators only walk around
 	end
 
 	local matchState = ReplicatedStorage:WaitForChild("MatchState")
@@ -162,6 +167,9 @@ local function start()
 	end
 
 	local press: Press?
+	local rmb: { start: Vector3, time: number, moved: number }? -- right button is shared with camera rotation
+	local mousePos: Vector3?
+	local attackArmed = false -- G pressed: the next left click attack-moves
 	Build.start(team)
 
 	-- Mouse buttons do not keep one InputObject for their lifetime; touches do.
@@ -174,60 +182,91 @@ local function start()
 
 	-- gameProcessed can't be trusted: any other script binding the mouse through
 	-- ContextActionService marks every click as processed. Ask the GUI directly instead.
+	-- Anything in Roblox's TouchGui (thumbstick area, jump button) counts as GUI too.
 	local playerGui = player:WaitForChild("PlayerGui")
 	local function overGui(pos: Vector3): boolean
+		local touchGui = playerGui:FindFirstChild("TouchGui")
 		for _, obj in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
-			if obj.Active or obj:IsA("GuiButton") then
+			if obj.Active or obj:IsA("GuiButton") or (touchGui and obj:IsDescendantOf(touchGui)) then
 				return true
 			end
 		end
 		return false
 	end
 
+	local function ctrlDown(): boolean
+		return UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+	end
+
+	local function addDown(): boolean -- Ctrl, with Shift as an alias
+		return ctrlDown() or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	end
+
 	UserInputService.InputBegan:Connect(function(input)
 		local t = input.UserInputType
-		local pointer = t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.MouseButton2 or t == Enum.UserInputType.Touch
+		local key = input.KeyCode
+		local left = t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch
+		local pointer = left or t == Enum.UserInputType.MouseButton2
 		if not active() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then
 			return
 		end
-		if BuildMode.current then -- placing a structure: no selection, no orders
-			if t == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.Escape or (pointer and press) then
-				press = nil -- right click, Escape or a second finger cancels
+		if t == Enum.UserInputType.MouseButton2 then
+			rmb = { start = input.Position, time = os.clock(), moved = 0 } -- decided on release
+		elseif key == Enum.KeyCode.Escape then
+			press, attackArmed = nil, false
+			box.Visible = false
+			if BuildMode.current then
 				BuildMode.set(nil)
-			elseif pointer then
-				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, last = input.Position, time = os.clock(), mode = "build" }
+			else
+				Selection.clear()
+			end
+		elseif BuildMode.current then -- placing a structure: no selection, no orders
+			if left and press then
+				press = nil -- a second finger cancels
+				BuildMode.set(nil)
+			elseif left then
+				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock(), mode = "build" }
 				Build.pointer = input.Position
 				Build.anchor = if BuildMode.current == "Wall" then Build.point(input.Position) else nil
 			end
-			return
-		end
-		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-			if press then -- second finger: the pinch owns this gesture
+		elseif left then
+			local attackMove = t == Enum.UserInputType.MouseButton1 and (attackArmed or UserInputService:IsKeyDown(Enum.KeyCode.G))
+			attackArmed = false
+			if press then -- second finger: the camera owns this gesture
 				press = nil
 				box.Visible = false
-			elseif t == Enum.UserInputType.MouseButton1 and UserInputService:IsKeyDown(Enum.KeyCode.A) and order(input.Position, 0, true) then
-				return
-			else
-				press = {
-					touch = if t == Enum.UserInputType.Touch then input else nil,
-					start = input.Position,
-					last = input.Position,
-					time = os.clock(),
-				}
+			elseif not (attackMove and order(input.Position, 0, true)) then
+				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock() }
 			end
-		elseif t == Enum.UserInputType.MouseButton2 then
-			order(input.Position, MOUSE_SLOP, false)
-		elseif input.KeyCode == Enum.KeyCode.S then
+		elseif key == Enum.KeyCode.G then
+			attackArmed = true
+		elseif key == Enum.KeyCode.R then
 			Orders.plain(team, "Stop")
-		elseif input.KeyCode == Enum.KeyCode.H then
+		elseif key == Enum.KeyCode.H then
 			Orders.plain(team, "Hold")
+		elseif key == Enum.KeyCode.F then
+			local m = mousePos
+			Orders.formation(team, if m and not overGui(m) then Camera.groundAt(m.X, m.Y) else nil)
+		elseif key == Enum.KeyCode.A and ctrlDown() then
+			local all = {}
+			for _, unit in units:GetChildren() do
+				if isOwn(unit) then
+					table.insert(all, unit:GetAttribute("EntityId"))
+				end
+			end
+			local _, fighters = Orders.split(all)
+			Selection.set(fighters)
 		end
 	end)
 
 	UserInputService.InputChanged:Connect(function(input)
 		local p = press
 		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			mousePos = input.Position
 			Build.pointer = input.Position -- the ghost follows the mouse even with no button down
+			if rmb then
+				rmb.moved += input.Delta.Magnitude -- the pointer is locked while the camera rotates: count deltas
+			end
 		end
 		if not p or not ownsPress(input, Enum.UserInputType.MouseMovement) then
 			return
@@ -238,32 +277,43 @@ local function start()
 			return
 		end
 		if not p.mode and (pos - p.start).Magnitude > DRAG then
-			p.mode = if p.touch and os.clock() - p.time < LONG_PRESS then "pan" else "box"
+			-- a quick touch drag is Roblox's camera drag; only a long-press drag draws the box
+			p.mode = if p.touch and os.clock() - p.time < LONG_PRESS then "camera" else "box"
 		end
-		if p.mode == "pan" then
-			Camera.pan(pos.X - p.last.X, pos.Y - p.last.Y)
-		elseif p.mode == "box" then
+		if p.mode == "box" then
 			box.Position = UDim2.fromOffset(math.min(p.start.X, pos.X), math.min(p.start.Y, pos.Y))
 			box.Size = UDim2.fromOffset(math.abs(pos.X - p.start.X), math.abs(pos.Y - p.start.Y))
 			box.Visible = true
 		end
-		p.last = pos
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			local r = rmb
+			rmb = nil
+			-- a short, still right click; anything else was a camera drag
+			if r and active() and os.clock() - r.time < RMB_TIME and r.moved < RMB_MOVE and (input.Position - r.start).Magnitude < RMB_MOVE then
+				if BuildMode.current then
+					BuildMode.set(nil)
+				else
+					order(input.Position, MOUSE_SLOP, false)
+				end
+			end
+			return
+		end
 		local p = press
 		if not p or not ownsPress(input, Enum.UserInputType.MouseButton1) then
 			return
 		end
 		press = nil
 		box.Visible = false
-		if not active() or p.mode == "pan" then
+		if not active() or p.mode == "camera" then
 			return
 		end
 		local pos = input.Position
-		local add = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+		local add = addDown()
 		if p.mode == "build" then
-			-- walls chain; anything else leaves build mode after one placement unless Shift is held
+			-- walls chain; anything else leaves build mode after one placement unless Shift/Ctrl is held
 			if BuildMode.current and Build.place() > 0 and BuildMode.current ~= "Wall" and not add then
 				BuildMode.set(nil)
 			end
@@ -280,11 +330,6 @@ local function start()
 				click(part, false)
 			end
 		end
-	end)
-
-	-- A and S are order keys while own units are selected; the arrow keys always pan.
-	Selection.Changed:Connect(function()
-		Camera.wasd = #Orders.ownUnits(team) == 0
 	end)
 
 	-- Drop units from the selection when the server removes them.

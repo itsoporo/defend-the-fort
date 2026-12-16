@@ -196,6 +196,7 @@ function builders.TopBar()
 		label(top, key .. "Label", { Position = UDim2.fromOffset(x + 34, 2), Size = UDim2.fromOffset(cellW - 36, 25), Font = MONO, TextSize = 19, TextColor3 = C.Cream, TextXAlignment = LEFT, Text = "0" })
 		label(top, key .. "Caption", { Position = UDim2.fromOffset(x + 34, 27), Size = UDim2.fromOffset(cellW - 36, 12), Text = spaced(key), TextSize = 11, TextColor3 = C.ParchmentShadow, TextXAlignment = LEFT })
 		new("NumberValue", { Name = key .. "Value" }, top) -- tween target for the number
+		new("Frame", { Name = key .. "Cell", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, 0), Size = UDim2.new(0, cellW, 1, 0) }, top) -- tooltip hover area
 	end
 	return top
 end
@@ -222,12 +223,20 @@ function builders.BuildBar()
 end
 
 function builders.StanceBar()
-	local tray = strip("StanceBar", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -MARGIN), Size = UDim2.fromOffset(324, 44 + 2 * GAP), Active = true })
+	local tray = strip("StanceBar", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, -43, 1, -MARGIN), Size = UDim2.fromOffset(244, 44 + 2 * GAP), Active = true })
 	pad(tray, GAP)
 	list(tray, true, GAP)
 	for i, stance in { "Defend", "Advance", "Retreat" } do
 		button(tray, stance .. "Button", string.upper(stance), 15, { LayoutOrder = i, Size = UDim2.new(1 / 3, -4, 1, 0) })
 	end
+	return tray
+end
+
+-- Select-army button on its own small tray (beside the stance tray on desktop, above it on phones).
+function builders.ArmyBar()
+	local tray = strip("ArmyBar", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 85, 1, -MARGIN), Size = UDim2.fromOffset(80, 44 + 2 * GAP), Active = true })
+	pad(tray, GAP)
+	button(tray, "SelectArmyButton", "ARMY [Ctrl+A]", 14, { Size = UDim2.fromScale(1, 1) })
 	return tray
 end
 
@@ -252,29 +261,54 @@ function builders.SelectionPanel()
 	local hp = bar(body, "HpBar", C.Hp, { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 12) })
 	label(hp, "HpText", { Size = UDim2.fromScale(1, 1), Font = MONO, TextSize = 10, TextColor3 = C.Cream, ZIndex = 2 })
 	bar(body, "ProgressBar", C.Gold, { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 8) })
-	local commands = new("Frame", { Name = "Commands", LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44) }, body)
-	list(commands, true, GAP)
-	for i, name in { "Stop", "Hold", "Garrison", "Ungarrison" } do
-		button(commands, name .. "Button", string.upper(name), 13, {
-			LayoutOrder = i,
-			Size = if name == "Ungarrison" then UDim2.fromScale(1, 1) else UDim2.new(1 / 3, -GAP, 1, 0),
-		})
+	local commands = new("Frame", { Name = "Commands", LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, body)
+	-- The runtime sets Grid.CellSize: four across on desktop, two across on phones.
+	new("UIGridLayout", { Name = "Grid", CellPadding = UDim2.fromOffset(GAP, GAP), CellSize = UDim2.new(0.25, -5, 0, 44), SortOrder = Enum.SortOrder.LayoutOrder }, commands)
+	for i, item in { { "Stop", "STOP [R]" }, { "Hold", "HOLD [H]" }, { "Formation", "RANKS [F]" }, { "Garrison", "GARRISON" }, { "Ungarrison", "UNGARRISON" } } do
+		button(commands, item[1] .. "Button", item[2], 13, { LayoutOrder = i })
 	end
-	label(body, "BuildTip", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 15), Text = "BUILD: Z / X / C or the build strip", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
+	label(body, "AttackTip", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 15), Text = "ATTACK-MOVE: hold G and click", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
+	label(body, "BuildTip", { LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 15), Text = "BUILD: Z / X / C or the build strip", TextSize = 13, TextColor3 = C.InkMuted, TextXAlignment = LEFT })
 	return p
 end
 
 function builders.HintRow()
-	local row = strip("HintRow", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 2 * MARGIN)), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X })
+	-- Placement help while a structure is being placed; sits beside the "?" button.
+	local row = strip("HintRow", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + 28, 1, -(PANEL_H + 2 * MARGIN + 3)), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, Visible = false })
 	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, row)
 	label(row, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Font = BODY, TextColor3 = C.Cream })
 	return row
 end
 
 function builders.Toast()
-	local toast = strip("Toast", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 3 * MARGIN + 22)), Size = UDim2.fromOffset(342, 24), Visible = false })
+	local toast = strip("Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 42 + 2 * MARGIN), Size = UDim2.fromOffset(300, 26), Visible = false })
 	label(toast, "Label", { Size = UDim2.fromScale(1, 1), Font = BODY, TextSize = 15, TextColor3 = C.Cream })
 	return toast
+end
+
+-- "?" toggle and the key list it opens. The runtime fills Rows with Templates.ControlRow clones.
+function builders.ControlsButton()
+	return button(nil, "ControlsButton", "?", 18, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 2 * MARGIN)), Size = UDim2.fromOffset(28, 28) })
+end
+
+function builders.ControlsCard()
+	local p = panel("ControlsCard", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(PANEL_H + 3 * MARGIN + 28)), Size = UDim2.fromOffset(236, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	list(p, false, 0)
+	header(p, "Controls", HEAD).LayoutOrder = 1
+	local rows = new("Frame", { Name = "Rows", LayoutOrder = 2, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, p)
+	pad(rows, GAP)
+	list(rows, false, 0)
+	return p
+end
+
+-- One shared tooltip; the runtime fills it and moves it to the pointer. Not Active: it never eats clicks.
+function builders.Tooltip()
+	local p = panel("Tooltip", { Size = UDim2.fromOffset(260, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 20, Active = false, Visible = false })
+	list(p, false, 0)
+	header(p, "", 22).LayoutOrder = 1
+	local body = label(p, "Body", { LayoutOrder = 2, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = BODY, TextSize = 14, LineHeight = 1.15, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top })
+	pad(body, 8)
+	return p
 end
 
 function builders.EndBanner()
@@ -296,6 +330,9 @@ local function slotButton(name: string)
 	local nameLabel = label(b, "NameLabel", { Position = UDim2.fromOffset(3, 17), Size = UDim2.new(1, -6, 1, -43), Text = "NAME", TextScaled = true, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.7 })
 	new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 7 }, nameLabel)
 	label(b, "CostLabel", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2, 1, -2), Size = UDim2.new(1, -4, 0, 22), BackgroundColor3 = C.Header, BackgroundTransparency = 0.05, RichText = true, Font = MONO, TextSize = 15, TextColor3 = C.Cream, Text = "0" })
+	-- Training wipe: the runtime shrinks it from full height to nothing as the unit trains.
+	local wipe = new("Frame", { Name = "Cooldown", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Header, BackgroundTransparency = 0.45, Visible = false }, b)
+	corner(wipe, 3)
 	return b
 end
 
@@ -322,6 +359,17 @@ function builders.Templates()
 	dot.Parent = templates
 	marker("MinimapKeep", 8).Parent = templates
 	marker("MinimapCrystal", 6, { Rotation = 45 }).Parent = templates
+
+	local control = new("Frame", { Name = "ControlRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 17) }, templates)
+	label(control, "KeyLabel", { Size = UDim2.new(0, 84, 1, 0), Font = MONO, TextSize = 12, TextXAlignment = LEFT, Text = "Key" })
+	label(control, "ActionLabel", { Position = UDim2.fromOffset(88, 0), Size = UDim2.new(1, -88, 1, 0), Font = BODY, TextSize = 14, TextColor3 = C.InkMuted, TextXAlignment = LEFT, Text = "Action" })
+
+	-- World-space pop-up ("+50", "Watchtower built"). The runtime clones it, moves Anchor into
+	-- WorldFolder's clone under Workspace and adorns the gui to it.
+	local float = new("BillboardGui", { Name = "FloatingText", Size = UDim2.fromOffset(240, 40), AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 500, Enabled = false, ResetOnSpawn = false }, templates)
+	label(float, "Label", { Size = UDim2.fromScale(1, 1), Font = Enum.Font.SourceSansBold, TextSize = 28, TextColor3 = C.Cream, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.2, Text = "+0" })
+	new("Part", { Name = "Anchor", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2) }, float)
+	new("Folder", { Name = "WorldFolder" }, templates)
 	return templates
 end
 
@@ -342,7 +390,7 @@ local hud = new("ScreenGui", {
 }, StarterGui)
 local main = new("Frame", { Name = "MainFrame", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, hud)
 
-for _, name in { "SelectionBox", "TopBar", "TrainBar", "BuildBar", "StanceBar", "Minimap", "SelectionPanel", "HintRow", "Toast", "EndBanner" } do
+for _, name in { "SelectionBox", "TopBar", "TrainBar", "BuildBar", "StanceBar", "ArmyBar", "Minimap", "SelectionPanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
 	builders[name]().Parent = main
 	task.wait()
 end

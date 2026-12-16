@@ -11,11 +11,12 @@ local unitsFolder = workspace:WaitForChild("Units")
 
 local COLORS = {
 	Move = Color3.fromRGB(150, 220, 130),
-	AttackMove = Color3.fromRGB(240, 150, 70),
+	AttackMove = Color3.fromRGB(230, 80, 70),
 	Attack = Color3.fromRGB(230, 80, 70),
 	Gather = Color3.fromRGB(240, 205, 90),
 	Garrison = Color3.fromRGB(120, 180, 240),
 	Build = Color3.fromRGB(232, 220, 190),
+	Formation = Color3.fromRGB(150, 220, 130),
 }
 local MARKER_SIZE = 7
 local MARKER_TIME = 0.45
@@ -98,6 +99,14 @@ function Orders.plain(team: number, type: string)
 	local ids = Orders.ownUnits(team)
 	if #ids > 0 then
 		send({ type = type, unitIds = ids })
+	end
+end
+
+-- Line up in ranks, around `pos` when given.
+function Orders.formation(team: number, pos: Vector3?)
+	local ids = Orders.ownUnits(team)
+	if #ids > 0 then
+		send({ type = "Formation", unitIds = ids, position = pos }, pos)
 	end
 end
 

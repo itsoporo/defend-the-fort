@@ -1,4 +1,5 @@
--- In-match HUD: resources, train bar, build strip, army stance, selection panel, minimap, end banner.
+-- In-match HUD: resources, train bar, build strip, army stance, selection panel, minimap, tooltips,
+-- controls card, floating numbers, end banner.
 -- The instances are authored in StarterGui.Hud (tools/studio/bake_hud.luau). This controller only
 -- finds them by name, sets properties, connects events and clones Hud.Templates. One tree serves
 -- desktop and phone: applyLayout() moves, resizes and rescales the same frames.
@@ -16,20 +17,24 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Selection = require(script.Parent.Parent.Selection)
 local BuildMode = require(script.Parent.Parent.BuildMode)
 local Theme = require(script.Parent.Parent.UI.Theme)
+local Descriptions = require(script.Parent.Parent.UI.Descriptions)
 
 local C = Theme.Color
 local MAP_X, MAP_Z = Game.Map.halfLength, Game.Map.halfWidth
 local STANCES = { "Defend", "Advance", "Retreat" }
-local COMMANDS = { "Stop", "Hold", "Garrison", "Ungarrison" }
+local COMMANDS = { "Stop", "Hold", "Formation", "Garrison", "Ungarrison" }
+-- Command captions: with the key on desktop, bare on touch.
+local COMMAND_TEXT = { Stop = { "STOP [R]", "STOP" }, Hold = { "HOLD [H]", "HOLD" }, Formation = { "RANKS [F]", "RANKS" }, Garrison = { "GARRISON", "GARRISON" } }
 local STATS = { "Gold", "Mana", "Pop" }
 local BUILD_KEYS = { "Z", "X", "C" } -- by Game.BuildOrder; clear of the WASD camera keys
-local CONTROLS_HINT = "RMB move \u{B7} A+click attack-move \u{B7} S stop \u{B7} H hold \u{B7} drag to select"
+local MAX_FLOATERS = 20
+local NUMBER_SIZE = 19 -- baked TextSize of the top-bar numbers
 
 -- Baked desktop metrics (keep in step with bake_hud.luau).
 local MARGIN, GAP, BTN = 6, 6, 78
 local PANEL_H = 20 + 4 + BTN + 2 * GAP -- train / build bar height
-local STANCE_H, HINT_H = 44 + 2 * GAP, 22
-local TRAY_W, SEL_W = 324, 264
+local STANCE_H, TOP_H, HELP_W = 44 + 2 * GAP, 42, 28
+local TRAY_W, ARMY_W, SEL_W = 244, 80, 264 -- desktop: stance tray and select-army tray sit side by side
 local PHONE_SLOT_SCALE = 0.62 -- 78 px slots -> 48 px
 
 local Hud = {}
@@ -37,9 +42,9 @@ local Hud = {}
 function Hud.start()
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
-	-- The server sets CharacterAutoLoads = false, and StarterGui is only copied into PlayerGui when a
-	-- character loads, so take our own copy when it is not there.
-	local gui: any = playerGui:FindFirstChild("Hud")
+	-- Roblox copies StarterGui.Hud into PlayerGui when the character spawns. Only if that never
+	-- happens do we take our own copy, so there is never a duplicate.
+	local gui: any = playerGui:WaitForChild("Hud", 10)
 	if not gui then
 		gui = StarterGui:WaitForChild("Hud"):Clone()
 		gui.Parent = playerGui
@@ -48,6 +53,7 @@ function Hud.start()
 	local templates: any = gui:WaitForChild("Templates")
 	local topBar, trainBar, buildBar, stanceBar = main.TopBar, main.TrainBar, main.BuildBar, main.StanceBar
 	local minimap, selection, hintRow, toastFrame, banner = main.Minimap, main.SelectionPanel, main.HintRow, main.Toast, main.EndBanner
+	local armyBar, controlsButton, controlsCard, tooltip = main.ArmyBar, main.ControlsButton, main.ControlsCard, main.Tooltip
 	local map, viewRect, body = minimap.Map, minimap.Map.ViewRect, selection.Body
 
 	while player:GetAttribute("Team") == nil do
@@ -72,6 +78,13 @@ function Hud.start()
 	local trainSlots: { [string]: any }, buildSlots: { [string]: any } = {}, {}
 	local groupRows: { any } = {}
 	local markers: { [string]: { any } } = { MinimapUnitDot = {}, MinimapKeep = {}, MinimapCrystal = {} }
+	local controlsOpen = true
+	local pointer = Vector3.zero -- last mouse / long-press position, for the tooltip
+	local tipOwner: any = nil -- control the tooltip is showing for
+	local tipInput: InputObject? = nil -- touch being watched for a long press
+	local suppressUntil = 0 -- a long press must not also click the button
+	local floaters: { any } = {}
+	local worldFolder: any = nil
 
 	local function attr(name: string): any
 		return team:GetAttribute(name) or 0
@@ -89,6 +102,115 @@ function Hud.start()
 	local function viewportX(): number
 		local cam = Workspace.CurrentCamera
 		return if cam then cam.ViewportSize.X else 1280
+	end
+
+	---- Tooltip: hover with a mouse, long-press on touch ----
+
+	local function placeTip()
+		local size, screen = tooltip.AbsoluteSize, main.AbsoluteSize
+		local at = Vector2.new(pointer.X, pointer.Y) - main.AbsolutePosition
+		local y = at.Y - size.Y - 12
+		tooltip.Position = UDim2.fromOffset(math.clamp(at.X + 16, 4, math.max(4, screen.X - size.X - 4)), if y < 4 then at.Y + 22 else y)
+	end
+
+	local function hideTip()
+		tipOwner = nil
+		tooltip.Visible = false
+	end
+
+	local function showTip(owner: any, entry: Descriptions.Entry)
+		tipOwner = owner
+		tooltip.Header.Text = string.upper(entry.title)
+		tooltip.Body.Text = entry.text
+		placeTip()
+		tooltip.Visible = true
+		task.defer(placeTip) -- again once the automatic height has settled
+	end
+
+	local function tip(control: any, entry: () -> Descriptions.Entry)
+		control.MouseEnter:Connect(function()
+			if UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
+				showTip(control, entry())
+			end
+		end)
+		control.MouseLeave:Connect(function()
+			if tipOwner == control and suppressUntil ~= math.huge then
+				hideTip()
+			end
+		end)
+		control.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			tipInput = input
+			task.delay(0.45, function()
+				if tipInput == input and input.UserInputState ~= Enum.UserInputState.End then
+					pointer = input.Position
+					suppressUntil = math.huge -- until the finger lifts
+					showTip(control, entry())
+				end
+			end)
+		end)
+	end
+
+	-- Button click that a tooltip long-press does not trigger.
+	local function click(button: any, action: () -> ())
+		button.Activated:Connect(function()
+			if os.clock() >= suppressUntil then
+				action()
+			end
+		end)
+	end
+
+	local function shown(object: any): boolean
+		while object and object ~= gui do
+			if object:IsA("GuiObject") and not object.Visible then
+				return false
+			end
+			object = object.Parent
+		end
+		return true
+	end
+
+	---- Floating world text: "+50" at a deposit, "<Name> built" ----
+
+	local function floatText(text: string, color: Color3, position: Vector3)
+		local floater
+		for _, item in floaters do
+			if item.free then
+				floater = item
+				break
+			end
+		end
+		if not floater then
+			if #floaters >= MAX_FLOATERS then
+				return -- all busy: drop this one
+			end
+			if not worldFolder then
+				worldFolder = templates.WorldFolder:Clone()
+				worldFolder.Name = "HudFloatingText"
+				worldFolder.Parent = Workspace
+			end
+			local billboard = templates.FloatingText:Clone()
+			local anchor = billboard.Anchor
+			anchor.Parent = worldFolder
+			billboard.Adornee = anchor
+			billboard.Parent = worldFolder
+			floater = { gui = billboard, anchor = anchor, free = true }
+			table.insert(floaters, floater)
+		end
+		floater.free = false
+		local label = floater.gui.Label
+		label.Text, label.TextColor3, label.TextTransparency, label.TextStrokeTransparency = text, color, 0, 0.2
+		floater.anchor.Position = position + Vector3.new(0, 3, 0)
+		floater.gui.Enabled = true
+		TweenService:Create(floater.anchor, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = position + Vector3.new(0, 5.5, 0) }):Play()
+		local fade = TweenService:Create(label, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 })
+		fade.Completed:Once(function()
+			floater.gui.Enabled = false
+			floater.free = true
+		end)
+		fade:Play()
 	end
 
 	---- Top bar numbers (tweened through the baked NumberValues) ----
@@ -138,6 +260,10 @@ function Hud.start()
 		local why = trainBlock(Units.Defs[unitType])
 		if why then
 			toast(why)
+			if why == "Population full" then -- red flash on the counter that is in the way
+				topBar.PopLabel.TextColor3 = C.Bad
+				TweenService:Create(topBar.PopLabel, TweenInfo.new(0.6), { TextColor3 = C.Cream }):Play()
+			end
 		else
 			send({ type = "Train", unitType = unitType })
 		end
@@ -164,8 +290,14 @@ function Hud.start()
 	local function refreshTeam()
 		for _, key in STATS do
 			local value, target = topBar[key .. "Value"], attr(key)
-			if value:GetAttribute("Target") ~= target then
+			local before = value:GetAttribute("Target")
+			if before ~= target then
 				value:SetAttribute("Target", target)
+				if key ~= "Pop" and before and target - before >= 5 then -- a delivery, not the 1/s trickle: pulse
+					local label = topBar[key .. "Label"]
+					label.TextSize = NUMBER_SIZE
+					TweenService:Create(label, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { TextSize = NUMBER_SIZE + 6 }):Play()
+				end
 				TweenService:Create(value, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = target }):Play()
 			end
 		end
@@ -177,6 +309,9 @@ function Hud.start()
 			local def = Units.Defs[id]
 			Theme.setState(button, if trainBlock(def) then "Disabled" else "Normal")
 			button.CostLabel.Text = costText(def)
+			local training = attr("QueueType") == id -- dark wipe drains as the unit at the head of the queue trains
+			button.Cooldown.Visible = training
+			button.Cooldown.Size = UDim2.fromScale(1, if training then 1 - math.clamp(attr("QueueProgress"), 0, 1) else 0)
 		end
 		for id, button in buildSlots do
 			local def = Game.Structures[id]
@@ -184,8 +319,8 @@ function Hud.start()
 			button.CostLabel.Text = costText(def)
 		end
 		local placing = BuildMode.current ~= nil
-		hintRow.Visible = placing or not phone
-		hintRow.Label.Text = if not placing then CONTROLS_HINT elseif phone then "Tap to place" else "Click to place \u{B7} right click to cancel"
+		hintRow.Visible = placing
+		hintRow.Label.Text = if phone then "Tap to place" else "Click to place \u{B7} right click to cancel"
 		local queued = Units.Defs[attr("QueueType")]
 		trainBar.Header.Text = if queued then `{string.upper(queued.name)}  x{attr("QueueCount")}` else Theme.spaced("Muster")
 		trainBar.QueueBar.Fill.Size = UDim2.fromScale(if queued then math.clamp(attr("QueueProgress"), 0, 1) else 0, 1)
@@ -286,6 +421,7 @@ function Hud.start()
 		body.ProgressBar.Visible = constructing
 		body.ProgressBar.Fill.Size = UDim2.fromScale(math.clamp(first:GetAttribute("Progress") or 0, 0, 1), 1)
 		body.BuildTip.Visible = miners
+		body.AttackTip.Visible = own and kind == "Unit" and not phone
 
 		local unitCmds = own and kind == "Unit"
 		for _, name in COMMANDS do
@@ -390,13 +526,15 @@ function Hud.start()
 		local scale = phone and PHONE_SLOT_SCALE or 1
 		local trainW, buildW = #roster * (BTN + GAP) + GAP, #Game.BuildOrder * (BTN + GAP) + GAP -- unscaled
 		local trayW = phone and 222 or TRAY_W
+		local armyW = phone and 112 or ARMY_W
+		local groupW = if phone then trayW else trayW + MARGIN + armyW -- stance + army, centred as one block
 		-- Build strip beside the train bar when everything fits in one row, else stacked above it.
-		local stacked = phone or viewportX() < trainW + buildW + TRAY_W + SEL_W + 6 * MARGIN
+		local stacked = phone or viewportX() < trainW + buildW + TRAY_W + ARMY_W + SEL_W + 7 * MARGIN
 		local panelH = PANEL_H * scale
 		local columnH = MARGIN + panelH + (if stacked then MARGIN + panelH else 0)
 		-- Desktop: slide the stance tray and minimap right when the left cluster reaches under the centre.
 		local leftEnd = if spectator then 0 else MARGIN + trainW * scale + (if stacked then 0 else MARGIN + buildW * scale)
-		local shift = if phone or spectator then 0 else math.max(0, leftEnd + MARGIN + trayW / 2 - viewportX() / 2)
+		local shift = if phone or spectator then 0 else math.max(0, leftEnd + MARGIN + groupW / 2 - viewportX() / 2)
 
 		topBar.Scale.Scale = phone and 0.72 or 1
 		banner.Scale.Scale = phone and 0.7 or 1
@@ -405,13 +543,28 @@ function Hud.start()
 		minimap.AnchorPoint = phone and Vector2.new(1, 0) or Vector2.new(0.5, 1)
 		minimap.Position = phone and UDim2.new(1, -MARGIN, 0, MARGIN) or UDim2.new(0.5, shift, 1, -(STANCE_H + 2 * MARGIN))
 		stanceBar.Size = UDim2.fromOffset(trayW, STANCE_H)
-		stanceBar.Position = UDim2.new(0.5, shift, 1, -MARGIN)
+		stanceBar.Position = UDim2.new(0.5, shift - (groupW - trayW) / 2, 1, -MARGIN)
+		-- Select-army tray: right of the stance tray on desktop, above it on phones.
+		armyBar.AnchorPoint = phone and Vector2.new(0.5, 1) or Vector2.new(0, 1)
+		armyBar.Size = UDim2.fromOffset(armyW, STANCE_H)
+		armyBar.Position = if phone then UDim2.new(0.5, 0, 1, -(STANCE_H + 2 * MARGIN)) else UDim2.new(0.5, shift + groupW / 2 - armyW, 1, -MARGIN)
+		armyBar.SelectArmyButton.Caption.Text = if phone then "ARMY" else "ARMY [Ctrl+A]"
 		trainBar.Scale.Scale, buildBar.Scale.Scale = scale, scale
 		trainBar.Size, buildBar.Size = UDim2.fromOffset(trainW, PANEL_H), UDim2.fromOffset(buildW, PANEL_H)
 		buildBar.Position = if stacked then UDim2.new(0, MARGIN, 1, -(2 * MARGIN + panelH)) else UDim2.new(0, 2 * MARGIN + trainW * scale, 1, -MARGIN)
 		selection.Size = UDim2.fromOffset(phone and 196 or SEL_W, 0)
-		hintRow.Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN))
-		toastFrame.Position = UDim2.new(0, MARGIN, 1, -(columnH + 2 * MARGIN + HINT_H))
+		-- Above the left column: "?" button with the placement hint beside it, then the controls card.
+		-- Keyboard help is pointless on touch, so phones only get the placement hint.
+		controlsButton.Visible = not phone and not spectator
+		controlsCard.Visible = controlsOpen and not phone and not spectator
+		controlsButton.Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN))
+		controlsCard.Position = UDim2.new(0, MARGIN, 1, -(columnH + 2 * MARGIN + HELP_W))
+		hintRow.Position = UDim2.new(0, if phone then MARGIN else 2 * MARGIN + HELP_W, 1, -(columnH + MARGIN + 3))
+		toastFrame.Position = UDim2.new(0.5, 0, 0, 2 * MARGIN + TOP_H * topBar.Scale.Scale)
+		body.Commands.Grid.CellSize = if phone then UDim2.new(0.5, -GAP / 2, 0, 44) else UDim2.new(0.25, -5, 0, 44)
+		for name, text in COMMAND_TEXT do
+			body.Commands[name .. "Button"].Caption.Text = text[if phone then 2 else 1]
+		end
 		body.BuildTip.Text = if phone then "BUILD: use the build strip" else "BUILD: Z / X / C or the build strip"
 		for _, slots in { trainSlots, buildSlots } do
 			for _, button in slots do
@@ -430,12 +583,38 @@ function Hud.start()
 		button.NameLabel.Text = string.upper(name)
 		button.Hotkey.Text = hotkey
 		button.Parent = parent
-		button.Activated:Connect(onClick)
+		click(button, onClick)
 		return button
 	end
 
+	local function toggleControls()
+		controlsOpen = not controlsOpen
+		controlsCard.Visible = controlsOpen and not phone
+	end
+
+	-- Every fighting unit we own that is on the field (same set as Ctrl+A in the input controller).
+	local function selectArmy()
+		local ids = {}
+		for _, part in folders.Unit:GetChildren() do
+			local def, state = Units.Defs[part:GetAttribute("TypeId")], part:GetAttribute("State")
+			if part:GetAttribute("Team") == teamId and def and def.role ~= "Miner" and state ~= "Dead" and state ~= "Garrisoned" then
+				table.insert(ids, part:GetAttribute("EntityId"))
+			end
+		end
+		Selection.set(ids)
+	end
+
+	for _, key in STATS do
+		tip(topBar[key .. "Cell"], function()
+			return Descriptions.Resources[key]
+		end)
+	end
+	tip(map, function()
+		return Descriptions.Minimap
+	end)
+
 	if spectator then
-		for _, frame in { trainBar, buildBar, stanceBar, selection, hintRow, toastFrame } do
+		for _, frame in { trainBar, buildBar, stanceBar, armyBar, selection, hintRow, toastFrame } do
 			frame.Visible = false
 		end
 	else
@@ -443,26 +622,52 @@ function Hud.start()
 			trainSlots[id] = addSlot(templates.UnitButton, trainBar.Slots, i, Units.Defs[id].name, tostring(Units.Defs[id].hotkey), function()
 				train(id)
 			end)
+			tip(trainSlots[id], function()
+				return Descriptions.unit(id)
+			end)
 		end
 		for i, id in Game.BuildOrder do
 			buildSlots[id] = addSlot(templates.BuildButton, buildBar.Slots, i, Game.Structures[id].name, BUILD_KEYS[i] or "", function()
 				pickBuild(id)
 			end)
+			tip(buildSlots[id], function()
+				return Descriptions.structure(id, BUILD_KEYS[i])
+			end)
 		end
 		for _, stance in STANCES do
-			stanceBar[stance .. "Button"].Activated:Connect(function()
+			click(stanceBar[stance .. "Button"], function()
 				send({ type = "Stance", stance = stance })
+			end)
+			tip(stanceBar[stance .. "Button"], function()
+				return Descriptions.Stances[stance]
 			end)
 		end
 		for _, name in COMMANDS do
-			body.Commands[name .. "Button"].Activated:Connect(function()
+			click(body.Commands[name .. "Button"], function()
 				local keepId = team:GetAttribute("KeepId")
 				if name == "Ungarrison" then
 					send({ type = name, structureId = keepId })
-				else
+				else -- Stop / Hold / Formation / Garrison
 					send({ type = name, unitIds = Selection.ids, structureId = if name == "Garrison" then keepId else nil })
 				end
 			end)
+			tip(body.Commands[name .. "Button"], function()
+				return Descriptions.Commands[name]
+			end)
+		end
+		click(armyBar.SelectArmyButton, selectArmy)
+		tip(armyBar.SelectArmyButton, function()
+			return Descriptions.Commands.SelectArmy
+		end)
+		click(controlsButton, toggleControls)
+		tip(controlsButton, function()
+			return Descriptions.Controls
+		end)
+		for i, item in Descriptions.Keys do
+			local row = templates.ControlRow:Clone()
+			row.LayoutOrder = i
+			row.KeyLabel.Text, row.ActionLabel.Text = item[1], item[2]
+			row.Parent = controlsCard.Rows
 		end
 	end
 
@@ -485,17 +690,31 @@ function Hud.start()
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			pointer = input.Position
+			if tipOwner then
+				placeTip()
+			end
+		end
 		if drag and (input == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
 			focusAt(input.Position)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
+		if input == tipInput then -- finger lifted: close a long-press tooltip, and swallow the click it would cause
+			tipInput = nil
+			if suppressUntil == math.huge then
+				suppressUntil = os.clock() + 0.15
+				hideTip()
+			end
+		end
 		if drag and (input == drag or input.UserInputType == drag.UserInputType) then
 			drag = nil
 		end
 	end)
 
-	-- Hotkeys: digits train (def.hotkey), Z/X/C pick a structure, Escape cancels placing. Never while typing.
+	-- Hotkeys: digits train (def.hotkey), Z/X/C pick a structure, Escape cancels placing, F1 toggles the
+	-- controls card. Never while typing. R / H / F / G / Ctrl+A belong to the input controller.
 	-- The `processed` flag is ignored on purpose: other scripts in this place mark keys processed.
 	UserInputService.InputBegan:Connect(function(input)
 		if spectator or input.UserInputType ~= Enum.UserInputType.Keyboard or UserInputService:GetFocusedTextBox() then
@@ -503,6 +722,9 @@ function Hud.start()
 		end
 		if input.KeyCode == Enum.KeyCode.Escape then
 			BuildMode.set(nil)
+			return
+		elseif input.KeyCode == Enum.KeyCode.F1 then
+			toggleControls()
 			return
 		end
 		local digit = input.KeyCode.Value - Enum.KeyCode.Zero.Value
@@ -526,8 +748,15 @@ function Hud.start()
 			return
 		elseif name == "MatchEnd" then
 			onWinner(data.winner)
-		elseif name == "Built" and not spectator and data.team == teamId and Game.Structures[data.typeId] then
+		elseif spectator or data.team ~= teamId then
+			return
+		elseif name == "Built" and Game.Structures[data.typeId] then
 			toast(`{Game.Structures[data.typeId].name} complete`)
+			if typeof(data.position) == "Vector3" then
+				floatText(`{Game.Structures[data.typeId].name} built`, C.Cream, data.position)
+			end
+		elseif name == "Deposit" and typeof(data.position) == "Vector3" then
+			floatText(`+{data.amount}`, if data.resType == "Mana" then C.ManaLight else C.GoldLight, data.position)
 		end
 	end)
 
@@ -535,6 +764,9 @@ function Hud.start()
 		task.wait(0.2)
 		refreshMap()
 		refreshSelection()
+		if tipOwner and not shown(tipOwner) then -- its control was hidden under the pointer
+			hideTip()
+		end
 	end
 end
 

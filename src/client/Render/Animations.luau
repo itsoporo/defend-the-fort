@@ -1,6 +1,8 @@
 --!native
 -- Procedural unit animation: pure math on joint angles, no Animation assets, no allocation.
--- Angles are radians. Arms/legs: + = swing forward. lean/head: - = tip forward. z = lunge forward (studs).
+-- Classic R6 feel: straight limbs swinging from shoulder and hip, body upright over the feet.
+-- Angles are radians. Arms/legs: + = swing forward. lean/head: - = tip forward.
+-- y (bob) and z (lunge forward) are in rig studs (Rig.luau scales them to the rig).
 
 export type Pose = {
 	y: number, z: number, lean: number, twist: number, head: number,
@@ -39,8 +41,8 @@ function Animations.pose(out: Pose, state: string, style: string, t: number, mov
 	local breath = math.sin(t * 2.2)
 	local ra = (stance and stance.ra or 0) + breath * 0.03
 	local la = (stance and stance.la or 0) - breath * 0.03
-	local raz, laz = 0.06, 0.06
-	local y, z, lean, twist, head = breath * 0.015, 0, 0, 0, 0
+	local raz, laz = 0.04, 0.04
+	local y, z, lean, twist, head = breath * 0.02, 0, 0, 0, 0
 	local rl, ll, fall = 0, 0, 0
 
 	if state == "Dead" then
@@ -50,21 +52,26 @@ function Animations.pose(out: Pose, state: string, style: string, t: number, mov
 	else
 		if moveAmt > 0.02 then
 			local s = math.sin(walk) * moveAmt
-			rl, ll = s * 0.75, -s * 0.75
-			ra -= s * 0.45
-			la += s * 0.45
-			y += math.abs(math.cos(walk)) * 0.07 * moveAmt
-			lean -= 0.1 * moveAmt
+			rl, ll = s * 0.8, -s * 0.8
+			ra -= s * 0.8
+			la += s * 0.8
+			y += math.abs(math.cos(walk)) * 0.08 * moveAmt
+			lean -= 0.05 * moveAmt
 		end
 		if state == "Return" then
-			lean -= 0.12 -- bent under the load
+			lean -= 0.08 -- bent under the load
 		end
 
-		if state == "Gather" then -- pick loop: slow raise, fast strike
+		if state == "Gather" then
+			-- Upright two-handed pick swing (mining and building): slow raise overhead, fast chop to
+			-- chest height. Feet planted, legs straight, only a slight nod of the torso.
 			local k = (t * 1.1) % 1
-			local up, down, rec = seg(k, 0, 0.55), seg(k, 0.55, 0.72), seg(k, 0.82, 1)
-			ra = key(0.5, 2.5, 0.4, up, down, rec)
-			lean = key(0, 0.12, -0.3, up, down, rec)
+			local up, down, rec = seg(k, 0, 0.55), seg(k, 0.55, 0.72), seg(k, 0.85, 1)
+			ra = key(0.4, 2.7, 0.9, up, down, rec)
+			la, raz, laz = ra * 0.6, 0, 0
+			rl, ll = 0, 0
+			y = 0
+			lean = key(0, 0.06, -0.14, up, down, rec)
 		elseif style == "Bow" then
 			if state == "Attack" or attackT < BOW_HOLD then
 				-- bow arm up; the string hand snaps forward on release (attackT = 0) then draws back
@@ -77,14 +84,14 @@ function Animations.pose(out: Pose, state: string, style: string, t: number, mov
 				local k = attackT / THRUST
 				local up, down, rec = seg(k, 0, 0.3), seg(k, 0.3, 0.5), seg(k, 0.65, 1)
 				ra = key(ra, -0.45, 0.5, up, down, rec)
-				z = key(0, -0.12, 0.5, up, down, rec)
-				lean += key(0, 0.1, -0.3, up, down, rec)
+				z = key(0, -0.2, 0.8, up, down, rec)
+				lean += key(0, 0.08, -0.2, up, down, rec)
 			end
 		elseif attackT < SWING then
 			local k = attackT / SWING
 			local up, down, rec = seg(k, 0, 0.3), seg(k, 0.3, 0.5), seg(k, 0.65, 1)
 			ra = key(ra, 2.7, 0.5, up, down, rec)
-			lean += key(0, 0.12, -0.25, up, down, rec)
+			lean += key(0, 0.1, -0.18, up, down, rec)
 			twist = key(0, -0.3, 0.3, up, down, rec)
 		end
 	end
