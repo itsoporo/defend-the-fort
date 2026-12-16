@@ -180,11 +180,24 @@ local function start()
 		return if press.touch then input == press.touch else input.UserInputType == mouseType
 	end
 
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or not active() then
+	-- gameProcessed can't be trusted: any other script binding the mouse through
+	-- ContextActionService marks every click as processed. Ask the GUI directly instead.
+	local playerGui = player:WaitForChild("PlayerGui")
+	local function overGui(pos: Vector3): boolean
+		for _, obj in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
+			if obj.Active or obj:IsA("GuiButton") then
+				return true
+			end
+		end
+		return false
+	end
+
+	UserInputService.InputBegan:Connect(function(input)
+		local t = input.UserInputType
+		local pointer = t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.MouseButton2 or t == Enum.UserInputType.Touch
+		if not active() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then
 			return
 		end
-		local t = input.UserInputType
 		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 			if press then -- second finger: the pinch owns this gesture
 				press = nil
