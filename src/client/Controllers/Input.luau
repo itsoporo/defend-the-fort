@@ -1,6 +1,8 @@
 -- Overseer input: camera (Input/Camera), selection (shared Selection module) and orders (Input/Orders).
 -- Mouse: left click/drag selects, right click orders, A + left click attack-moves, S stop, H hold.
 -- Touch: tap selects or orders, drag pans, long-press drag box-selects, long-press alone deselects.
+-- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a wall line,
+-- right click, Escape or a second finger cancels.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +11,8 @@ local UserInputService = game:GetService("UserInputService")
 local Selection = require(script.Parent.Parent.Selection)
 local Camera = require(script.Parent.Parent.Input.Camera)
 local Orders = require(script.Parent.Parent.Input.Orders)
+local Build = require(script.Parent.Parent.Input.Build)
+local BuildMode = require(script.Parent.Parent.BuildMode)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
@@ -171,6 +175,7 @@ local function start()
 	end
 
 	local press: Press?
+	Build.start(team)
 
 	-- Mouse buttons do not keep one InputObject for their lifetime; touches do.
 	local function ownsPress(input: InputObject, mouseType: Enum.UserInputType): boolean
@@ -198,6 +203,17 @@ local function start()
 		if not active() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then
 			return
 		end
+		if BuildMode.current then -- placing a structure: no selection, no orders
+			if t == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.Escape or (pointer and press) then
+				press = nil -- right click, Escape or a second finger cancels
+				BuildMode.set(nil)
+			elseif pointer then
+				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, last = input.Position, time = os.clock(), mode = "build" }
+				Build.pointer = input.Position
+				Build.anchor = if BuildMode.current == "Wall" then Build.point(input.Position) else nil
+			end
+			return
+		end
 		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 			if press then -- second finger: the pinch owns this gesture
 				press = nil
@@ -223,10 +239,17 @@ local function start()
 
 	UserInputService.InputChanged:Connect(function(input)
 		local p = press
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			Build.pointer = input.Position -- the ghost follows the mouse even with no button down
+		end
 		if not p or not ownsPress(input, Enum.UserInputType.MouseMovement) then
 			return
 		end
 		local pos = input.Position
+		if p.mode == "build" then
+			Build.pointer = pos
+			return
+		end
 		if not p.mode and (pos - p.start).Magnitude > DRAG then
 			p.mode = if p.touch and os.clock() - p.time < LONG_PRESS then "pan" else "box"
 		end
@@ -252,7 +275,12 @@ local function start()
 		end
 		local pos = input.Position
 		local add = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
-		if p.mode == "box" then
+		if p.mode == "build" then
+			-- walls chain; anything else leaves build mode after one placement unless Shift is held
+			if BuildMode.current and Build.place() > 0 and BuildMode.current ~= "Wall" and not add then
+				BuildMode.set(nil)
+			end
+		elseif p.mode == "box" then
 			boxSelect(p.start, pos, add)
 		elseif not p.touch then
 			click(pick(pos, MOUSE_SLOP), add)

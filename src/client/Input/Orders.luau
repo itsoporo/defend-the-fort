@@ -15,6 +15,7 @@ local COLORS = {
 	Attack = Color3.fromRGB(230, 80, 70),
 	Gather = Color3.fromRGB(240, 205, 90),
 	Garrison = Color3.fromRGB(120, 180, 240),
+	Build = Color3.fromRGB(232, 220, 190),
 }
 local MARKER_SIZE = 7
 local MARKER_TIME = 0.45
@@ -81,6 +82,17 @@ function Orders.ownUnits(team: number): { number }
 	return out
 end
 
+-- Splits unit ids into miners and everyone else.
+function Orders.split(ids: { number }): ({ number }, { number })
+	local miners, others = {}, {}
+	for _, id in ids do
+		local part = unitsFolder:FindFirstChild(tostring(id))
+		local def = part and UnitDefs[part:GetAttribute("TypeId")]
+		table.insert(if def and def.role == "Miner" then miners else others, id)
+	end
+	return miners, others
+end
+
 -- Stop / Hold.
 function Orders.plain(team: number, type: string)
 	local ids = Orders.ownUnits(team)
@@ -105,19 +117,22 @@ function Orders.issue(team: number, target: BasePart?, pos: Vector3?, attackMove
 			send({ type = attackMove and "AttackMove" or "Move", unitIds = ids, position = at }, at)
 		end
 	elseif kind == "Resource" then
-		local miners, others = {}, {}
-		for _, id in ids do
-			local def = UnitDefs[unitsFolder:FindFirstChild(tostring(id)):GetAttribute("TypeId")]
-			table.insert(if def and def.role == "Miner" then miners else others, id)
-		end
+		local miners, others = Orders.split(ids)
 		if #miners > 0 then
 			send({ type = "Gather", unitIds = miners, resourceId = targetId }, at)
 		end
 		if #others > 0 then
 			send({ type = "Move", unitIds = others, position = at }, if #miners == 0 then at else nil)
 		end
-	elseif targetTeam == team then -- own keep
+	elseif targetTeam == team and target:GetAttribute("Built") == false then -- own unfinished site
+		local miners = Orders.split(ids)
+		if #miners > 0 then
+			send({ type = "Build", unitIds = miners, structureId = targetId }, at)
+		end
+	elseif targetTeam == team and target:GetAttribute("TypeId") == "Keep" then
 		send({ type = "Garrison", unitIds = ids, structureId = targetId }, at)
+	elseif targetTeam == team then -- own tower / wall / outpost: walk to it
+		send({ type = "Move", unitIds = ids, position = at }, at)
 	else
 		send({ type = "Attack", unitIds = ids, targetId = targetId }, at)
 	end

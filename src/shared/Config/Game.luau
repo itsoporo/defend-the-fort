@@ -42,4 +42,15 @@ Game.Resources = {
 Game.ResourceRadius = 3
 Game.RichMult = 2.5
 
+-- Buildable structures (built by miners). radius = footprint for range/overlap checks.
+-- blocks = enemy ground units cannot pass and must break it. dropoff = miners unload here.
+Game.Structures = {
+	Tower = { name = "Watchtower", gold = 300, hp = 800, radius = 2.5, size = Vector3.new(5, 14, 5), buildTime = 12,
+		range = 38, damage = 14, cooldown = 1 },
+	Wall = { name = "Wall", gold = 60, hp = 600, radius = 2, size = Vector3.new(4, 6, 4), buildTime = 5, blocks = true },
+	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 15, dropoff = true },
+}
+Game.BuildOrder = { "Tower", "Wall", "Outpost" }
+Game.BuildExclusion = 55 -- no building this close to the enemy keep
+
 return Game

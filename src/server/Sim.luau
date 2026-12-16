@@ -16,6 +16,7 @@ local Net = require(Shared.Net)
 
 local STEP = 1 / 15
 local SEPARATION = 1.4
+local blockers = {} -- built walls
 
 local Sim = {
 	entities = {}, -- [id] = entity
@@ -171,7 +172,13 @@ local function kill(e)
 		setState(e, "Dead")
 		Debris:AddItem(e.part, 1.5) -- leaves time for the client death animation
 	elseif e.kind == "Structure" then
-		ungarrison(e)
+		if e.garrison then
+			ungarrison(e)
+		end
+		local i = table.find(blockers, e)
+		if i then
+			table.remove(blockers, i)
+		end
 		Debris:AddItem(e.part, 3)
 		if e.typeId == "Keep" then
 			finish(Sim.enemyTeam(e.team))
@@ -233,7 +240,13 @@ local function moveToward(u, dest: Vector3, dt: number, stopDist: number?): bool
 		return true
 	end
 	local dir = d / m
-	u.pos = clampToMap(u.pos + dir * math.min(u.def.speed * dt, m))
+	local nextPos = clampToMap(u.pos + dir * math.min(u.def.speed * dt, m))
+	for _, w in blockers do -- enemy walls stop ground units; they have to break through
+		if w.team ~= u.team and dist(nextPos, w.pos) < w.radius + 0.7 and dist(nextPos, w.pos) < dist(u.pos, w.pos) then
+			return false
+		end
+	end
+	u.pos = nextPos
 	u.facing = dir
 	u.moved = true
 	return false
@@ -274,7 +287,13 @@ end
 local function stepGather(u, order, dt: number)
 	local team = Sim.teams[u.team]
 	if u.carry > 0 then
-		local keep = Sim.entities[team.keepId]
+		local keep, keepD
+		for _, id in team.dropoffs do
+			local d = Sim.entities[id]
+			if d and (not keepD or dist(u.pos, d.pos) < keepD) then
+				keep, keepD = d, dist(u.pos, d.pos)
+			end
+		end
 		if not keep then
 			return
 		end
@@ -325,6 +344,57 @@ local function stepGather(u, order, dt: number)
 	end
 end
 
+local function gatherNearest(u)
+	local res = nearestResource(u.pos, "Gold")
+	u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
+end
+
+-- Miners raise a placed structure; more miners build faster. Finished builders go back to gold.
+local function stepBuild(u, order, dt: number)
+	local s = Sim.entities[order.structure]
+	if not s or s.built then
+		-- carry on with the nearest unfinished site (a dragged wall line), else back to gold
+		local nextSite, nextD
+		for _, e in Sim.entities do
+			if e.built == false and e.team == u.team then
+				local d = dist(u.pos, e.pos)
+				if d < 40 and (not nextD or d < nextD) then
+					nextSite, nextD = e, d
+				end
+			end
+		end
+		if nextSite then
+			order.structure = nextSite.id
+		else
+			gatherNearest(u)
+		end
+		return
+	end
+	if not moveToward(u, s.pos, dt, s.radius + 1.5) then
+		setState(u, "Move")
+		return
+	end
+	face(u, s.pos)
+	setState(u, "Gather") -- same swing as mining
+	local def = s.sdef
+	local gain = dt / def.buildTime
+	s.progress = math.min(1, s.progress + gain)
+	s.hp = math.min(s.maxHp, s.hp + s.maxHp * 0.9 * gain)
+	s.part:SetAttribute("Progress", s.progress)
+	s.part:SetAttribute("HP", math.ceil(s.hp))
+	if s.progress >= 1 then
+		s.built = true
+		s.part:SetAttribute("Built", true)
+		if def.blocks then
+			table.insert(blockers, s)
+		end
+		if def.dropoff then
+			table.insert(Sim.teams[s.team].dropoffs, s.id)
+		end
+		Net.Event:FireAllClients("Built", { id = s.id, typeId = s.typeId, team = s.team, position = s.pos })
+	end
+end
+
 local function stepGarrison(u, order, dt: number)
 	local s = Sim.entities[order.structure]
 	if not s or s.team ~= u.team then
@@ -360,6 +430,9 @@ local function stepUnit(u, dt: number)
 	if order then
 		if order.type == "Gather" then
 			stepGather(u, order, dt)
+			return
+		elseif order.type == "Build" then
+			stepBuild(u, order, dt)
 			return
 		elseif order.type == "Garrison" then
 			stepGarrison(u, order, dt)
@@ -494,7 +567,18 @@ local function step(dt: number)
 				table.insert(active, e)
 			end
 		elseif e.kind == "Structure" then
-			stepKeep(e, dt)
+			if e.typeId == "Keep" then
+				stepKeep(e, dt)
+			elseif e.built and e.sdef.range then
+				e.cooldown = math.max(0, e.cooldown - dt)
+				if e.cooldown <= 0 then
+					local target = nearestEnemy(e.pos, e.team, e.sdef.range)
+					if target then
+						e.cooldown = e.sdef.cooldown
+						fireProjectile(e, target, 1, e.sdef.damage)
+					end
+				end
+			end
 		end
 	end
 	separate(active)
@@ -601,7 +685,7 @@ end
 
 function handlers.Garrison(teamId, cmd)
 	local s = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
-	if not s or s.kind ~= "Structure" or s.team ~= teamId then
+	if not s or not s.garrison or s.team ~= teamId then
 		return false, "bad structure"
 	end
 	for _, u in ownUnits(teamId, cmd.unitIds) do
@@ -612,7 +696,7 @@ end
 
 function handlers.Ungarrison(teamId, cmd)
 	local s = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
-	if not s or s.kind ~= "Structure" or s.team ~= teamId then
+	if not s or not s.garrison or s.team ~= teamId then
 		return false, "bad structure"
 	end
 	ungarrison(s)
@@ -682,6 +766,68 @@ function handlers.Stance(teamId, cmd)
 	return true
 end
 
+-- Place a structure (cmd.structureType + cmd.position) or send miners to an unfinished one
+-- (cmd.structureId). cmd.unitIds = the miners that will build it.
+function handlers.Build(teamId, cmd)
+	local team = Sim.teams[teamId]
+	local site = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
+	if not site then
+		local def = typeof(cmd.structureType) == "string" and Game.Structures[cmd.structureType]
+		local pos = validPos(cmd.position)
+		if not def or not pos then
+			return false, "bad build"
+		end
+		if dist(pos, Game.Teams[Sim.enemyTeam(teamId)].keep) < Game.BuildExclusion then
+			return false, "too close to the enemy keep"
+		end
+		for _, e in Sim.entities do
+			if e.kind ~= "Unit" and dist(pos, e.pos) < e.radius + def.radius then
+				return false, "blocked"
+			end
+		end
+		if team.gold < def.gold then
+			return false, "not enough resources"
+		end
+		team.gold -= def.gold
+
+		local prefab: Instance? = ReplicatedStorage:FindFirstChild("Assets")
+		for _, step in { "Models", "Structures", cmd.structureType } do
+			prefab = prefab and prefab:FindFirstChild(step)
+		end
+		local part: BasePart
+		if prefab and prefab:IsA("BasePart") then
+			part = prefab:Clone()
+		else -- shortcut: plain block until a prefab exists in Assets.Models.Structures
+			part = Instance.new("Part")
+			part.Size = def.size
+			part.Material = Enum.Material.Cobblestone
+			part.MaterialVariant = "FortStone"
+			part.Color = teamId == 1 and Color3.fromRGB(120, 130, 150) or Color3.fromRGB(110, 80, 84)
+		end
+		part.Anchored = true
+		part.CFrame = CFrame.new(pos + Vector3.new(0, part.Size.Y / 2, 0))
+		site = register("Structure", teamId, cmd.structureType, pos, def.hp, part)
+		site.sdef = def
+		site.radius = def.radius
+		site.cooldown = 0
+		site.built = false
+		site.progress = 0
+		site.hp = def.hp * 0.1
+		part:SetAttribute("HP", math.ceil(site.hp))
+		part:SetAttribute("Built", false)
+		part:SetAttribute("Progress", 0)
+		part.Parent = folders.Structures
+	elseif site.kind ~= "Structure" or site.team ~= teamId or site.built ~= false then
+		return false, "bad site"
+	end
+	for _, u in ownUnits(teamId, cmd.unitIds) do
+		if u.def.role == "Miner" and u.carry == 0 then
+			u.order = { type = "Build", structure = site.id }
+		end
+	end
+	return true, site.id
+end
+
 function handlers.Train(teamId, cmd)
 	local team = Sim.teams[teamId]
 	local def = typeof(cmd.unitType) == "string" and Units.Defs[cmd.unitType]
@@ -749,6 +895,7 @@ function Sim.start(map)
 		keep.part:SetAttribute("GarrisonCount", 0)
 		keep.part.Parent = folders.Structures
 		team.keepId = keep.id
+		team.dropoffs = { keep.id }
 		team.folder:SetAttribute("KeepId", keep.id)
 
 		local minerType = Units.Roster[def.faction][1]

@@ -17,6 +17,7 @@ local function assign(player: Player)
 		if not owner[teamId] then
 			owner[teamId] = player
 			player:SetAttribute("Team", teamId)
+			task.spawn(require(script.Overseer).spawn, player, teamId)
 			return
 		end
 	end

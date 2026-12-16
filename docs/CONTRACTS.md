@@ -14,6 +14,9 @@ X = -200, team 2 at X = +200. All constants: `ReplicatedStorage.Shared.Config.Ga
 | `Workspace.Structures` | one `Part` per structure (greybox children inside) | `EntityId`, `Kind`="Structure", `Team`, `TypeId`="Keep", `HP`, `MaxHP`, `GarrisonCount` |
 | `Workspace.Resources` | one `Part` per crystal node | `EntityId`, `Kind`="Resource", `Team`=0, `TypeId`="Gold"/"Mana", `Amount`, `Rich` |
 
+Built structures: `TypeId` = `Tower` / `Wall` / `Outpost` with attributes `Built` (bool) and `Progress` 0..1; the Keep has neither.
+Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points. A miner building has `State` = `Gather`.
+
 `State` values: `Idle`, `Move`, `Attack`, `Gather`, `Return` (carrying a load home), `Garrisoned`
 (hide the rig), `Dead` (part is destroyed 1.5 s later — play the death animation).
 
@@ -39,6 +42,7 @@ be nil for a moment after join — wait for it). Players have no character; the 
 | `Stop` / `Hold` | `unitIds` | Clear orders / hold ground (attack in range, never chase) |
 | `Stance` | `stance` = `Defend` / `Advance` / `Retreat` | Whole army: rally home / attack-move to enemy keep / garrison |
 | `Train` | `unitType` | Queue a unit (max 5 queued). Fails silently if unaffordable. |
+| `Build` | `structureType` + `position` + `unitIds` (miners), or `structureId` + `unitIds` | Place a structure from `Config.Game.Structures` (Tower / Wall / Outpost) and send the miners to build it, or send miners to an unfinished one. Fails silently if unaffordable, overlapping (footprints: `radius`) or within `Game.BuildExclusion` of the enemy keep. |
 
 ## Events (server -> all clients)
 
@@ -49,6 +53,7 @@ be nil for a moment after join — wait for it). Players have no character; the 
 | `Projectile` | `from`, `to` (entity ids), `fromPos`, `toPos` (ground positions), `kind`="Arrow", `time` (s of flight), `count` |
 | `Death` | `id`, `kind`, `typeId`, `team`, `position` |
 | `MatchEnd` | `winner` |
+| `Built` | `id`, `typeId`, `team`, `position` |
 
 Melee hits have no event: watch `AttackTick` on the attacker.
 
@@ -69,6 +74,7 @@ Melee hits have no event: watch `AttackTick` on the attacker.
 `init.client.luau` starts each one in its own protected thread. Helpers go in your own folder.
 `require(script.Parent.Parent.Selection)` from a controller — shared selection: `ids`, `set(ids)`,
 `clear()`, `has(id)`, `Changed` (fires with ids).
+`require(script.Parent.Parent.BuildMode)` — shared placement state: `current` (structure type or nil), `set(typeOrNil)`, `Changed`.
 
 ## File ownership (parallel work — stay inside your files)
 

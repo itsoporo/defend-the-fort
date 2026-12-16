@@ -11,6 +11,7 @@ local Game = require(ReplicatedStorage.Shared.Config.Game)
 local Units = require(ReplicatedStorage.Shared.Config.Units)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Selection = require(script.Parent.Parent.Selection)
+local BuildMode = require(script.Parent.Parent.BuildMode)
 local Theme = require(script.Parent.Parent.UI.Theme)
 
 local C, F, new = Theme.Color, Theme.Font, Theme.new
@@ -19,6 +20,8 @@ local MARGIN = 6
 local STANCES = { "Defend", "Advance", "Retreat" }
 local COMMANDS = { "Stop", "Hold", "Garrison", "Ungarrison" }
 local STATS = { "Gold", "Mana", "Pop" }
+local BUILD_KEYS = { "Z", "X", "C" } -- by Game.BuildOrder; clear of the WASD camera keys
+local CONTROLS_HINT = "RMB move \u{B7} A+click attack-move \u{B7} S stop \u{B7} H hold \u{B7} drag to select"
 local STAT_COLOR = { Gold = C.Gold, Mana = C.Mana, Pop = C.Cream }
 
 local Hud = {}
@@ -51,6 +54,7 @@ function Hud.start()
 
 	local ui: any = {}
 	local phone = false
+	local stacked = false -- build strip above the train bar instead of beside it
 	local winner: number? = nil
 	local drag: InputObject? = nil -- the press currently dragging the minimap
 	local toastToken = 0
@@ -66,6 +70,11 @@ function Hud.start()
 	local function isPhone(): boolean
 		local cam = Workspace.CurrentCamera
 		return UserInputService.PreferredInput == Enum.PreferredInput.Touch or (cam ~= nil and cam.ViewportSize.Y < 500)
+	end
+
+	local function viewportX(): number
+		local cam = Workspace.CurrentCamera
+		return if cam then cam.ViewportSize.X else 1280
 	end
 
 	---- Top bar numbers (tweened) ----
@@ -123,9 +132,19 @@ function Hud.start()
 		end
 	end
 
+	local function pickBuild(structureType: string)
+		if BuildMode.current == structureType then
+			BuildMode.set(nil)
+		elseif attr("Gold") < Game.Structures[structureType].gold then
+			toast("Not enough gold")
+		else
+			BuildMode.set(structureType)
+		end
+	end
+
 	local function costText(def): string
 		local text = `<font color="#{(if attr("Gold") >= def.gold then C.GoldLight else C.Bad):ToHex()}">{def.gold}</font>`
-		if def.mana > 0 then
+		if (def.mana or 0) > 0 then
 			text ..= ` <font color="#{(if attr("Mana") >= def.mana then C.ManaLight else C.Bad):ToHex()}">{def.mana}</font>`
 		end
 		return text
@@ -148,6 +167,14 @@ function Hud.start()
 			Theme.setState(slot.button, if trainBlock(def) then "Disabled" else "Normal")
 			slot.cost.Text = costText(def)
 		end
+		for id, slot in ui.build do
+			local def = Game.Structures[id]
+			Theme.setState(slot.button, if BuildMode.current == id then "Active" elseif attr("Gold") < def.gold then "Disabled" else "Normal")
+			slot.cost.Text = costText(def)
+		end
+		local placing = BuildMode.current ~= nil
+		ui.hint.Visible = placing or not phone
+		ui.hint.Text = if not placing then CONTROLS_HINT elseif phone then "Tap to place" else "Click to place \u{B7} right click to cancel"
 		local queued = Units.Defs[attr("QueueType")]
 		ui.queueLabel.Text = if queued then `{string.upper(queued.name)}  x{attr("QueueCount")}` else Theme.spaced("Muster")
 		ui.queueFill.Size = UDim2.fromScale(if queued then math.clamp(attr("QueueProgress"), 0, 1) else 0, 1)
@@ -177,7 +204,7 @@ function Hud.start()
 		if spectator then
 			return
 		end
-		local parts, hp, maxHp, counts, order = {}, 0, 0, {}, {}
+		local parts, hp, maxHp, counts, order, miners = {}, 0, 0, {}, {}, false
 		for _, id in Selection.ids do
 			local part = findEntity(id)
 			if part then
@@ -190,6 +217,8 @@ function Hud.start()
 					table.insert(order, typeId)
 				end
 				counts[typeId] += 1
+				local unitDef = Units.Defs[typeId]
+				miners = miners or (unitDef ~= nil and unitDef.role == "Miner" and part:GetAttribute("Team") == teamId)
 			end
 		end
 		ui.selection.Visible = #parts > 0
@@ -202,6 +231,8 @@ function Hud.start()
 		local def = Units.Defs[typeId]
 		local own = first:GetAttribute("Team") == teamId
 		local ownKeep = own and kind == "Structure" and first:GetAttribute("EntityId") == attr("KeepId")
+		local built = Game.Structures[typeId] -- nil for the keep
+		local constructing = #parts == 1 and own and built ~= nil and first:GetAttribute("Built") == false
 		local title, sub
 		if #parts > 1 then
 			local groups = {}
@@ -212,6 +243,9 @@ function Hud.start()
 		elseif kind == "Resource" then
 			title = `{typeId} crystal`
 			sub = `Amount {first:GetAttribute("Amount") or 0}{if first:GetAttribute("Rich") then " (rich)" else ""}`
+		elseif built then
+			title = built.name
+			sub = if first:GetAttribute("Built") == false then "Under construction" else `{own and "Your" or "Enemy"} structure`
 		elseif kind == "Structure" then
 			title = typeId
 			sub = `{own and "Your" or "Enemy"} keep, garrison {first:GetAttribute("GarrisonCount") or 0}/{Game.Keep.capacity}`
@@ -224,6 +258,9 @@ function Hud.start()
 		ui.selHpFill.Parent.Visible = maxHp > 0
 		ui.selHpFill.Size = UDim2.fromScale(if maxHp > 0 then math.clamp(hp / maxHp, 0, 1) else 0, 1)
 		ui.selHpText.Text = `{math.ceil(hp)} / {maxHp}`
+		ui.selBuildFill.Parent.Visible = constructing
+		ui.selBuildFill.Size = UDim2.fromScale(math.clamp(first:GetAttribute("Progress") or 0, 0, 1), 1)
+		ui.selBuildTip.Visible = miners
 
 		local unitCmds = own and kind == "Unit"
 		for name, button in ui.cmd do
@@ -341,12 +378,27 @@ function Hud.start()
 
 	---- Build ----
 
+	-- Desktop: slide the stance tray and minimap right when the left cluster reaches under the screen centre.
+	local function placeCentre()
+		local shift = 0
+		if not phone and ui.leftEnd then
+			shift = math.max(0, ui.leftEnd + MARGIN + ui.centreHalf - viewportX() / 2)
+		end
+		if ui.tray then
+			ui.tray.Position = UDim2.new(0.5, shift, 1, -MARGIN)
+		end
+		if not phone then
+			ui.mapPanel.Position = UDim2.new(0.5, shift, 1, -(ui.stanceH + 2 * MARGIN))
+		end
+	end
+
 	local function build()
 		phone = isPhone()
 		gui:ClearAllChildren()
-		ui = { train = {}, stance = {}, cmd = {}, markers = {} }
+		ui = { train = {}, build = {}, stance = {}, cmd = {}, markers = {} }
 		local btn, gap, head, font = phone and 48 or 78, phone and 4 or 6, phone and 16 or 20, phone and 11 or 13
-		local stanceH = 44 + 2 * gap
+		local stanceH, selW = 44 + 2 * gap, phone and 196 or 264
+		ui.stanceH = stanceH
 
 		-- Top bar: Gold / Mana / Population on a near-black strip, each an icon, a number and a caption.
 		local cellW, topH, numSize, capSize = phone and 88 or 126, phone and 34 or 42, phone and 15 or 19, phone and 9 or 11
@@ -386,12 +438,12 @@ function Hud.start()
 
 		-- Minimap: above the stance buttons on desktop, top-right on phones.
 		local mapW = phone and 168 or 300
-		local mapPanel = Theme.panel(gui, {
+		ui.mapPanel = Theme.panel(gui, {
 			AnchorPoint = phone and Vector2.new(1, 0) or Vector2.new(0.5, 1),
 			Position = phone and UDim2.new(1, -MARGIN, 0, MARGIN) or UDim2.new(0.5, 0, 1, -(stanceH + 2 * MARGIN)),
 			Size = UDim2.fromOffset(mapW, math.round(mapW * MAP_Z / MAP_X)),
 		})
-		ui.map = new("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ClipsDescendants = true }, mapPanel)
+		ui.map = new("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ClipsDescendants = true }, ui.mapPanel)
 		ui.view = new("Frame", { BackgroundTransparency = 1, ZIndex = 3 }, ui.map)
 		Theme.stroke(ui.view, C.Ink, 1.5)
 		ui.map.InputBegan:Connect(function(input: InputObject)
@@ -402,39 +454,44 @@ function Hud.start()
 		end)
 
 		if not spectator then
-			-- Train bar (bottom-left). The header strip doubles as the queue readout.
-			local trainW, trainH = #roster * (btn + gap) + gap, head + 4 + btn + 2 * gap
-			local trainPanel = Theme.panel(gui, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -MARGIN), Size = UDim2.fromOffset(trainW, trainH) })
-			ui.queueLabel = Theme.header(trainPanel, "", head)
-			ui.queueFill = Theme.bar(trainPanel, { Position = UDim2.fromOffset(0, head), Size = UDim2.new(1, 0, 0, 4) })
-			for i, id in roster do
-				local def = Units.Defs[id]
+			-- Left cluster: train bar, with the build strip to its right (stacked above it when the screen is narrow).
+			local panelH = head + 4 + btn + 2 * gap
+			local trainW, buildW = #roster * (btn + gap) + gap, #Game.BuildOrder * (btn + gap) + gap
+			local stanceW = phone and 66 or 100
+			local trayW = 3 * (stanceW + gap) + gap
+			ui.needW = trainW + buildW + trayW + selW + 6 * MARGIN
+			stacked = phone or viewportX() < ui.needW
+			ui.leftEnd = MARGIN + trainW + (if stacked then 0 else MARGIN + buildW)
+			ui.centreHalf = trayW / 2
+			local columnH = MARGIN + panelH + (if stacked then MARGIN + panelH else 0)
+
+			-- One square slot: hotkey badge (desktop), name, dark cost chip.
+			local function slot(panel: Frame, index: number, name: string, hotkey: string, onClick: () -> ())
 				local chipH, nameTop = phone and 16 or 22, phone and 3 or 17
-				local button = Theme.button(trainPanel, {
-					Text = "",
-					Position = UDim2.fromOffset(gap + (i - 1) * (btn + gap), head + 4 + gap),
+				local button = Theme.button(panel, {
+					Position = UDim2.fromOffset(gap + (index - 1) * (btn + gap), head + 4 + gap),
 					Size = UDim2.fromOffset(btn, btn),
 				})
-				if not phone then -- hotkey badge; no keyboard on touch
+				if not phone then -- no keyboard on touch
 					Theme.label(button, {
 						Position = UDim2.fromOffset(3, 3),
 						Size = UDim2.fromOffset(13, 13),
 						BackgroundColor3 = C.Header,
 						BackgroundTransparency = 0.1,
-						Text = tostring(def.hotkey),
+						Text = hotkey,
 						Font = F.Mono,
 						TextSize = 11,
 						TextColor3 = C.Cream,
 					})
 				end
-				local name = Theme.label(button, {
+				local label = Theme.label(button, {
 					Name = "Ink",
 					Position = UDim2.fromOffset(3, nameTop),
 					Size = UDim2.new(1, -6, 1, -(nameTop + chipH + 4)),
-					Text = string.upper(def.name),
+					Text = string.upper(name),
 					TextScaled = true,
 				})
-				new("UITextSizeConstraint", { MaxTextSize = phone and 12 or 16, MinTextSize = 7 }, name)
+				new("UITextSizeConstraint", { MaxTextSize = phone and 12 or 16, MinTextSize = 7 }, label)
 				local cost = Theme.label(button, {
 					AnchorPoint = Vector2.new(0, 1),
 					Position = UDim2.new(0, 2, 1, -2),
@@ -446,31 +503,49 @@ function Hud.start()
 					TextSize = phone and 11 or 15,
 					TextColor3 = C.Cream,
 				})
-				button.Activated:Connect(function()
+				button.Activated:Connect(onClick)
+				return { button = button, cost = cost }
+			end
+
+			-- Train bar. The header strip doubles as the queue readout.
+			local trainPanel = Theme.panel(gui, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -MARGIN), Size = UDim2.fromOffset(trainW, panelH) })
+			ui.queueLabel = Theme.header(trainPanel, "", head)
+			ui.queueFill = Theme.bar(trainPanel, { Position = UDim2.fromOffset(0, head), Size = UDim2.new(1, 0, 0, 4) })
+			for i, id in roster do
+				ui.train[id] = slot(trainPanel, i, Units.Defs[id].name, tostring(Units.Defs[id].hotkey), function()
 					train(id)
 				end)
-				ui.train[id] = { button = button, cost = cost }
 			end
-			local hintH = 0
-			if not phone then -- controls hint; keyboard and mouse only
-				hintH = 22 + MARGIN
-				local hint = Theme.label(gui, {
-					AnchorPoint = Vector2.new(0, 1),
-					Position = UDim2.new(0, MARGIN, 1, -(trainH + 2 * MARGIN)),
-					Size = UDim2.fromOffset(0, 22),
-					AutomaticSize = Enum.AutomaticSize.X,
-					BackgroundColor3 = C.Header,
-					BackgroundTransparency = 0.05,
-					Font = F.Body,
-					TextSize = 14,
-					TextColor3 = C.Cream,
-					Text = "RMB move \u{B7} A+click attack-move \u{B7} S stop \u{B7} H hold \u{B7} drag to select",
-				})
-				new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, hint)
+
+			-- Build strip: picks what the input controller places.
+			local buildPanel = Theme.panel(gui, {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = if stacked then UDim2.new(0, MARGIN, 1, -(2 * MARGIN + panelH)) else UDim2.new(0, 2 * MARGIN + trainW, 1, -MARGIN),
+				Size = UDim2.fromOffset(buildW, panelH),
+			})
+			Theme.header(buildPanel, "Build", head)
+			for i, id in Game.BuildOrder do
+				ui.build[id] = slot(buildPanel, i, Game.Structures[id].name, BUILD_KEYS[i] or "", function()
+					pickBuild(id)
+				end)
 			end
+
+			-- Hint row (controls on desktop, placement help while building) and the toast above it.
+			ui.hint = Theme.label(gui, {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN)),
+				Size = UDim2.fromOffset(0, 22),
+				AutomaticSize = Enum.AutomaticSize.X,
+				BackgroundColor3 = C.Header,
+				BackgroundTransparency = 0.05,
+				Font = F.Body,
+				TextSize = phone and 13 or 14,
+				TextColor3 = C.Cream,
+			})
+			new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, ui.hint)
 			ui.toast = Theme.label(gui, {
 				AnchorPoint = Vector2.new(0, 1),
-				Position = UDim2.new(0, MARGIN, 1, -(trainH + 2 * MARGIN + hintH)),
+				Position = UDim2.new(0, MARGIN, 1, -(columnH + 2 * MARGIN + 22)),
 				Size = UDim2.fromOffset(math.max(trainW, 180), 24),
 				BackgroundColor3 = C.Header,
 				BackgroundTransparency = 0.05,
@@ -480,19 +555,17 @@ function Hud.start()
 				Visible = false,
 			})
 
-			-- Army stance (bottom-centre).
-			local stanceW = phone and 66 or 100 -- narrower so the wider train bar still clears it at 1024 px
-			local tray = new("Frame", {
+			-- Army stance (bottom-centre; placeCentre nudges it right when the left cluster is in the way).
+			ui.tray = new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.new(0.5, 0, 1, -MARGIN),
-				Size = UDim2.fromOffset(3 * (stanceW + gap) + gap, stanceH),
+				Size = UDim2.fromOffset(trayW, stanceH),
 				BackgroundColor3 = C.Header,
 				BackgroundTransparency = 0.05,
 				Active = true,
 			}, gui)
-			new("UICorner", { CornerRadius = UDim.new(0, 3) }, tray)
+			new("UICorner", { CornerRadius = UDim.new(0, 3) }, ui.tray)
 			for i, stance in STANCES do
-				local button = Theme.button(tray, {
+				local button = Theme.button(ui.tray, {
 					Text = string.upper(stance),
 					TextSize = font + 2,
 					Position = UDim2.fromOffset(gap + (i - 1) * (stanceW + gap), gap),
@@ -508,7 +581,7 @@ function Hud.start()
 			ui.selection = Theme.panel(gui, {
 				AnchorPoint = Vector2.new(1, 1),
 				Position = UDim2.new(1, -MARGIN, 1, -MARGIN),
-				Size = UDim2.fromOffset(phone and 196 or 264, 0),
+				Size = UDim2.fromOffset(selW, 0),
 				AutomaticSize = Enum.AutomaticSize.Y,
 				Visible = false,
 			})
@@ -528,7 +601,16 @@ function Hud.start()
 			})
 			ui.selHpFill = Theme.bar(body, { Size = UDim2.new(1, 0, 0, 12), LayoutOrder = 2 }, C.Hp)
 			ui.selHpText = Theme.label(ui.selHpFill.Parent, { Size = UDim2.fromScale(1, 1), Font = F.Mono, TextSize = 10, TextColor3 = C.Cream, ZIndex = 2 })
-			ui.selCmds = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 3 }, body)
+			ui.selBuildFill = Theme.bar(body, { Size = UDim2.new(1, 0, 0, 8), LayoutOrder = 3 })
+			ui.selCmds = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 4 }, body)
+			ui.selBuildTip = Theme.label(body, {
+				Size = UDim2.new(1, 0, 0, font + 2),
+				Text = if phone then "BUILD: use the build strip" else "BUILD: Z / X / C or the build strip",
+				TextSize = font,
+				TextColor3 = C.InkMuted,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				LayoutOrder = 5,
+			})
 			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, ui.selCmds)
 			for i, name in COMMANDS do
 				local button = Theme.button(ui.selCmds, {
@@ -549,6 +631,7 @@ function Hud.start()
 			end
 		end
 
+		placeCentre()
 		refreshTeam()
 		refreshSelection()
 		refreshMap()
@@ -561,10 +644,14 @@ function Hud.start()
 
 	team.AttributeChanged:Connect(refreshTeam)
 	Selection.Changed:Connect(refreshSelection)
+	BuildMode.Changed:Connect(refreshTeam)
 
 	local function relayout()
-		if isPhone() ~= phone then
+		local nowPhone = isPhone()
+		if nowPhone ~= phone or (ui.needW ~= nil and (nowPhone or viewportX() < ui.needW) ~= stacked) then
 			build()
+		else
+			placeCentre()
 		end
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(relayout)
@@ -583,9 +670,14 @@ function Hud.start()
 		end
 	end)
 
-	-- Number keys train by def.hotkey; never while typing.
-	UserInputService.InputBegan:Connect(function(input, processed)
-		if spectator or processed or UserInputService:GetFocusedTextBox() or input.UserInputType ~= Enum.UserInputType.Keyboard then
+	-- Hotkeys: digits train (def.hotkey), Z/X/C pick a structure, Escape cancels placing. Never while typing.
+	-- The `processed` flag is ignored on purpose: other scripts in this place mark keys processed.
+	UserInputService.InputBegan:Connect(function(input)
+		if spectator or input.UserInputType ~= Enum.UserInputType.Keyboard or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape then
+			BuildMode.set(nil)
 			return
 		end
 		local digit = input.KeyCode.Value - Enum.KeyCode.Zero.Value
@@ -594,6 +686,10 @@ function Hud.start()
 				train(id)
 			end
 		end
+		local buildType = Game.BuildOrder[table.find(BUILD_KEYS, input.KeyCode.Name) or 0]
+		if buildType then
+			pickBuild(buildType)
+		end
 	end)
 
 	onWinner(matchState:GetAttribute("Winner"))
@@ -601,8 +697,12 @@ function Hud.start()
 		onWinner(matchState:GetAttribute("Winner"))
 	end)
 	Net.Event.OnClientEvent:Connect(function(name, data)
-		if name == "MatchEnd" and typeof(data) == "table" then
+		if typeof(data) ~= "table" then
+			return
+		elseif name == "MatchEnd" then
 			onWinner(data.winner)
+		elseif name == "Built" and not spectator and data.team == teamId and Game.Structures[data.typeId] then
+			toast(`{Game.Structures[data.typeId].name} complete`)
 		end
 	end)
 
