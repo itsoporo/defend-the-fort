@@ -1,4 +1,6 @@
 -- Greybox lane map built in code so the prototype runs before the Blender map is imported.
+-- MaterialVariants (FortGrass/FortRoad/FortStone) are AI-generated in Studio's MaterialService;
+-- a missing variant just falls back to the base material.
 -- shortcut: placeholder geometry, replace with the imported map model (assets/map) in M3.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,15 +27,15 @@ end
 local function buildKeep(teamId: number, pos: Vector3): Part
 	local dir = teamId == 1 and 1 or -1
 	local keep = part({ Size = Vector3.new(16, 16, 16), CFrame = CFrame.new(pos + Vector3.new(0, 8, 0)),
-		Material = Enum.Material.Cobblestone, Color = Color3.fromRGB(120, 118, 112) })
+		Material = Enum.Material.Cobblestone, MaterialVariant = "FortStone", Color = Color3.fromRGB(120, 118, 112) })
 	-- battlements, banner and the wall the garrison archers stand on
 	for _, o in { Vector3.new(6, 9.5, 6), Vector3.new(-6, 9.5, 6), Vector3.new(6, 9.5, -6), Vector3.new(-6, 9.5, -6) } do
-		part({ Size = Vector3.new(4, 3, 4), CFrame = keep.CFrame + o, Material = Enum.Material.Cobblestone,
+		part({ Size = Vector3.new(4, 3, 4), CFrame = keep.CFrame + o, Material = Enum.Material.Cobblestone, MaterialVariant = "FortStone",
 			Color = Color3.fromRGB(100, 98, 94), CanQuery = false, Parent = keep })
 	end
 	part({ Size = Vector3.new(0.4, 9, 5), CFrame = keep.CFrame + Vector3.new(dir * 8.3, 1, 0), Material = Enum.Material.Fabric,
 		Color = TEAM_COLOR[teamId], CanCollide = false, CanQuery = false, Parent = keep })
-	part({ Size = Vector3.new(3, 6, 44), CFrame = CFrame.new(pos + Vector3.new(dir * 14, 3, 0)), Material = Enum.Material.Cobblestone,
+	part({ Size = Vector3.new(3, 6, 44), CFrame = CFrame.new(pos + Vector3.new(dir * 14, 3, 0)), Material = Enum.Material.Cobblestone, MaterialVariant = "FortStone",
 		Color = Color3.fromRGB(110, 108, 102), CanQuery = false, Parent = keep })
 	return keep
 end
@@ -65,9 +67,9 @@ function MapBuilder.build()
 	ground.Name = "Map"
 	ground.Parent = Workspace
 	part({ Name = "Ground", Size = Vector3.new(m.halfLength * 2 + 40, 4, m.halfWidth * 2 + 40), CFrame = CFrame.new(0, -2, 0),
-		Material = Enum.Material.Grass, Color = Color3.fromRGB(86, 124, 70), Parent = ground })
+		Material = Enum.Material.Grass, MaterialVariant = "FortGrass", Color = Color3.fromRGB(86, 124, 70), Parent = ground })
 	part({ Name = "Road", Size = Vector3.new(m.halfLength * 2, 0.1, 18), CFrame = CFrame.new(0, 0.05, 0),
-		Material = Enum.Material.Ground, Color = Color3.fromRGB(128, 104, 76), CanCollide = false, CanQuery = false, Parent = ground })
+		Material = Enum.Material.Ground, MaterialVariant = "FortRoad", Color = Color3.fromRGB(128, 104, 76), CanCollide = false, CanQuery = false, Parent = ground })
 
 	local map = { keeps = {}, resources = {} }
 	for teamId, def in Game.Teams do

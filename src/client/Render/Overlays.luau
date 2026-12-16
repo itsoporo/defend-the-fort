@@ -20,10 +20,10 @@ function Overlays.ring(color: Color3): CylinderHandleAdornment
 	if not ring then
 		ring = Instance.new("CylinderHandleAdornment")
 		ring.Adornee = Workspace.Terrain
-		ring.Height = 0.06
+		ring.Height = 0.12
 		ring.Radius = Looks.Ring.radius
 		ring.InnerRadius = Looks.Ring.inner
-		ring.Transparency = 0.1
+		ring.Transparency = 0
 		ring.Parent = parent
 	end
 	ring.Color3 = color
@@ -57,8 +57,8 @@ end
 function Overlays.bar(width: number, height: number)
 	local back, fill = box(1), box(2)
 	back.Color3 = Color3.fromRGB(15, 15, 18)
-	back.Transparency = 0.25
-	back.Size = Vector3.new(width + height * 0.4, height * 1.4, 0.02)
+	back.Transparency = 0.05
+	back.Size = Vector3.new(width + 0.3, height + 0.3, 0.02) -- dark backing frame
 	fill.Transparency = 0
 	return { back = back, fill = fill, width = width, height = height, frac = 1 }
 end

@@ -20,6 +20,7 @@ Theme.Color = {
 	GoldLight = hex("E6C875"),
 	GoldDark = hex("BA943B"),
 	Mana = hex("4C96EB"),
+	ManaLight = hex("7FB6F2"), -- mana numbers on the dark strips
 	Hp = hex("9E2B2B"),
 	Bad = hex("E0625A"),
 	Track = hex("7A7368"),
@@ -119,6 +120,16 @@ function Theme.crystal(parent: Instance?, size: number, color: Color3): Frame
 	return icon
 end
 
+-- Helmet icon (population): a dome with a visor slit and a nose gap.
+function Theme.helmet(parent: Instance?, size: number, color: Color3): Frame
+	local icon = Theme.diamond(parent, size, color)
+	icon.Rotation = 0
+	new("UICorner", { CornerRadius = UDim.new(0.4, 0) }, icon)
+	new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.7, 0, 0, 2), BackgroundColor3 = C.Header }, icon)
+	new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 0.5, 0), BackgroundColor3 = C.Header }, icon)
+	return icon
+end
+
 -- Thin ink rule with a diamond bullet in the middle.
 function Theme.divider(parent: Instance?, props: { [string]: any }?): Frame
 	local line = new("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = C.InkMuted, BackgroundTransparency = 0.4 })
@@ -144,26 +155,35 @@ function Theme.setState(button: TextButton, state: string)
 	if stroke then
 		stroke.Color = look.stroke
 	end
-	button.TextColor3 = look.text
 	button.AutoButtonColor = state ~= "Disabled"
 	for _, child in button:GetChildren() do
-		if child.Name == "Ink" and child:IsA("TextLabel") then
+		if (child.Name == "Ink" or child.Name == "Caption") and child:IsA("TextLabel") then
 			child.TextColor3 = look.text
+			child.TextStrokeColor3 = look.text -- same-colour stroke = fake bold (Antique has one weight)
+			child.TextStrokeTransparency = if state == "Active" then 0.35 else 0.7
 		end
 	end
 end
 
 -- Parchment button. States: "Normal", "Active" (crimson), "Disabled" (still clickable, so callers can explain why).
--- Child TextLabels named "Ink" follow the state's text colour.
+-- The text lives in a child label "Caption": the button's UIGradient would tint its own text (cream on
+-- crimson came out crimson). Child TextLabels named "Ink" follow the state's text colour too.
 function Theme.button(parent: Instance?, props: { [string]: any }?): TextButton
-	local button = new("TextButton", { BackgroundColor3 = WHITE, Font = Theme.Font.Serif, TextSize = 14, TextScaled = true })
+	local button = new("TextButton", { BackgroundColor3 = WHITE, Text = "" })
 	new("UIGradient", { Rotation = 90 }, button)
 	new("UICorner", { CornerRadius = UDim.new(0, 3) }, button)
 	Theme.stroke(button, C.InkMuted, 1.5)
+	local caption = Theme.label(button, { Name = "Caption", Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 1, 0), Text = "", TextScaled = true })
+	local limit = new("UITextSizeConstraint", { MaxTextSize = 14, MinTextSize = 7 }, caption)
 	for key, value in props or {} do
-		button[key] = value
+		if key == "Text" then
+			caption.Text = value
+		elseif key == "TextSize" then
+			limit.MaxTextSize = value
+		else
+			button[key] = value
+		end
 	end
-	new("UITextSizeConstraint", { MaxTextSize = button.TextSize, MinTextSize = 7 }, button)
 	Theme.setState(button, "Normal")
 	button.Parent = parent
 	return button

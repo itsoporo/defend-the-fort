@@ -126,7 +126,7 @@ function Hud.start()
 	local function costText(def): string
 		local text = `<font color="#{(if attr("Gold") >= def.gold then C.GoldLight else C.Bad):ToHex()}">{def.gold}</font>`
 		if def.mana > 0 then
-			text ..= ` <font color="#{(if attr("Mana") >= def.mana then C.Mana else C.Bad):ToHex()}">{def.mana}</font>`
+			text ..= ` <font color="#{(if attr("Mana") >= def.mana then C.ManaLight else C.Bad):ToHex()}">{def.mana}</font>`
 		end
 		return text
 	end
@@ -229,7 +229,7 @@ function Hud.start()
 		for name, button in ui.cmd do
 			button.Visible = if name == "Ungarrison" then ownKeep else unitCmds
 		end
-		ui.cmd.Ungarrison.Text = `UNGARRISON ({first:GetAttribute("GarrisonCount") or 0})`
+		ui.cmd.Ungarrison.Caption.Text =`UNGARRISON ({first:GetAttribute("GarrisonCount") or 0})`
 		ui.selCmds.Visible = unitCmds or ownKeep
 	end
 
@@ -345,15 +345,15 @@ function Hud.start()
 		phone = isPhone()
 		gui:ClearAllChildren()
 		ui = { train = {}, stance = {}, cmd = {}, markers = {} }
-		local btn, gap, head, font = phone and 48 or 68, phone and 4 or 6, phone and 16 or 20, phone and 11 or 13
+		local btn, gap, head, font = phone and 48 or 78, phone and 4 or 6, phone and 16 or 20, phone and 11 or 13
 		local stanceH = 44 + 2 * gap
 
-		-- Top bar: Gold / Mana / Population on a near-black strip.
-		local cellW = phone and 72 or 96
+		-- Top bar: Gold / Mana / Population on a near-black strip, each an icon, a number and a caption.
+		local cellW, topH, numSize, capSize = phone and 88 or 126, phone and 34 or 42, phone and 15 or 19, phone and 9 or 11
 		local top = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, MARGIN),
-			Size = UDim2.fromOffset(cellW * 3 + 8, phone and 26 or 32),
+			Size = UDim2.fromOffset(cellW * 3 + 8, topH),
 			BackgroundColor3 = C.Header,
 			BackgroundTransparency = 0.05,
 			Active = true,
@@ -362,18 +362,24 @@ function Hud.start()
 		Theme.stroke(top, C.InkMuted, 1)
 		for i, key in STATS do
 			local cell = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(4 + (i - 1) * cellW, 0), Size = UDim2.new(0, cellW, 1, 0) }, top)
-			local icon = Theme.crystal(cell, phone and 8 or 10, STAT_COLOR[key])
-			icon.Position = UDim2.new(0, 12, 0.5, 0)
-			if key == "Pop" then -- a round head instead of a crystal
-				icon.Rotation = 0
-				new("UICorner", { CornerRadius = UDim.new(1, 0) }, icon)
-			end
+			local iconSize = phone and 11 or 14
+			local icon = if key == "Pop" then Theme.helmet(cell, iconSize + 3, STAT_COLOR[key]) else Theme.crystal(cell, iconSize, STAT_COLOR[key])
+			icon.Position = UDim2.new(0, 16, 0.5, 0)
 			ui[key] = Theme.label(cell, {
-				Position = UDim2.fromOffset(25, 0),
-				Size = UDim2.new(1, -27, 1, 0),
+				Position = UDim2.fromOffset(34, 2),
+				Size = UDim2.new(1, -36, 0, topH - capSize - 6),
 				Font = F.Mono,
-				TextSize = font + 2,
+				TextSize = numSize,
 				TextColor3 = C.Cream,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			})
+			Theme.label(cell, {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 34, 1, -3),
+				Size = UDim2.new(1, -36, 0, capSize + 1),
+				Text = Theme.spaced(key),
+				TextSize = capSize,
+				TextColor3 = C.ParchmentShadow,
 				TextXAlignment = Enum.TextXAlignment.Left,
 			})
 		end
@@ -403,7 +409,7 @@ function Hud.start()
 			ui.queueFill = Theme.bar(trainPanel, { Position = UDim2.fromOffset(0, head), Size = UDim2.new(1, 0, 0, 4) })
 			for i, id in roster do
 				local def = Units.Defs[id]
-				local chipH, nameTop = phone and 15 or 18, phone and 3 or 17
+				local chipH, nameTop = phone and 16 or 22, phone and 3 or 17
 				local button = Theme.button(trainPanel, {
 					Text = "",
 					Position = UDim2.fromOffset(gap + (i - 1) * (btn + gap), head + 4 + gap),
@@ -428,7 +434,7 @@ function Hud.start()
 					Text = string.upper(def.name),
 					TextScaled = true,
 				})
-				new("UITextSizeConstraint", { MaxTextSize = font, MinTextSize = 7 }, name)
+				new("UITextSizeConstraint", { MaxTextSize = phone and 12 or 16, MinTextSize = 7 }, name)
 				local cost = Theme.label(button, {
 					AnchorPoint = Vector2.new(0, 1),
 					Position = UDim2.new(0, 2, 1, -2),
@@ -437,7 +443,7 @@ function Hud.start()
 					BackgroundTransparency = 0.05,
 					RichText = true,
 					Font = F.Mono,
-					TextSize = phone and 10 or 12,
+					TextSize = phone and 11 or 15,
 					TextColor3 = C.Cream,
 				})
 				button.Activated:Connect(function()
@@ -445,9 +451,26 @@ function Hud.start()
 				end)
 				ui.train[id] = { button = button, cost = cost }
 			end
+			local hintH = 0
+			if not phone then -- controls hint; keyboard and mouse only
+				hintH = 22 + MARGIN
+				local hint = Theme.label(gui, {
+					AnchorPoint = Vector2.new(0, 1),
+					Position = UDim2.new(0, MARGIN, 1, -(trainH + 2 * MARGIN)),
+					Size = UDim2.fromOffset(0, 22),
+					AutomaticSize = Enum.AutomaticSize.X,
+					BackgroundColor3 = C.Header,
+					BackgroundTransparency = 0.05,
+					Font = F.Body,
+					TextSize = 14,
+					TextColor3 = C.Cream,
+					Text = "RMB move \u{B7} A+click attack-move \u{B7} S stop \u{B7} H hold \u{B7} drag to select",
+				})
+				new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, hint)
+			end
 			ui.toast = Theme.label(gui, {
 				AnchorPoint = Vector2.new(0, 1),
-				Position = UDim2.new(0, MARGIN, 1, -(trainH + 2 * MARGIN)),
+				Position = UDim2.new(0, MARGIN, 1, -(trainH + 2 * MARGIN + hintH)),
 				Size = UDim2.fromOffset(math.max(trainW, 180), 24),
 				BackgroundColor3 = C.Header,
 				BackgroundTransparency = 0.05,
@@ -458,7 +481,7 @@ function Hud.start()
 			})
 
 			-- Army stance (bottom-centre).
-			local stanceW = phone and 66 or 112
+			local stanceW = phone and 66 or 100 -- narrower so the wider train bar still clears it at 1024 px
 			local tray = new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -MARGIN),
