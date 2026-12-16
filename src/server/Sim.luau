@@ -1073,6 +1073,8 @@ function Sim.execute(teamId: number, cmd: any): (boolean, string?)
 	return handler(teamId, cmd)
 end
 
+Sim.spawnUnit = spawnUnit
+
 -- map = { keeps = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
 function Sim.start(map)
 	folders.Units = folder("Units", Workspace)

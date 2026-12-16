@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local MapBuilder = require(script.MapBuilder)
@@ -66,3 +67,31 @@ task.delay(4, function()
 		end
 	end
 end)
+
+-- Studio-only test hook: playtests driven from Studio tools can't require the live Sim (separate module
+-- cache), so they invoke ServerStorage.DevSim. Never exists in a live server.
+if RunService:IsStudio() then
+	local actions = {
+		gold = function(teamId, n)
+			Sim.teams[teamId].gold += n
+		end,
+		mana = function(teamId, n)
+			Sim.teams[teamId].mana += n
+		end,
+		spawn = function(teamId, typeId, n, x, z) -- n units in a block around (x, z)
+			for i = 1, n do
+				local u = Sim.spawnUnit(teamId, typeId, Vector3.new(x + (i % 4) * 2, 0, z + math.floor(i / 4) * 2))
+				Sim.teams[teamId].pop += u.def.pop
+			end
+		end,
+		command = function(teamId, cmd)
+			return Sim.execute(teamId, cmd)
+		end,
+	}
+	local dev = Instance.new("BindableFunction")
+	dev.Name = "DevSim"
+	dev.OnInvoke = function(action: string, ...)
+		return actions[action](...)
+	end
+	dev.Parent = game:GetService("ServerStorage")
+end
