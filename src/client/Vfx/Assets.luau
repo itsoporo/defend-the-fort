@@ -1,3 +1,4 @@
+--!strict
 -- Flipbook sheet asset ids (assets/vfx/<name>.png, uploaded as Images). 0 = not uploaded yet:
 -- Flipbook.luau then uses its built-in fallback look for that effect.
 

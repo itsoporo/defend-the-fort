@@ -1,3 +1,4 @@
+--!strict
 -- Remotes. Command: client -> server orders. Event: server -> all clients (VFX/notifications).
 -- See docs/CONTRACTS.md for payloads.
 

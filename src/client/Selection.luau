@@ -1,3 +1,4 @@
+--!strict
 -- Shared client selection state: the input controller writes it, HUD and renderer read it.
 
 local changed = Instance.new("BindableEvent")
