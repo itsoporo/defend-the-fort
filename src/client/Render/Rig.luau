@@ -1,4 +1,5 @@
 --!native
+--!strict
 -- Builds unit rigs: the six limbs cloned from the owner's R6 rig asset, coloured per unit type, plus
 -- a hat and held items from UnitLooks.
 -- One template Model per unit type, cloned per unit and pooled. Every part is anchored and inert;
@@ -11,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Looks = require(script.Parent.UnitLooks)
 local Animations = require(script.Parent.Animations)
+local UnitDefs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Units")).Defs
 
 local Rig = {}
 
@@ -92,12 +94,11 @@ local function loadBody(): { BasePart }
 		return bodyParts
 	end
 	local src = find(Looks.RigPath)
-	local found = sixParts(src)
-	if not found then
+	if not sixParts(src) then
 		warn(`[UnitRenderer] rig asset ReplicatedStorage.{table.concat(Looks.RigPath, ".")} is missing or incomplete; using plain parts`)
 		src = plainRig()
-		found = sixParts(src) :: { BasePart }
 	end
+	local found = sixParts(src) :: { BasePart }
 
 	-- Everything is measured in the rig's own frame, with the origin on the ground under its root.
 	local rootPart = (src :: Instance):FindFirstChild("HumanoidRootPart")
@@ -151,7 +152,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Gear
 
-local function newPart(piece: Looks.Piece): BasePart
+local function newPart(piece: Looks.Piece, s: number?): BasePart
 	local part = Instance.new(if piece.shape == "Wedge" then "WedgePart" else "Part") :: BasePart
 	if piece.shape == "Ball" or piece.shape == "Cylinder" then
 		(part :: Part).Shape = (Enum.PartType :: any)[piece.shape]
@@ -159,13 +160,13 @@ local function newPart(piece: Looks.Piece): BasePart
 	inert(part)
 	part.Material = if piece.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	part.Color = piece.color or Color3.new(1, 1, 1)
-	part.Size = ((piece.size or Vector3.one) * Rig.unit):Max(Vector3.one * MIN_THICK)
+	part.Size = ((piece.size or Vector3.one) * Rig.unit * (s or 1)):Max(Vector3.one * MIN_THICK)
 	return part
 end
 
--- UnitLooks offsets are in rig studs: scale the position, keep the rotation.
-local function scaled(at: CFrame): CFrame
-	return CFrame.new(at.Position * Rig.unit) * at.Rotation
+-- UnitLooks offsets are in rig studs: scale the position, keep the rotation. s = unit size (Config scale).
+local function scaled(at: CFrame, s: number?): CFrame
+	return CFrame.new(at.Position * Rig.unit * (s or 1)) * at.Rotation
 end
 
 -- Clones one of the owner's Studio models, scales it so its longest side is `fit` world studs and
@@ -198,13 +199,13 @@ local function loadAsset(name: string, fit: number): { { part: BasePart, offset:
 
 	-- Bounding box in the handle's own axes (the axes the mesh was authored in).
 	local base = handle.CFrame
-	local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
+	local lo: Vector3, hi: Vector3 = Vector3.one * math.huge, Vector3.one * -math.huge
 	local big, bigVol = handle, 0
 	for _, p in parts do
 		local cf = base:ToObjectSpace(p.CFrame)
 		local h = p.Size / 2
 		local e = cf.XVector:Abs() * h.X + cf.YVector:Abs() * h.Y + cf.ZVector:Abs() * h.Z
-		lo, hi = lo:Min(cf.Position - e), hi:Max(cf.Position + e)
+		lo, hi = lo:Min(cf.Position - e) :: Vector3, hi:Max(cf.Position + e) :: Vector3
 		if h.X * h.Y * h.Z > bigVol then
 			big, bigVol = p, h.X * h.Y * h.Z
 		end
@@ -251,19 +252,39 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Templates and pooling
 
-local templates = {}
+-- One per unit type: the model every rig of it is cloned from, and how each of its parts hangs off a
+-- joint (joint[i] / rel[i], shared by all its rigs). scale = Config.Units scale; hip / pivot / centre
+-- = the body's joints at that scale.
+type Template = {
+	model: Model, joint: { number }, rel: { CFrame | false }, count: number, carry: number, pool: { RigT },
+	scale: number, hip: Vector3, pivot: { CFrame }, centre: { CFrame },
+}
+-- One drawn unit. The caller parents model.
+export type RigT = { model: Model, parts: { BasePart }, tpl: Template, fade: number, carrying: boolean }
 
-local function template(typeId: string)
-	local tpl = templates[typeId]
-	if tpl then
-		return tpl
+local templates: { [string]: Template } = {}
+
+local function template(typeId: string): Template
+	local cached = templates[typeId]
+	if cached then
+		return cached
 	end
 	local body = loadBody()
 	local look: Looks.Look = Looks.Units[typeId] or Looks.Default
 	local model = Instance.new("Model")
 	model.Name = typeId
+	-- Config.Units scale: a bigger body (the server sizes the unit's root part to match).
+	local s = UnitDefs[typeId] and UnitDefs[typeId].scale or 1
+	local function grow(cf: CFrame): CFrame
+		return CFrame.new(cf.Position * s) * cf.Rotation
+	end
 	-- joint[i] / rel[i] describe part i and are shared by every rig of this type.
-	tpl = { model = model, joint = {} :: { number }, rel = {} :: { CFrame | false }, count = 0, carry = 0, pool = {} }
+	local tpl: Template = { model = model, joint = {}, rel = {}, count = 0, carry = 0, pool = {},
+		scale = s, hip = hip * s, pivot = table.create(6, CFrame.identity), centre = table.create(6, CFrame.identity) }
+	for j = 1, 6 do
+		tpl.pivot[j] = grow(PIVOT[j] or CFrame.identity)
+		tpl.centre[j] = grow(CENTRE[j])
+	end
 	templates[typeId] = tpl
 
 	local function add(part: BasePart, on: string, at: CFrame?)
@@ -277,9 +298,9 @@ local function template(typeId: string)
 	end
 
 	local function addPiece(piece: Looks.Piece)
-		local at = scaled(piece.at)
+		local at = scaled(piece.at, s)
 		if piece.asset then
-			local found = loadAsset(piece.asset, (piece.fit or 1) * Rig.unit)
+			local found = loadAsset(piece.asset, (piece.fit or 1) * Rig.unit * s)
 			if found then
 				for _, a in found do
 					if piece.tint then
@@ -298,13 +319,14 @@ local function template(typeId: string)
 			end
 			return
 		end
-		add(newPart(piece), piece.on, at)
+		add(newPart(piece, s), piece.on, at)
 	end
 
 	-- BodyColors style: the limbs themselves carry the unit's identity.
 	local c = look.colors
 	for name, j in JOINT do
 		local part = body[j]:Clone()
+		part.Size *= s
 		part.Color = if j == TORSO then c.torso elseif j == HEAD then c.head elseif j <= JOINT.LeftArm then c.arms else c.legs
 		add(part, name, nil)
 	end
@@ -315,30 +337,30 @@ local function template(typeId: string)
 		addPiece(piece)
 	end
 	if look.carryAt then
-		local crystal = newPart({ on = "LeftArm", at = look.carryAt, size = Looks.Carry.size }) -- no glow on the body
+		local crystal = newPart({ on = "LeftArm", at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
 		crystal.Transparency = 1
-		add(crystal, "LeftArm", scaled(look.carryAt))
+		add(crystal, "LeftArm", scaled(look.carryAt, s))
 		tpl.carry = tpl.count
 	end
 	return tpl
 end
 
 -- A rig is { model, parts, tpl, fade, carrying }. The caller parents rig.model.
-function Rig.acquire(typeId: string)
+function Rig.acquire(typeId: string): RigT
 	local tpl = template(typeId)
-	local rig = table.remove(tpl.pool)
-	if not rig then
-		local model = tpl.model:Clone()
-		local parts: { BasePart } = table.create(tpl.count)
-		for _, child in model:GetChildren() do
-			parts[tonumber(child.Name) :: number] = child :: BasePart
-		end
-		rig = { model = model, parts = parts, tpl = tpl, fade = 0, carrying = false }
+	local pooled = table.remove(tpl.pool)
+	if pooled then
+		return pooled
 	end
-	return rig
+	local model = tpl.model:Clone()
+	local parts: { BasePart } = {}
+	for _, child in model:GetChildren() do
+		parts[tonumber(child.Name) :: number] = child :: BasePart
+	end
+	return { model = model, parts = parts, tpl = tpl, fade = 0, carrying = false }
 end
 
-function Rig.setFade(rig, fade: number)
+function Rig.setFade(rig: RigT, fade: number)
 	rig.fade = fade
 	local carry = rig.tpl.carry
 	for i, part in rig.parts do
@@ -347,7 +369,7 @@ function Rig.setFade(rig, fade: number)
 end
 
 -- kind: "Gold" | "Mana" | nil. Shows the crystal chunk in the left hand.
-function Rig.setCarry(rig, kind: string?)
+function Rig.setCarry(rig: RigT, kind: string?)
 	local crystal = rig.parts[rig.tpl.carry]
 	if crystal then
 		rig.carrying = kind ~= nil
@@ -356,7 +378,7 @@ function Rig.setCarry(rig, kind: string?)
 	end
 end
 
-function Rig.release(rig)
+function Rig.release(rig: RigT)
 	rig.model.Parent = nil
 	Rig.setCarry(rig, nil)
 	if rig.fade ~= 0 then
@@ -370,18 +392,18 @@ local angles = CFrame.Angles
 
 -- Appends this rig's parts and their world CFrames to the two arrays that go to BulkMoveTo.
 -- `feet` = the point on the ground under the unit, facing its look direction. Returns the new count.
-function Rig.place(rig, feet: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number): number
-	local u = Rig.unit
-	local hips = feet * CFrame.new(hip.X, hip.Y + p.y * u, hip.Z - p.z * u)
-	local body = hips * angles(p.lean, p.twist, 0)
-	J[1] = body * CENTRE[1]
-	J[2] = body * PIVOT[2] * angles(p.head, 0, 0) * CENTRE[2]
-	J[3] = body * PIVOT[3] * angles(p.ra, 0, p.raz) * CENTRE[3]
-	J[4] = body * PIVOT[4] * angles(p.la, 0, -p.laz) * CENTRE[4]
-	J[5] = hips * PIVOT[5] * angles(p.rl, 0, 0) * CENTRE[5]
-	J[6] = hips * PIVOT[6] * angles(p.ll, 0, 0) * CENTRE[6]
-
+function Rig.place(rig: RigT, feet: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number): number
 	local tpl = rig.tpl
+	local u, hp, PV, CE = Rig.unit * tpl.scale, tpl.hip, tpl.pivot, tpl.centre
+	local hips = feet * CFrame.new(hp.X, hp.Y + p.y * u, hp.Z - p.z * u)
+	local body = hips * angles(p.lean, p.twist, 0)
+	J[1] = body * CE[1]
+	J[2] = body * PV[2] * angles(p.head, 0, 0) * CE[2]
+	J[3] = body * PV[3] * angles(p.ra, 0, p.raz) * CE[3]
+	J[4] = body * PV[4] * angles(p.la, 0, -p.laz) * CE[4]
+	J[5] = hips * PV[5] * angles(p.rl, 0, 0) * CE[5]
+	J[6] = hips * PV[6] * angles(p.ll, 0, 0) * CE[6]
+
 	local joint, rel = tpl.joint, tpl.rel
 	for i, part in rig.parts do
 		n += 1

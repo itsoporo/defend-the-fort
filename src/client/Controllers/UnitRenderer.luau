@@ -1,16 +1,21 @@
+--!strict
 --!native
 -- Draws every unit: the server replicates one invisible root Part per unit (moved at 15 Hz); this
 -- builds an R6 rig for it, glides it toward the root every frame and animates it from the
--- `State` / `AttackTick` / `Carry` attributes. Also selection rings, HP bars (units + structures)
--- and the ring under the local player's ghost.
+-- `State` / `AttackTick` / `Carry` attributes. Also selection rings, a soft side-coloured disc under
+-- every unit, HP bars (units + structures; shown when damaged, selected or hovered) and the ring
+-- under the local player's ghost.
 -- One PreRender loop for everything; attributes are polled in slices, not connected per unit.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local Units = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Units"))
+local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+local Units = require(Config:WaitForChild("Units"))
+local Game = require(Config:WaitForChild("Game"))
 local Selection = require(script.Parent.Parent.Selection)
 local Render = script.Parent.Parent.Render
 local Looks = require(Render.UnitLooks)
@@ -24,18 +29,68 @@ local STRIDE = 1.6 -- walk-cycle radians per stud travelled
 local POLL_EVERY = 4 -- frames between attribute reads of one unit
 local FAR_EVERY = 8 -- frames between updates of an off-screen unit (never animated); also structure polls
 
+-- Rig's functions are untyped (inferred), so the renderer sees them through this typed view.
+type RigInst = { model: Model, parts: { BasePart }, tpl: { joint: { number } }, fade: number }
+local R = {
+	acquire = Rig.acquire :: (string) -> RigInst,
+	release = Rig.release :: (RigInst) -> (),
+	setFade = Rig.setFade :: (RigInst, number) -> (),
+	setCarry = Rig.setCarry :: (RigInst, string?) -> (),
+	place = Rig.place :: (RigInst, CFrame, Animations.Pose, { BasePart }, { CFrame }, number) -> number,
+}
+type Unit = {
+	root: BasePart, index: number, cf: CFrame, half: number, pose: Animations.Pose,
+	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
+	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?,
+	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
+	ring: Overlays.Ring?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
+}
+type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
+
 local container: Folder
-local list = {} -- array of unit records, for the frame loop
-local byRoot = {} -- root Part -> record
-local structures = {} -- structure Part -> { part, bar, shown }
-local myRing = nil -- ring under the local player's character
+local list: { Unit } = {} -- array of unit records, for the frame loop
+local byRoot: { [BasePart]: Unit } = {}
+local structures: { [BasePart]: Structure } = {}
+local myRing: Overlays.Ring? = nil -- ring under the local player's character
 local selected: { [number]: boolean } = {}
+local selectedCount = 0
+local hoverUnit: Unit? = nil -- under the mouse (never on touch)
+local hoverPart: BasePart? = nil -- structure under the mouse
 local moveParts: { BasePart }, moveCFs: { CFrame } = {}, {}
 local scratch = Animations.new()
 local frame = 0
+local NAMES_UP_TO = 4 -- selected bars show the unit's name only for a small selection (no wall of names)
 
-local function refreshOverlays(u)
-	local alive = u.rig ~= nil and not u.hidden and u.state ~= "Dead"
+local function num(inst: Instance, name: string, default: number): number
+	local v = inst:GetAttribute(name)
+	return if type(v) == "number" then v else default
+end
+
+-- HP bar / disc colour relative to the local player: own, enemy or Wildkin.
+local function sideColor(team: number): Color3
+	if team == Game.Wildkin.team then
+		return Looks.Side.wild
+	end
+	local mine = Players.LocalPlayer:GetAttribute("Team")
+	if mine ~= 1 and mine ~= 2 then
+		mine = 1 -- spectator: read the field from team 1's side
+	end
+	return if team == mine then Looks.Side.own else Looks.Side.enemy
+end
+
+-- The rig's torso: the bar rides it, so it glides with the rig instead of stepping with the root.
+local function torsoOf(rig: RigInst): BasePart
+	for i, part in rig.parts do
+		if rig.tpl.joint[i] == 1 then
+			return part
+		end
+	end
+	return rig.parts[1]
+end
+
+local function refreshOverlays(u: Unit)
+	local rig = u.rig
+	local alive = rig ~= nil and not u.hidden and u.state ~= "Dead"
 	local sel = alive and selected[u.id] == true
 	if sel and not u.ring then
 		u.ring = Overlays.ring(Looks.TeamColor[u.team] or Color3.new(1, 1, 1), Looks.Ring.radius, Looks.Ring.thickness)
@@ -43,40 +98,65 @@ local function refreshOverlays(u)
 		Overlays.freeRing(u.ring)
 		u.ring = nil
 	end
-	local want = alive and (sel or u.hp < u.maxHp)
-	if want and not u.bar then
-		u.bar = Overlays.bar(Looks.Bars.unit.width, Looks.Bars.unit.height)
-		u.barHp = nil
-	elseif not want and u.bar then
-		Overlays.freeBar(u.bar)
-		u.bar = nil
+	local color = sideColor(u.team)
+	if alive and not u.disc then
+		u.disc = Overlays.ring(color, Looks.Disc.radius, Looks.Disc.radius, Looks.Disc.transparency)
+	elseif not alive and u.disc then
+		Overlays.freeRing(u.disc)
+		u.disc = nil
 	end
-	if u.bar and u.barHp ~= u.hp then
-		u.barHp = u.hp
-		Overlays.setBar(u.bar, u.hp / u.maxHp)
+	if u.disc and u.disc.a.Color3 ~= color then
+		u.disc.a.Color3 = color -- the local player's team arrived after the disc was made
+	end
+	local hovered = hoverUnit == u
+	local want = alive and (sel or hovered or u.hp < u.maxHp)
+	local bar = u.bar
+	if want and not bar and rig then
+		local spec = Looks.Bars.unit
+		u.torso = u.torso or torsoOf(rig)
+		-- torso centre -> top of the head is 0.4 of an R6 body's height (= 0.8 of the root's half height)
+		bar = Overlays.bar(u.torso :: BasePart, spec, u.half * 0.8 + spec.y)
+		u.bar = bar
+		u.barHp = nil
+	elseif not want and bar then
+		Overlays.freeBar(bar)
+		u.bar = nil
+		bar = nil
+	end
+	if bar then
+		if u.barHp ~= u.hp then
+			u.barHp = u.hp
+			Overlays.setBar(bar, u.hp / u.maxHp, u.maxHp, color)
+		end
+		local def = Units.Defs[u.typeId]
+		local named = hovered or (sel and selectedCount <= NAMES_UP_TO)
+		Overlays.setText(bar, if named and def then def.name else nil, nil)
 	end
 end
 
 -- Reads the replicated attributes of one unit and reacts to what changed.
-local function poll(u, now: number)
+local function poll(u: Unit, now: number)
 	local root: BasePart = u.root
 	local rig = u.rig
 	if not rig then
 		local typeId = root:GetAttribute("TypeId")
-		if not typeId then
+		if type(typeId) ~= "string" then
 			return -- attributes not here yet; try again next poll
 		end
 		local def = Units.Defs[typeId]
-		rig = Rig.acquire(typeId)
+		rig = R.acquire(typeId)
 		rig.model.Parent = container
 		u.rig = rig
-		u.id = root:GetAttribute("EntityId") or 0
-		u.team = root:GetAttribute("Team") or 0
-		u.style = def and Looks.AttackByRole[def.role] or "Swing"
+		u.typeId = typeId
+		u.id = num(root, "EntityId", 0)
+		u.team = num(root, "Team", 0)
+		u.style = def and (Looks.AttackByRole :: { [string]: string })[def.role] or "Swing"
 		u.stance = (Looks.Units[typeId] or Looks.Default).stance
 	end
+	assert(rig)
 
-	local state = root:GetAttribute("State") or "Idle"
+	local s = root:GetAttribute("State")
+	local state = if type(s) == "string" then s else "Idle"
 	if state ~= u.state then
 		u.state = state
 		if state == "Dead" then
@@ -98,14 +178,15 @@ local function poll(u, now: number)
 		u.tick = tick
 	end
 
-	local carry = root:GetAttribute("Carry")
+	local c = root:GetAttribute("Carry")
+	local carry = if type(c) == "string" then c else nil
 	if carry ~= u.carry then
 		u.carry = carry
-		Rig.setCarry(rig, carry)
+		R.setCarry(rig, carry)
 	end
 
-	u.maxHp = root:GetAttribute("MaxHP") or 1
-	u.hp = root:GetAttribute("HP") or u.maxHp
+	u.maxHp = num(root, "MaxHP", 1)
+	u.hp = num(root, "HP", u.maxHp)
 	refreshOverlays(u)
 end
 
@@ -113,12 +194,12 @@ local function addUnit(root: Instance)
 	if not root:IsA("BasePart") or byRoot[root] then
 		return
 	end
-	local u = {
+	local u: Unit = {
 		root = root, index = #list + 1, cf = root.CFrame, half = root.Size.Y / 2, pose = Animations.new(),
-		rig = nil, id = 0, team = 0, style = "Swing", stance = nil,
-		state = "", hidden = false, tick = false :: any, carry = nil :: any, hp = 1, maxHp = 1,
-		attackAt = -math.huge, deadAt = nil :: number?, moveAmt = 0, walk = 0, seed = math.random() * 10,
-		ring = nil :: any, bar = nil :: any, barHp = nil :: number?,
+		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
+		state = "", hidden = false, tick = false, carry = nil, hp = 1, maxHp = 1,
+		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
+		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
 	byRoot[root] = u
@@ -126,65 +207,107 @@ local function addUnit(root: Instance)
 end
 
 local function removeUnit(root: Instance)
-	local u = byRoot[root]
+	local u = if root:IsA("BasePart") then byRoot[root] else nil
 	if not u then
 		return
 	end
-	byRoot[root] = nil
-	local last = table.remove(list) -- swap-remove
+	byRoot[u.root] = nil
+	local last = table.remove(list) :: Unit -- swap-remove
 	if last ~= u then
 		list[u.index] = last
 		last.index = u.index
 	end
+	if hoverUnit == u then
+		hoverUnit = nil
+	end
 	if u.rig then
-		Rig.release(u.rig)
+		R.release(u.rig)
 	end
 	if u.ring then
 		Overlays.freeRing(u.ring)
+	end
+	if u.disc then
+		Overlays.freeRing(u.disc)
 	end
 	if u.bar then
 		Overlays.freeBar(u.bar)
 	end
 end
 
--- A structure only gets a bar while it is damaged, selected or under construction.
-local function pollStructure(s)
-	local part: BasePart = s.part
-	local maxHp = part:GetAttribute("MaxHP") or 1
-	local hp = part:GetAttribute("HP") or maxHp
-	local building = part:GetAttribute("Built") == false
-	local want = hp > 0 and (building or hp < maxHp or selected[part:GetAttribute("EntityId")] == true)
-	if want and not s.bar then
-		local b = Looks.Bars.structure
-		local width = math.clamp(math.max(part.Size.X, part.Size.Z) * b.widthPerStud, b.minWidth, b.maxWidth)
-		s.bar = Overlays.bar(width, width * b.heightPerWidth)
-		s.shown = nil
-	elseif not want and s.bar then
-		Overlays.freeBar(s.bar)
-		s.bar = nil
+-- Bar name / level line of a structure: Keep shows its tier name and level.
+local function structureText(part: BasePart, named: boolean): (string?, string?)
+	local typeId = part:GetAttribute("TypeId")
+	if typeId == "Keep" then
+		local tier = part:GetAttribute("KeepTier")
+		if type(tier) ~= "number" then
+			local state = ReplicatedStorage:FindFirstChild("MatchState")
+			local team = state and state:FindFirstChild(`Team{num(part, "Team", 0)}`)
+			tier = team and team:GetAttribute("KeepTier")
+		end
+		if type(tier) == "number" then
+			local T = Game.KeepTiers[tier]
+			return if named and T then T.name else nil, `lvl. {tier}`
+		end
 	end
-	if s.bar then
-		local frac = if building then part:GetAttribute("Progress") or 0 else hp / maxHp
+	local def = if type(typeId) == "string" then Game.Structures[typeId] else nil
+	return if named and def then def.name else nil, nil
+end
+
+-- A structure only gets a bar while it is damaged, selected, hovered or under construction.
+local function pollStructure(s: Structure)
+	local part = s.part
+	local maxHp = num(part, "MaxHP", 1)
+	local hp = num(part, "HP", maxHp)
+	local building = part:GetAttribute("Built") == false
+	local sel = selected[num(part, "EntityId", 0)] == true
+	local hovered = hoverPart == part
+	local want = hp > 0 and (building or hp < maxHp or sel or hovered)
+	local bar = s.bar
+	if want and not bar then
+		local B = Looks.Bars.structure
+		local typeId = part:GetAttribute("TypeId")
+		local wide = if type(typeId) == "string" then (Looks.Bars.wide :: { [string]: { studs: number, px: number, bar: number } })[typeId] else nil
+		local studs = math.clamp(math.max(part.Size.X, part.Size.Z) * B.widthPerStud, B.minWidth, B.maxWidth)
+		local spec = {
+			studs = if wide then wide.studs else studs,
+			px = if wide then wide.px else math.max(studs * B.pxPerStud, B.minPx),
+			bar = if wide then wide.bar else B.bar,
+			name = B.name,
+		}
+		bar = Overlays.bar(part, spec, part.Size.Y / 2 + B.y)
+		s.bar = bar
+		s.shown = nil
+	elseif not want and bar then
+		Overlays.freeBar(bar)
+		s.bar = nil
+		bar = nil
+	end
+	if bar then
+		local frac = if building then num(part, "Progress", 0) else hp / maxHp
 		local key = frac + (if building then 2 else 0)
 		if key ~= s.shown then
 			s.shown = key
-			Overlays.setBar(s.bar, frac, if building then Looks.Bars.build else nil)
+			Overlays.setBar(bar, frac, maxHp, if building then Looks.Bars.build else sideColor(num(part, "Team", 0)))
 		end
+		Overlays.setText(bar, structureText(part, hovered or (sel and selectedCount <= NAMES_UP_TO)))
 	end
 end
 
 local function addStructure(part: Instance)
 	if part:IsA("BasePart") and not structures[part] then
-		local s = { part = part, bar = nil :: any, shown = nil :: number? }
+		local s: Structure = { part = part, bar = nil, shown = nil }
 		structures[part] = s
 		pollStructure(s)
 	end
 end
 
 local function removeStructure(part: Instance)
-	local s = structures[part]
+	local s = if part:IsA("BasePart") then structures[part] else nil
 	if s then
-		structures[part] = nil
+		structures[s.part] = nil
+		if hoverPart == s.part then
+			hoverPart = nil
+		end
 		if s.bar then
 			Overlays.freeBar(s.bar)
 		end
@@ -196,17 +319,63 @@ local function movePlayerRing()
 	local me = Players.LocalPlayer
 	local char = me.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not myRing then
+	local ring = myRing
+	if not ring then
 		local team = me:GetAttribute("Team")
-		if not hrp or team == nil then
+		if not hrp or type(team) ~= "number" then
 			return
 		end
 		local r = Looks.PlayerRing
-		myRing = Overlays.ring(Looks.TeamColor[team] or Color3.new(1, 1, 1), r.radius, r.thickness, r.transparency)
+		ring = Overlays.ring(Looks.TeamColor[team] or Color3.new(1, 1, 1), r.radius, r.thickness, r.transparency)
+		myRing = ring
 	end
-	myRing.a.Visible = hrp ~= nil
+	assert(ring)
+	ring.a.Visible = hrp ~= nil
 	if hrp and hrp:IsA("BasePart") then
-		Overlays.moveRing(myRing, Vector3.new(hrp.Position.X, 0, hrp.Position.Z), 1)
+		Overlays.moveRing(ring, Vector3.new(hrp.Position.X, 0, hrp.Position.Z), 1)
+	end
+end
+
+-- What the mouse points at: the unit whose screen position is nearest (within its body), else the
+-- structure under the cursor. Touch has no hover.
+local hoverParams = RaycastParams.new()
+hoverParams.FilterType = Enum.RaycastFilterType.Include
+local function pickStructure(cam: Camera, mouse: Vector2): BasePart?
+	local folder = Workspace:FindFirstChild("Structures")
+	if not folder then
+		return nil
+	end
+	hoverParams.FilterDescendantsInstances = { folder }
+	local ray = cam:ViewportPointToRay(mouse.X, mouse.Y)
+	local hit = Workspace:Raycast(ray.Origin, ray.Direction * 500, hoverParams)
+	local inst: Instance? = hit and hit.Instance
+	while inst and inst.Parent ~= folder do
+		inst = inst.Parent
+	end
+	return if inst and inst:IsA("BasePart") then inst else nil
+end
+
+local function setHover(u: Unit?, part: BasePart?)
+	if u ~= hoverUnit then
+		local old = hoverUnit
+		hoverUnit = u
+		if old then
+			refreshOverlays(old)
+		end
+		if u then
+			refreshOverlays(u)
+		end
+	end
+	if part ~= hoverPart then
+		local old = hoverPart
+		hoverPart = part
+		local a, b = old and structures[old], part and structures[part]
+		if a then
+			pollStructure(a)
+		end
+		if b then
+			pollStructure(b)
+		end
 	end
 end
 
@@ -217,12 +386,13 @@ local function step(dt: number)
 	end
 	frame += 1
 	local now = os.clock()
-	local camRot = cam.CFrame.Rotation
 	local view = cam.ViewportSize
 	local mx, my = view.X * 0.08 + 40, view.Y * 0.08 + 40 -- off-screen margin, px
 	local chase = 1 - math.exp(-dt * SMOOTH)
 	local ease = math.min(dt * 22, 1)
-	local barY = Looks.Bars.unit.y
+	local mouse = if UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then UserInputService:GetMouseLocation() else nil
+	local pxPerStud = view.Y / (2 * math.tan(math.rad(cam.FieldOfView) / 2)) -- times 1/depth
+	local best: Unit?, bestD = nil, 1
 
 	table.clear(moveParts)
 	table.clear(moveCFs)
@@ -272,18 +442,27 @@ local function step(dt: number)
 			cf = cf * CFrame.new(0, Rig.unit * 0.5 * f, 0) * CFrame.Angles(f * 1.5, 0, 0)
 			local fade = math.floor(math.clamp((deadT - 0.7) / 0.6, 0, 1) * 8) / 8
 			if fade ~= rig.fade then
-				Rig.setFade(rig, fade)
+				R.setFade(rig, fade)
 			end
 		end
-		n = Rig.place(rig, cf, pose, moveParts, moveCFs, n)
+		n = R.place(rig, cf, pose, moveParts, moveCFs, n)
 
-		if u.ring or u.bar then
+		if u.ring or u.disc then
 			local scale = Overlays.scaleAt(sp.Z)
+			local ground = pos - Vector3.new(0, half, 0)
 			if u.ring then
-				Overlays.moveRing(u.ring, pos - Vector3.new(0, half, 0), scale)
+				Overlays.moveRing(u.ring, ground, scale)
 			end
-			if u.bar then
-				Overlays.moveBar(u.bar, pos + Vector3.new(0, half + barY * scale, 0), camRot, scale)
+			if u.disc then
+				Overlays.moveRing(u.disc, ground, scale)
+			end
+		end
+		if mouse and visible and not u.deadAt then
+			-- within the body's screen half-height (at least 12 px) of its centre, nearest wins
+			local r = math.max(half * pxPerStud / sp.Z, 12)
+			local d = ((sp.X - mouse.X) ^ 2 + (sp.Y - mouse.Y) ^ 2) / (r * r)
+			if d < bestD then
+				best, bestD = u, d
 			end
 		end
 	end
@@ -291,16 +470,15 @@ local function step(dt: number)
 		Workspace:BulkMoveTo(moveParts, moveCFs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
-	local camPos = cam.CFrame.Position
-	for part, s in structures do
-		if frame % FAR_EVERY == 0 then
+	if frame % FAR_EVERY == 0 then
+		for _, s in structures do
 			pollStructure(s)
 		end
-		if s.bar then
-			local top = part.Position + Vector3.new(0, part.Size.Y / 2, 0)
-			local scale = Overlays.scaleAt((top - camPos).Magnitude)
-			Overlays.moveBar(s.bar, top + Vector3.new(0, Looks.Bars.structure.y * scale, 0), camRot, scale)
-		end
+	end
+	if best or not mouse then
+		setHover(best, nil)
+	elseif frame % 2 == 0 then
+		setHover(nil, pickStructure(cam, mouse))
 	end
 
 	movePlayerRing()
@@ -333,6 +511,7 @@ function UnitRenderer.start()
 		for _, id in ids do
 			selected[id] = true
 		end
+		selectedCount = #ids
 		for _, u in list do
 			refreshOverlays(u)
 		end

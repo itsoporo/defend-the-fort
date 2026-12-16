@@ -1,12 +1,14 @@
+--!strict
 -- Army input: selection (shared Selection module) and orders (Input/Orders). The player walks a ghost
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = all of that type on screen),
--- short still right click orders, G + left click attack-moves. Keys: R stop, H hold, F formation,
+-- short still right click orders, G arms attack-move for the next left click (G, right click or Escape disarms). Keys: R stop, H hold, F formation,
 -- Ctrl+A all fighters, Escape clear. (Build keys Z/X/C/V and U = upgrade live in the Hud controller.)
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
 -- walls link two posts,
 -- right click, Escape or a second finger cancels.
+-- While PowerMode.current is set (Controllers/Powers): left click / tap casts, right click or Escape cancels.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,12 +19,21 @@ local Camera = require(script.Parent.Parent.Input.Camera)
 local Orders = require(script.Parent.Parent.Input.Orders)
 local Build = require(script.Parent.Parent.Input.Build)
 local BuildMode = require(script.Parent.Parent.BuildMode)
+local PowerMode = require(script.Parent.Parent.PowerMode)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
 local LONG_PRESS = 0.4
 local MOUSE_SLOP, TOUCH_SLOP = 18, 36 -- px around the pointer that still picks a unit
+
+-- Mouse cursor per armed mode. Built-in images for now: swap in the art set's icon_action_AttackMove /
+-- icon_action_Build once assets/ui/manifest.json has them (as cursor-sized images, 64 px at most).
+local CURSORS = {
+	AttackMove = "rbxasset://textures/Cursors/CrossMouseIcon.png",
+	Build = "rbxasset://textures/Cursors/DragDetector/HoverCursor.png",
+	Power = "rbxasset://SystemCursors/Crosshair", -- aiming an overseer power (PowerMode)
+}
 
 local RMB_MOVE, RMB_TIME = 6, 0.35 -- px / s: beyond either, a right press was a camera drag
 
@@ -33,8 +44,8 @@ local function start()
 	while player:GetAttribute("Team") == nil do
 		player:GetAttributeChangedSignal("Team"):Wait()
 	end
-	local team: number = player:GetAttribute("Team")
-	Camera.start()
+	local team = player:GetAttribute("Team") :: number
+	Camera.start(team)
 	if team == 0 then
 		return -- spectators only walk around
 	end
@@ -51,6 +62,10 @@ local function start()
 
 	-- The drag rectangle is authored in StarterGui.Hud; the Hud controller puts Hud into PlayerGui.
 	local box = player:WaitForChild("PlayerGui"):WaitForChild("Hud"):WaitForChild("MainFrame"):WaitForChild("SelectionBox") :: Frame
+
+	local function idOf(part: Instance): number
+		return part:GetAttribute("EntityId") :: number
+	end
 
 	local function active(): boolean
 		return matchState:GetAttribute("Winner") == nil
@@ -108,7 +123,7 @@ local function start()
 		for _, unit in units:GetChildren() do
 			local s = isOwn(unit) and screenOf(unit :: BasePart)
 			if s and filter(unit :: BasePart, s) then
-				table.insert(out, unit:GetAttribute("EntityId"))
+				table.insert(out, idOf(unit))
 			end
 		end
 		return out
@@ -133,7 +148,7 @@ local function start()
 		return ids
 	end
 
-	local lastId, lastTime = nil, 0
+	local lastId: number?, lastTime = nil, 0
 	local function click(part: BasePart?, add: boolean)
 		if not part then
 			if not add then
@@ -141,7 +156,7 @@ local function start()
 			end
 			return
 		end
-		local id = part:GetAttribute("EntityId")
+		local id = idOf(part)
 		if not isOwn(part) then
 			Selection.set({ id }) -- enemy / structure / resource: inspect only
 			return
@@ -177,6 +192,18 @@ local function start()
 	local rmb: { start: Vector3, time: number, moved: number }? -- right button is shared with camera rotation
 	local mousePos: Vector3?
 	local attackArmed = false -- G pressed: the next left click attack-moves
+
+	local function refreshCursor()
+		UserInputService.MouseIcon = if attackArmed then CURSORS.AttackMove
+			elseif PowerMode.current then CURSORS.Power
+			elseif BuildMode.current then CURSORS.Build
+			else ""
+	end
+
+	local function armAttack(on: boolean)
+		attackArmed = on
+		refreshCursor()
+	end
 	Build.start(team)
 
 	-- Mouse buttons do not keep one InputObject for their lifetime; touches do.
@@ -190,7 +217,7 @@ local function start()
 	-- gameProcessed can't be trusted: any other script binding the mouse through
 	-- ContextActionService marks every click as processed. Ask the GUI directly instead.
 	-- Anything in Roblox's TouchGui (thumbstick area, jump button) counts as GUI too.
-	local playerGui = player:WaitForChild("PlayerGui")
+	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	local function overGui(pos: Vector3): boolean
 		local touchGui = playerGui:FindFirstChild("TouchGui")
 		for _, obj in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
@@ -220,12 +247,24 @@ local function start()
 		if t == Enum.UserInputType.MouseButton2 then
 			rmb = { start = input.Position, time = os.clock(), moved = 0 } -- decided on release
 		elseif key == Enum.KeyCode.Escape then
-			press, attackArmed = nil, false
+			press = nil
 			box.Visible = false
-			if BuildMode.current then
+			if attackArmed then -- Escape backs out of one thing at a time
+				armAttack(false)
+			elseif PowerMode.current then
+				PowerMode.set(nil)
+			elseif BuildMode.current then
 				BuildMode.set(nil)
 			else
 				Selection.clear()
+			end
+		elseif left and PowerMode.current then -- aiming a power: cast on release, no selection, no orders
+			if press then
+				press = nil -- a second finger cancels
+				PowerMode.set(nil)
+			else
+				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock(), mode = "power" }
+				PowerMode.pointer = input.Position
 			end
 		elseif left and BuildMode.current then -- placing a structure: no selection, no orders
 			if press then
@@ -238,7 +277,7 @@ local function start()
 			end
 		elseif left then
 			local attackMove = t == Enum.UserInputType.MouseButton1 and (attackArmed or UserInputService:IsKeyDown(Enum.KeyCode.G))
-			attackArmed = false
+			armAttack(false)
 			if press then -- second finger: the camera owns this gesture
 				press = nil
 				box.Visible = false
@@ -246,7 +285,8 @@ local function start()
 				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock() }
 			end
 		elseif key == Enum.KeyCode.G then
-			attackArmed = true
+			-- G again disarms. Only with an army to send, and never on top of another armed mode.
+			armAttack(not attackArmed and not BuildMode.current and not PowerMode.current and #Orders.ownUnits(team) > 0)
 		elseif key == Enum.KeyCode.R then
 			Orders.plain(team, "Stop")
 		elseif key == Enum.KeyCode.H then
@@ -258,7 +298,7 @@ local function start()
 			local all = {}
 			for _, unit in units:GetChildren() do
 				if isOwn(unit) then
-					table.insert(all, unit:GetAttribute("EntityId"))
+					table.insert(all, idOf(unit))
 				end
 			end
 			local _, fighters = Orders.split(all)
@@ -271,6 +311,7 @@ local function start()
 		if input.UserInputType == Enum.UserInputType.MouseMovement then
 			mousePos = input.Position
 			Build.pointer = input.Position -- the ghost follows the mouse even with no button down
+			PowerMode.pointer = input.Position
 			if rmb then
 				rmb.moved += input.Delta.Magnitude -- the pointer is locked while the camera rotates: count deltas
 			end
@@ -281,6 +322,12 @@ local function start()
 		local pos = input.Position
 		if p.mode == "build" then
 			Build.pointer = pos
+			return
+		elseif p.mode == "power" then
+			PowerMode.pointer = pos
+			if p.touch and (pos - p.start).Magnitude > DRAG then
+				p.mode = "camera" -- a touch drag pans the camera; lift and tap again to cast
+			end
 			return
 		end
 		if not p.mode and (pos - p.start).Magnitude > DRAG then
@@ -300,7 +347,11 @@ local function start()
 			rmb = nil
 			-- a short, still right click; anything else was a camera drag
 			if r and active() and os.clock() - r.time < RMB_TIME and r.moved < RMB_MOVE and (input.Position - r.start).Magnitude < RMB_MOVE then
-				if BuildMode.current then
+				if attackArmed then
+					armAttack(false)
+				elseif PowerMode.current then
+					PowerMode.set(nil)
+				elseif BuildMode.current then
 					BuildMode.set(nil)
 				else
 					order(input.Position, MOUSE_SLOP, false)
@@ -319,7 +370,9 @@ local function start()
 		end
 		local pos = input.Position
 		local add = addDown()
-		if p.mode == "build" then
+		if p.mode == "power" then
+			PowerMode.cast(Camera.groundAt(pos.X, pos.Y))
+		elseif p.mode == "build" then
 			-- wall links chain; anything else leaves build mode after one placement unless Shift/Ctrl is held
 			if BuildMode.current and Build.place() > 0 and not Build.chains() and not add then
 				BuildMode.set(nil)
@@ -339,6 +392,17 @@ local function start()
 		end
 	end)
 
+	-- One armed mode at a time, and the cursor follows it. The match ending disarms everything.
+	BuildMode.Changed:Connect(function()
+		armAttack(false)
+	end)
+	PowerMode.Changed:Connect(function()
+		armAttack(false)
+	end)
+	matchState:GetAttributeChangedSignal("Winner"):Connect(function()
+		armAttack(false)
+	end)
+
 	-- An upgraded structure is a new entity: keep it selected.
 	Net.Event.OnClientEvent:Connect(function(name, data)
 		local i = name == "Upgraded" and table.find(Selection.ids, data.from)
@@ -351,7 +415,7 @@ local function start()
 
 	-- Drop units from the selection when the server removes them.
 	units.ChildRemoved:Connect(function(part)
-		local id = part:GetAttribute("EntityId")
+		local id = idOf(part)
 		if Selection.has(id) then
 			Selection.set(without(id))
 		end

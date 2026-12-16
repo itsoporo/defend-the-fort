@@ -1,3 +1,4 @@
+--!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -10,8 +11,8 @@ Players.CharacterAutoLoads = true -- players walk the field as ghosts of their o
 
 Sim.start(MapBuilder.build())
 
-local owner = {} -- [teamId] = Player
-local budget = {} -- [Player] = commands left this second
+local owner: { [number]: Player | boolean } = {} -- [teamId] = Player, or true for the AI
+local budget: { [Player]: number } = {} -- [Player] = commands left this second
 
 local function assign(player: Player)
 	for teamId = 1, 2 do
@@ -40,7 +41,7 @@ Net.Command.OnServerEvent:Connect(function(player, cmd)
 	end
 	budget[player] = left - 1
 	local teamId = player:GetAttribute("Team")
-	if owner[teamId] == player then
+	if typeof(teamId) == "number" and owner[teamId] == player then
 		Sim.execute(teamId, cmd)
 	end
 end)
@@ -54,12 +55,7 @@ end)
 
 -- Any team without a player after a short grace period is run by the AI.
 task.delay(4, function()
-	local aiFolder = script:FindFirstChild("AI")
-	local module = aiFolder and aiFolder:FindFirstChild("OpponentAI")
-	if not module then
-		return
-	end
-	local OpponentAI = require(module)
+	local OpponentAI = require(script.AI.OpponentAI)
 	for teamId = 1, 2 do
 		if not owner[teamId] then
 			owner[teamId] = true
@@ -71,21 +67,42 @@ end)
 -- Studio-only test hook: playtests driven from Studio tools can't require the live Sim (separate module
 -- cache), so they invoke ServerStorage.DevSim. Never exists in a live server.
 if RunService:IsStudio() then
-	local actions = {
-		gold = function(teamId, n)
+	local actions: { [string]: (...any) -> ...any } = {
+		gold = function(teamId: number, n: number)
 			Sim.teams[teamId].gold += n
 		end,
-		mana = function(teamId, n)
+		mana = function(teamId: number, n: number)
 			Sim.teams[teamId].mana += n
 		end,
-		spawn = function(teamId, typeId, n, x, z) -- n units in a block around (x, z)
+		spawn = function(teamId: number, typeId: string, n: number, x: number, z: number) -- n units in a block around (x, z)
 			for i = 1, n do
 				local u = Sim.spawnUnit(teamId, typeId, Vector3.new(x + (i % 4) * 2, 0, z + math.floor(i / 4) * 2))
-				Sim.teams[teamId].pop += u.def.pop
+				local team = Sim.teams[teamId] -- nil for team 3: loose Wildkin with no den
+				if team then
+					team.pop += u.def.pop
+				end
 			end
 		end,
-		command = function(teamId, cmd)
+		command = function(teamId: number, cmd: any)
 			return Sim.execute(teamId, cmd)
+		end,
+		-- Wildkin camps: one line per camp (members' type, hp, position, state); "respawn" makes cleared
+		-- camps due now (they still wait until nobody stands at the den).
+		camps = function(respawn: string?)
+			local lines: { string } = {}
+			for _, camp in Sim.camps do
+				if respawn == "respawn" and camp.respawnAt then
+					camp.respawnAt = Sim.time
+				end
+				local parts = { `{camp.def.name} respawnAt={camp.respawnAt and math.round(camp.respawnAt - Sim.time) or "-"}` }
+				for _, m in camp.members do
+					if Sim.entities[m.id] == m then
+						table.insert(parts, `{m.typeId}#{m.id} {math.ceil(m.hp)}/{m.maxHp} ({math.round(m.pos.X)},{math.round(m.pos.Z)}) {m.state}`)
+					end
+				end
+				table.insert(lines, table.concat(parts, " | "))
+			end
+			return table.concat(lines, "\n")
 		end,
 	}
 	local dev = Instance.new("BindableFunction")

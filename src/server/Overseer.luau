@@ -1,3 +1,4 @@
+--!strict
 -- The player walks the battlefield as a translucent "ghost" of their own avatar, with the normal
 -- Roblox movement and camera, and commands the army from there. The ghost cannot be hurt and
 -- does not block units (their parts never collide).
@@ -9,6 +10,7 @@ local Game = require(ReplicatedStorage:WaitForChild("Shared").Config.Game)
 local TRANSPARENCY = 0.75
 local WALK_SPEED = 30 -- an overseer crosses the lane quickly
 local MAX_ZOOM = 140
+local MIN_ZOOM = 20 -- never down at ground level behind the ghost (the client sets the opening view)
 
 local Overseer = {}
 
@@ -33,7 +35,7 @@ end
 function Overseer.attach(player: Player, teamId: number)
 	local def = Game.Teams[teamId]
 	player.CameraMaxZoomDistance = MAX_ZOOM
-	player.CameraMinZoomDistance = 8
+	player.CameraMinZoomDistance = MIN_ZOOM
 	player.DevEnableMouseLock = false -- Shift is free for commands
 
 	local function onCharacter(character: Model)

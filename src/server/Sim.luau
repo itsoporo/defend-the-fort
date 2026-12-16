@@ -1,3 +1,4 @@
+--!strict
 -- Authoritative match simulation: entities, orders (move / attack / attack-move / gather /
 -- garrison / hold), combat, mining, training. Clients and the AI both go through Sim.execute.
 -- Contract for everything replicated from here: docs/CONTRACTS.md
@@ -14,20 +15,41 @@ local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
 local Net = require(Shared.Net)
 
+-- A unit, structure or resource (docs/CONTRACTS.md "Server API"). The first line exists on every
+-- entity (team is nil on resources: every reader checks it or only sees units and structures). The
+-- second line is per kind: read it only where the kind guarantees it (`def` on units, `sdef` on built
+-- or placed structures, `garrison` on the keep and finished towers, `links` on posts and towers,
+-- `camp` on Wildkin, `buff` while an overseer power holds). Anything else goes through the indexer.
+export type Entity = {
+	id: number, kind: string, team: number, typeId: string, pos: Vector3, hp: number, maxHp: number, part: BasePart, radius: number,
+	def: Units.UnitDef, sdef: Game.StructureDef, garrison: { Entity }, links: { Entity }, camp: Camp,
+	buff: { damage: number, speed: number, expires: number },
+	[string]: any,
+}
+-- A playing team (1 or 2). Open for the same reason.
+export type Team = {
+	id: number, def: Game.TeamDef, gold: number, mana: number, pop: number, popCap: number, queue: { any },
+	stance: string, folder: Instance, tier: number, upgrade: { t: number, total: number }?, keepId: number,
+	dropoffs: { number }, [string]: any,
+}
+export type Camp = { def: Game.CampDef, pos: Vector3, members: { Entity }, respawnAt: number? }
+
 local STEP = 1 / 15
 local SEPARATION = 1.1
-local blockers = {} -- built walls
+local blockers: { Entity } = {} -- built walls
 
 local Sim = {
-	entities = {}, -- [id] = entity
-	teams = {}, -- [teamId] = team
+	entities = {} :: { [number]: Entity },
+	teams = {} :: { [number]: Team },
 	running = false,
 	winner = nil :: number?,
+	time = 0, -- simulated seconds since the start
+	camps = {} :: { Camp }, -- Wildkin camps
 }
 
 local nextId = 0
 local folders = {}
-local stateFolder
+local stateFolder: Instance
 
 local function dist(a: Vector3, b: Vector3): number
 	local dx, dz = a.X - b.X, a.Z - b.Z
@@ -35,7 +57,7 @@ local function dist(a: Vector3, b: Vector3): number
 end
 
 -- Closest point of a footprint: walls are segments (e.a .. e.b), everything else is a disc.
-local function closest(e, pos: Vector3): Vector3
+local function closest(e: Entity, pos: Vector3): Vector3
 	if not e.a then
 		return e.pos
 	end
@@ -43,7 +65,7 @@ local function closest(e, pos: Vector3): Vector3
 	return e.a + ab * math.clamp((pos - e.a):Dot(ab) / ab:Dot(ab), 0, 1)
 end
 
-local function edgeDist(pos: Vector3, e): number
+local function edgeDist(pos: Vector3, e: Entity): number
 	return dist(pos, closest(e, pos)) - e.radius
 end
 
@@ -59,9 +81,10 @@ local function folder(name: string, parent: Instance): Instance
 	return f
 end
 
-local function register(kind: string, team: number?, typeId: string, pos: Vector3, hp: number, part: BasePart)
+local function register(kind: string, team: number?, typeId: string, pos: Vector3, hp: number, part: BasePart): Entity
 	nextId += 1
-	local e = { id = nextId, kind = kind, team = team, typeId = typeId, pos = pos, hp = hp, maxHp = hp, part = part, radius = 0 }
+	-- the per-kind fields are filled in by the caller
+	local e: Entity = { id = nextId, kind = kind, team = team, typeId = typeId, pos = pos, hp = hp, maxHp = hp, part = part, radius = 0 } :: any
 	Sim.entities[e.id] = e
 	part.Name = tostring(e.id)
 	part:SetAttribute("EntityId", e.id)
@@ -73,14 +96,14 @@ local function register(kind: string, team: number?, typeId: string, pos: Vector
 	return e
 end
 
-local function setState(u, state: string)
+local function setState(u: Entity, state: string)
 	if u.state ~= state then
 		u.state = state
 		u.part:SetAttribute("State", state)
 	end
 end
 
-local function syncTeam(team)
+local function syncTeam(team: Team)
 	local f = team.folder
 	f:SetAttribute("Gold", math.floor(team.gold))
 	f:SetAttribute("Mana", math.floor(team.mana))
@@ -91,13 +114,21 @@ local function syncTeam(team)
 	f:SetAttribute("QueueCount", #team.queue)
 	f:SetAttribute("QueueType", q and q.typeId or "")
 	f:SetAttribute("QueueProgress", q and math.clamp(1 - q.t / q.total, 0, 1) or 0)
+	local queued = table.create(#team.queue)
+	for i, item in team.queue do
+		queued[i] = item.typeId
+	end
+	f:SetAttribute("Queue", table.concat(queued, ",")) -- every queued TypeId in order (HUD queue row)
+	f:SetAttribute("KeepTier", team.tier)
+	local up = team.upgrade
+	f:SetAttribute("KeepUpgradeProgress", up and math.clamp(1 - up.t / up.total, 0, 1) or 0)
 end
 
 function Sim.enemyTeam(teamId: number): number
 	return teamId == 1 and 2 or 1
 end
 
-function Sim.getTeam(teamId: number)
+function Sim.getTeam(teamId: number): Team
 	return Sim.teams[teamId]
 end
 
@@ -106,7 +137,7 @@ function Sim.setIncomeMult(teamId: number, mult: number)
 	Sim.teams[teamId].incomeMult = mult
 end
 
-function Sim.unitsOf(teamId: number)
+function Sim.unitsOf(teamId: number): { Entity }
 	local out = {}
 	for _, e in Sim.entities do
 		if e.kind == "Unit" and e.team == teamId then
@@ -116,7 +147,7 @@ function Sim.unitsOf(teamId: number)
 	return out
 end
 
-function Sim.resources()
+function Sim.resources(): { Entity }
 	local out = {}
 	for _, e in Sim.entities do
 		if e.kind == "Resource" then
@@ -126,7 +157,7 @@ function Sim.resources()
 	return out
 end
 
-local function nearestEnemy(pos: Vector3, teamId: number, radius: number)
+local function nearestEnemy(pos: Vector3, teamId: number, radius: number): Entity?
 	local best, bestD
 	for _, e in Sim.entities do
 		if e.team and e.team ~= teamId and e.hp > 0 and not e.garrisonedIn then
@@ -139,7 +170,7 @@ local function nearestEnemy(pos: Vector3, teamId: number, radius: number)
 	return best
 end
 
-local function nearestResource(pos: Vector3, resType: string)
+local function nearestResource(pos: Vector3, resType: string): Entity?
 	local best, bestD
 	for _, e in Sim.entities do
 		if e.kind == "Resource" and e.resType == resType and e.amount > 0 then
@@ -163,7 +194,7 @@ local function finish(winner: number)
 	Net.Event:FireAllClients("MatchEnd", { winner = winner })
 end
 
-local function ungarrison(structure)
+local function ungarrison(structure: Entity)
 	local team = Sim.teams[structure.team]
 	-- the keep empties at the spawn; a tower empties on its home side
 	local out = structure.typeId == "Keep" and team.def.spawn
@@ -180,12 +211,21 @@ local function ungarrison(structure)
 end
 
 local kill
-function kill(e)
+-- by = the entity that dealt the killing blow, if known (pays Wildkin bounties).
+function kill(e: Entity, by: Entity?)
 	Sim.entities[e.id] = nil
 	Net.Event:FireAllClients("Death", { id = e.id, kind = e.kind, typeId = e.typeId, team = e.team, position = e.pos })
 	if e.kind == "Unit" then
-		local team = Sim.teams[e.team]
-		team.pop -= e.def.pop
+		local team = Sim.teams[e.team] -- nil for the Wildkin: they have no economy
+		if team then
+			team.pop -= e.def.pop
+		end
+		local bounty = e.def.bounty
+		local payee = if bounty and by then Sim.teams[by.team] else nil
+		if bounty and payee then
+			payee.gold += bounty
+			Net.Event:FireAllClients("Bounty", { team = payee.id, amount = bounty, position = e.pos })
+		end
 		setState(e, "Dead")
 		Debris:AddItem(e.part, 1.5) -- leaves time for the client death animation
 	elseif e.kind == "Structure" then
@@ -219,7 +259,7 @@ function kill(e)
 	end
 end
 
-local function damage(target, amount: number, attacker)
+local function damage(target: Entity, amount: number, attacker: Entity?)
 	if target.hp <= 0 or Sim.entities[target.id] ~= target then
 		return
 	end
@@ -227,14 +267,31 @@ local function damage(target, amount: number, attacker)
 		local row = Units.Counters[attacker.def.role]
 		amount *= row and row[target.def.role] or 1
 	end
+	if attacker and attacker.buff and attacker.buff.expires > os.clock() then -- overseer Rally (Powers.luau)
+		amount *= attacker.buff.damage
+	end
+	if target.curseUntil and target.curseUntil > os.clock() then -- hexed: takes more from everything
+		amount *= target.curseMult
+	end
+	if attacker and attacker.def and attacker.def.structureMult and target.kind == "Structure" then
+		amount *= attacker.def.structureMult
+	end
+	if target.camp and attacker and attacker.team and attacker.team ~= target.team then
+		-- a Wildkin camp answers whoever hits one of its own, even from beyond its aggro range
+		for _, m in target.camp.members do
+			if not (m.autoTarget and Sim.entities[m.autoTarget]) then
+				m.autoTarget = attacker.id
+			end
+		end
+	end
 	target.hp = math.max(0, target.hp - amount)
 	target.part:SetAttribute("HP", math.ceil(target.hp))
 	if target.hp == 0 then
-		kill(target)
+		kill(target, attacker)
 	end
 end
 
-local function fireProjectile(from, target, count: number, dmg: number)
+local function fireProjectile(from: Entity, target: Entity, count: number, dmg: number)
 	local t = math.max(0.1, dist(from.pos, target.pos) / Game.ProjectileSpeed)
 	Net.Event:FireAllClients("Projectile", {
 		from = from.id, to = target.id, fromPos = from.pos, toPos = target.pos, kind = "Arrow", time = t, count = count,
@@ -242,14 +299,41 @@ local function fireProjectile(from, target, count: number, dmg: number)
 	task.delay(t, damage, target, dmg, from)
 end
 
-local function spawnUnit(teamId: number, typeId: string, pos: Vector3)
+-- A mage's bolt: flies like a slow arrow, then bursts and hits every enemy within def.splash of where
+-- it lands, never allies. Lumen bolts dazzle (the struck lose their next swing), Hexer bolts curse.
+local BOLT_SPEED = 36
+local function castBolt(u: Entity, target: Entity)
+	local def = u.def
+	local aim = closest(target, u.pos)
+	local t = math.max(0.1, dist(u.pos, aim) / BOLT_SPEED)
+	Net.Event:FireAllClients("Projectile", {
+		from = u.id, to = target.id, fromPos = u.pos, toPos = aim, kind = def.bolt, time = t, count = 1,
+	})
+	task.delay(t, function()
+		local at = if Sim.entities[target.id] == target then closest(target, u.pos) else aim
+		local now = os.clock()
+		for _, e in Sim.entities do
+			if e.team and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and edgeDist(at, e) <= (def.splash or 0) then
+				damage(e, def.damage, u)
+				if def.curse then -- from the next hit on
+					e.curseUntil, e.curseMult = now + (def.curseTime or 0), def.curse
+				end
+				if def.blind and e.def then
+					e.cooldown = math.max(e.cooldown, def.blind :: number)
+				end
+			end
+		end
+	end)
+end
+
+local function spawnUnit(teamId: number, typeId: string, pos: Vector3): Entity
 	local def = Units.Defs[typeId]
 	local part = Instance.new("Part")
-	part.Size = Game.UnitSize
+	part.Size = Game.UnitSize * (def.scale or 1) -- big units get a big root: clients size the rig from it
 	part.Anchored = true
 	part.CanCollide = false
 	part.Transparency = 1 -- clients draw the rig
-	part.CFrame = CFrame.new(pos + Vector3.new(0, Game.UnitSize.Y / 2, 0))
+	part.CFrame = CFrame.new(pos + Vector3.new(0, part.Size.Y / 2, 0))
 	local u = register("Unit", teamId, typeId, pos, def.hp, part)
 	u.def = def
 	u.cooldown = 0
@@ -264,14 +348,15 @@ local function spawnUnit(teamId: number, typeId: string, pos: Vector3)
 	return u
 end
 
-local function moveToward(u, dest: Vector3, dt: number, stopDist: number?): boolean
+local function moveToward(u: Entity, dest: Vector3, dt: number, stopDist: number?): boolean
 	local d = Vector3.new(dest.X - u.pos.X, 0, dest.Z - u.pos.Z)
 	local m = d.Magnitude
 	if m <= (stopDist or 0.5) then
 		return true
 	end
 	local dir = d / m
-	local nextPos = clampToMap(u.pos + dir * math.min(u.def.speed * dt, m))
+	local speed = u.def.speed * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally
+	local nextPos = clampToMap(u.pos + dir * math.min(speed * dt, m))
 	for _, w in blockers do -- enemy walls stop ground units; they have to break through
 		if w.team ~= u.team and edgeDist(nextPos, w) < 0.7 and edgeDist(nextPos, w) < edgeDist(u.pos, w) then
 			return false
@@ -283,7 +368,7 @@ local function moveToward(u, dest: Vector3, dt: number, stopDist: number?): bool
 	return false
 end
 
-local function face(u, pos: Vector3)
+local function face(u: Entity, pos: Vector3)
 	local d = Vector3.new(pos.X - u.pos.X, 0, pos.Z - u.pos.Z)
 	if d.Magnitude > 0.01 then
 		u.facing = d.Unit
@@ -291,7 +376,7 @@ local function face(u, pos: Vector3)
 	end
 end
 
-local function engage(u, target, dt: number, holdGround: boolean)
+local function engage(u: Entity, target: Entity, dt: number, holdGround: boolean)
 	local def = u.def
 	local at = closest(target, u.pos)
 	local d = dist(u.pos, at) - target.radius
@@ -304,6 +389,8 @@ local function engage(u, target, dt: number, holdGround: boolean)
 			u.part:SetAttribute("AttackTick", u.tick) -- clients play one swing/shot per change
 			if def.ranged then
 				fireProjectile(u, target, 1, def.damage)
+			elseif def.bolt then
+				castBolt(u, target)
 			else
 				damage(target, def.damage, u)
 			end
@@ -316,10 +403,134 @@ local function engage(u, target, dt: number, holdGround: boolean)
 	end
 end
 
-local function stepGather(u, order, dt: number)
+-- Healers ---------------------------------------------------------------------------------------
+-- They never fight. Each scan is one pass over the units: the most hurt ally in reach (aggro), the
+-- nearest own fighter to stay behind, and the nearest enemy in range (to drain, or to stop short of).
+local function healerScan(u: Entity)
+	local def = u.def
+	local patient, worst, lead, leadD, foe, foeD = nil, 1, nil, 40, nil, def.range
+	for _, e in Sim.entities do
+		if e.kind == "Unit" and e.hp > 0 and not e.garrisonedIn then
+			local d = dist(u.pos, e.pos)
+			if e.team ~= u.team then
+				if d <= foeD then
+					foe, foeD = e, d
+				end
+			else
+				if e.hp / e.maxHp < worst and d <= def.aggro then
+					patient, worst = e, e.hp / e.maxHp
+				end
+				if d < leadD and e ~= u and not e.def.heal and e.def.role ~= "Miner" then
+					lead, leadD = e, d
+				end
+			end
+		end
+	end
+	u.patient, u.lead, u.foe = patient, lead, foe
+end
+
+local function present(e: Entity?): boolean
+	return e ~= nil and Sim.entities[e.id] == e and not e.garrisonedIn
+end
+
+local function restore(e: Entity, amount: number): number
+	local gained = math.min(amount, e.maxHp - e.hp)
+	if gained > 0 then
+		e.hp += gained
+		e.part:SetAttribute("HP", math.ceil(e.hp))
+	end
+	return gained
+end
+
+-- One cast: heal the patient, then (Mender) jump to the most hurt ally near the last one healed.
+-- `foe` (Leech) is drained for def.damage. Fires one Heal event per jump for the VFX.
+local function healCast(u: Entity, patient: Entity, foe: Entity?)
+	local def = u.def
+	u.cooldown = def.cooldown
+	u.tick += 1
+	u.part:SetAttribute("AttackTick", u.tick)
+	face(u, (foe or patient).pos)
+	if foe then
+		damage(foe, def.damage, u)
+	end
+	local from, cur, amount = u, patient, def.heal or 0
+	local done = { [patient] = true }
+	for jump = 0, def.chain or 0 do
+		Net.Event:FireAllClients("Heal", {
+			from = from.id, to = cur.id, amount = restore(cur, amount), team = u.team,
+			drain = if jump == 0 and foe then foe.id else nil,
+		})
+		local nextE, worst = nil, 1
+		for _, e in Sim.entities do
+			if e.kind == "Unit" and e.team == u.team and not done[e] and e.hp > 0 and not e.garrisonedIn
+				and e.hp / e.maxHp < worst and dist(cur.pos, e.pos) <= (def.chainRange or 0) then
+				nextE, worst = e, e.hp / e.maxHp
+			end
+		end
+		if not nextE then
+			break
+		end
+		done[nextE] = true
+		from, cur, amount = cur, nextE, amount * 0.7
+	end
+end
+
+local function stepHealer(u: Entity, order: any, dt: number)
+	local def = u.def
+	u.scan -= dt
+	if u.scan <= 0 then
+		u.scan = 0.3
+		healerScan(u)
+	end
+	local patient = if present(u.patient) and u.patient.hp < u.patient.maxHp then u.patient else nil
+	local foe = if present(u.foe) and dist(u.pos, u.foe.pos) <= def.range then u.foe else nil
+	local inReach = patient ~= nil and dist(u.pos, patient.pos) <= def.range
+	if def.drain then -- the Leech mends only through a victim: itself when no ally in reach is hurt
+		if foe then
+			if u.cooldown <= 0 then
+				healCast(u, if inReach then patient else u, foe)
+			end
+			setState(u, "Attack")
+			return
+		end
+	elseif inReach then
+		if u.cooldown <= 0 then
+			healCast(u, patient, nil)
+		end
+		setState(u, "Attack")
+		return
+	elseif patient and not u.hold then
+		moveToward(u, patient.pos, dt, def.range - 1)
+		setState(u, "Move")
+		return
+	end
+
+	-- Nothing to mend: follow the order, a few studs behind the nearest fighter, stopping short of enemies.
+	local goal
+	if order and order.type == "Attack" then
+		local t = Sim.entities[order.target]
+		goal = t and t.pos
+		if not t then
+			u.order = nil
+		end
+	elseif order then
+		goal = order.pos
+	end
+	local lead = u.lead
+	if not goal or u.hold or foe or (present(lead) and dist(u.pos, goal) < dist(lead.pos, goal) + 3) then
+		setState(u, "Idle")
+	elseif moveToward(u, goal, dt, 1) then
+		u.order = nil
+		setState(u, "Idle")
+	else
+		setState(u, "Move")
+	end
+end
+
+local function stepGather(u: Entity, order: any, dt: number)
 	local team = Sim.teams[u.team]
 	if u.carry > 0 then
-		local keep, keepD
+		local keep: Entity?, keepD: number?
 		for _, id in team.dropoffs do
 			local d = Sim.entities[id]
 			if d and (not keepD or dist(u.pos, d.pos) < keepD) then
@@ -377,7 +588,7 @@ local function stepGather(u, order, dt: number)
 	end
 end
 
-local function gatherNearest(u)
+local function gatherNearest(u: Entity)
 	local res = nearestResource(u.pos, "Gold")
 	u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
 end
@@ -396,7 +607,7 @@ local function fade(part: BasePart, transparency: number)
 	end
 end
 
-local function advanceBuild(s, dt: number)
+local function advanceBuild(s: Entity, dt: number)
 	local def = s.sdef
 	local gain = dt / def.buildTime
 	s.progress = math.min(1, s.progress + gain)
@@ -422,10 +633,19 @@ local function advanceBuild(s, dt: number)
 end
 
 -- Miners raise a placed structure; more miners build faster. Finished builders go back to gold.
-local function stepBuild(u, order, dt: number)
+local function stepBuild(u: Entity, order: any, dt: number)
 	local s = Sim.entities[order.structure]
 	if not s or s.built then
-		-- carry on with the nearest unfinished site (a dragged wall line), else back to gold
+		-- next queued job (Build with queue = true), else the nearest unfinished site (a dragged wall
+		-- line), else back to gold
+		local queued = order.next
+		while queued and #queued > 0 do
+			local nxt = Sim.entities[table.remove(queued, 1) :: number]
+			if nxt and nxt.built == false and nxt.team == u.team then
+				order.structure = nxt.id
+				return
+			end
+		end
 		local nextSite, nextD
 		for _, e in Sim.entities do
 			if e.built == false and e.team == u.team then
@@ -452,7 +672,7 @@ local function stepBuild(u, order, dt: number)
 	advanceBuild(s, dt)
 end
 
-local function stepGarrison(u, order, dt: number)
+local function stepGarrison(u: Entity, order: any, dt: number)
 	local s = Sim.entities[order.structure]
 	-- towers take archers only: they are firing platforms, not shelters
 	if not s or s.team ~= u.team or not s.garrison or (s.sdef and not u.def.ranged) then
@@ -474,7 +694,7 @@ local function stepGarrison(u, order, dt: number)
 	s.part:SetAttribute("GarrisonCount", #s.garrison)
 end
 
-local function stepUnit(u, dt: number)
+local function stepUnit(u: Entity, dt: number)
 	u.cooldown = math.max(0, u.cooldown - dt)
 	if u.garrisonedIn then
 		if u.hp < u.maxHp then
@@ -514,6 +734,24 @@ local function stepUnit(u, dt: number)
 		setState(u, "Idle")
 		return
 	end
+	if u.def.heal then
+		stepHealer(u, order, dt)
+		return
+	end
+
+	local camp = u.camp -- Wildkin: hold the den, leash home past Game.Wildkin.leash
+	if camp and (u.leashing or dist(u.pos, camp.pos) > Game.Wildkin.leash) then
+		u.leashing, u.autoTarget = true, nil
+		if moveToward(u, u.home, dt) then
+			u.leashing = false
+			u.hp = u.maxHp -- back at the den, fully healed: dragging them out gains nothing
+			u.part:SetAttribute("HP", u.hp)
+			setState(u, "Idle")
+		else
+			setState(u, "Move")
+		end
+		return
+	end
 
 	local target
 	if order and order.type == "Attack" then
@@ -527,7 +765,9 @@ local function stepUnit(u, dt: number)
 		if u.scan <= 0 then
 			u.scan = 0.3
 			local found = nearestEnemy(u.pos, u.team, u.def.aggro)
-			u.autoTarget = found and found.id or nil
+			local held = if camp and u.autoTarget then Sim.entities[u.autoTarget :: number] else nil
+			-- Wildkin keep chasing whoever hit them (see damage) until the leash snaps
+			u.autoTarget = if found then found.id elseif held and not held.garrisonedIn then held.id else nil
 		end
 		target = u.autoTarget and Sim.entities[u.autoTarget]
 		if target and target.garrisonedIn then
@@ -544,12 +784,18 @@ local function stepUnit(u, dt: number)
 		else
 			setState(u, "Move")
 		end
+	elseif camp then -- nothing to fight: back to its spot, licking its wounds
+		if u.hp < u.maxHp then
+			u.hp = math.min(u.maxHp, u.hp + u.maxHp * Game.Wildkin.regen * dt)
+			u.part:SetAttribute("HP", math.ceil(u.hp))
+		end
+		setState(u, if moveToward(u, u.home, dt) then "Idle" else "Move")
 	else
 		setState(u, "Idle")
 	end
 end
 
-local function stepKeep(s, dt: number)
+local function stepKeep(s: Entity, dt: number)
 	s.cooldown = math.max(0, s.cooldown - dt)
 	if s.cooldown > 0 then
 		return
@@ -560,9 +806,10 @@ local function stepKeep(s, dt: number)
 		return
 	end
 	s.cooldown = K.cooldown
-	local archer = Units.archerOf(Sim.teams[s.team].def.faction)
-	local dmg = K.baseArrows * archer.damage * K.garrisonDamageMult
-	local arrows = K.baseArrows
+	local team = Sim.teams[s.team]
+	local archer = Units.archerOf(team.def.faction) :: Units.UnitDef
+	local arrows = Game.KeepTiers[team.tier].arrows -- built-in garrison archers, by keep tier
+	local dmg = arrows * archer.damage * K.garrisonDamageMult
 	for _, u in s.garrison do
 		if u.def.ranged then
 			dmg += u.def.damage
@@ -572,7 +819,117 @@ local function stepKeep(s, dt: number)
 	fireProjectile(s, target, arrows, dmg)
 end
 
-local function stepTeam(team, dt: number)
+-- Keep tiers -------------------------------------------------------------------------------------
+-- The keep model grows a little per tier and gains corner watchtowers cloned by name from the Tower
+-- prefab at runtime (new art for either prefab is picked up as is)
+-- per Game.KeepTiers[tier].scale / .towers. building = the upgrade to `tier` is under way: the old
+-- scale stays and the new towers stand see-through until it completes.
+local TOWER_SCALE = 1.7 -- a corner tower next to a 25-stud keep
+local CORNERS = { Vector3.new(-1, 0, -1), Vector3.new(1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(1, 0, 1) } -- gate (-Z) first
+local function dressKeep(keep: Entity, tier: number, building: boolean)
+	local T = Game.KeepTiers[tier]
+	local scale = Game.KeepTiers[if building then tier - 1 else tier].scale
+	local solid = if building then Game.KeepTiers[tier - 1].towers else T.towers
+	local root: BasePart = keep.part
+	local base = root.CFrame * CFrame.new(0, -root.Size.Y / 2, 0)
+	local look: { { part: BasePart, at: CFrame, size: Vector3 } } = keep.look
+	if not look then -- the model as first placed
+		look = {}
+		for _, d in root:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(look, { part = d, at = base:ToObjectSpace(d.CFrame), size = d.Size })
+			end
+		end
+		keep.look = look
+	end
+	for _, l in look do
+		l.part.Size = l.size * scale
+		l.part.CFrame = base * CFrame.new(l.at.Position * scale) * l.at.Rotation
+	end
+	for _, old in root:GetChildren() do
+		if old.Name == "TierTower" then
+			old:Destroy()
+		end
+	end
+	local src: Instance? = ReplicatedStorage
+	for _, name in { "Assets", "Models", "Structures", "Tower" } do
+		src = src and src:FindFirstChild(name)
+	end
+	if not (src and src:IsA("BasePart")) then
+		return
+	end
+	for i = 1, T.towers do
+		local c = CORNERS[i]
+		local at = base * CFrame.new(c.X * root.Size.X / 2 * scale, 0, c.Z * root.Size.Z / 2 * scale) -- footprint corners
+		local tower = src:Clone()
+		local tb = tower.CFrame * CFrame.new(0, -tower.Size.Y / 2, 0)
+		for _, d in tower:GetDescendants() do
+			if d:IsA("BasePart") then
+				local rel = tb:ToObjectSpace(d.CFrame)
+				d.Size *= TOWER_SCALE
+				d.CFrame = at * CFrame.new(rel.Position * TOWER_SCALE) * rel.Rotation
+				d.Anchored = true
+				d.Transparency = if i <= solid then 0 else 0.55
+				d.Name = "TierTower"
+				d.Parent = root
+			end
+		end
+		tower:Destroy()
+	end
+end
+
+-- The upgrade finished: more population, a tougher keep, more built-in archers.
+local function raiseKeep(team: Team)
+	team.tier += 1
+	local T = Game.KeepTiers[team.tier]
+	team.popCap = T.popCap
+	local keep = Sim.entities[team.keepId]
+	if keep then
+		keep.hp += T.hp - keep.maxHp
+		keep.maxHp = T.hp
+		keep.part:SetAttribute("MaxHP", T.hp)
+		keep.part:SetAttribute("HP", math.ceil(keep.hp))
+		keep.part:SetAttribute("Tier", team.tier)
+		dressKeep(keep, team.tier, false)
+		Net.Event:FireAllClients("KeepUpgrade", { team = team.id, tier = team.tier, done = true, position = keep.pos })
+	end
+end
+
+-- Wildkin camps --------------------------------------------------------------------------------------
+local function spawnCamp(camp: Camp)
+	camp.respawnAt = nil
+	table.clear(camp.members)
+	for _, m in camp.def.members do
+		local u = spawnUnit(Game.Wildkin.team, m.typeId, camp.pos + m.at)
+		u.camp, u.home = camp, u.pos
+		u.facing = Vector3.new(0, 0, if m.at.Z < 0 then -1 else 1) -- looking out from the den
+		table.insert(camp.members, u)
+	end
+end
+
+-- A cleared camp comes back after Game.Wildkin.respawn s, but never on top of anyone.
+local function stepCamp(camp: Camp)
+	for _, m in camp.members do
+		if Sim.entities[m.id] == m then
+			return
+		end
+	end
+	if not camp.respawnAt then
+		camp.respawnAt = Sim.time + Game.Wildkin.respawn
+		return
+	end
+	if Sim.time < camp.respawnAt then
+		return
+	end
+	for _, e in Sim.entities do
+		if e.team and e.team ~= Game.Wildkin.team and not e.garrisonedIn and edgeDist(camp.pos, e) < Game.Wildkin.leash then
+			return
+		end
+	end
+	spawnCamp(camp)
+end
+
+local function stepTeam(team: Team, dt: number)
 	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * dt
 	local q = team.queue[1]
 	if q then
@@ -590,10 +947,18 @@ local function stepTeam(team, dt: number)
 			end
 		end
 	end
+	local up = team.upgrade
+	if up then
+		up.t -= dt
+		if up.t <= 0 then
+			team.upgrade = nil
+			raiseKeep(team)
+		end
+	end
 	syncTeam(team)
 end
 
-local function separate(units)
+local function separate(units: { Entity })
 	for i = 1, #units do
 		local a = units[i]
 		for j = i + 1, #units do
@@ -621,7 +986,7 @@ local function separate(units)
 end
 
 local function step(dt: number)
-	local active = {}
+	local active: { Entity } = {}
 	for _, e in Sim.entities do
 		if e.kind == "Unit" then
 			stepUnit(e, dt)
@@ -641,9 +1006,9 @@ local function step(dt: number)
 					local target = nearestEnemy(e.pos, e.team, e.sdef.range)
 					if target then
 						e.cooldown = e.sdef.cooldown
-						local dmg, arrows = e.sdef.damage, 1
+						local dmg, arrows = e.sdef.damage or 0, 1
 						for _, u in e.garrison do
-							dmg += u.def.damage * e.sdef.garrisonMult
+							dmg += u.def.damage * (e.sdef.garrisonMult or 1)
 							arrows += 1
 						end
 						fireProjectile(e, target, arrows, dmg)
@@ -655,7 +1020,7 @@ local function step(dt: number)
 					e.cooldown = 0.5
 					for _, o in Sim.entities do
 						if o.kind == "Unit" and o.team ~= e.team and not o.garrisonedIn and edgeDist(o.pos, e) < 0.9 then
-							damage(o, e.sdef.thorns * 0.5)
+							damage(o, e.sdef.thorns * 0.5, e)
 						end
 					end
 				end
@@ -666,18 +1031,22 @@ local function step(dt: number)
 	for _, u in active do
 		if u.moved then
 			u.moved = false
-			local p = u.pos + Vector3.new(0, Game.UnitSize.Y / 2, 0)
+			local p = u.pos + Vector3.new(0, u.part.Size.Y / 2, 0)
 			u.part.CFrame = CFrame.lookAt(p, p + u.facing)
 		end
 	end
 	for _, team in Sim.teams do
 		stepTeam(team, dt)
 	end
+	Sim.time += dt
+	for _, camp in Sim.camps do
+		stepCamp(camp)
+	end
 end
 
 -- Commands ---------------------------------------------------------------------------------
 
-local function ownUnits(teamId: number, ids: any)
+local function ownUnits(teamId: number, ids: any): { Entity }
 	local out = {}
 	if typeof(ids) ~= "table" then
 		return out
@@ -694,6 +1063,11 @@ local function ownUnits(teamId: number, ids: any)
 	return out
 end
 
+-- The entity a command names by id, if any.
+local function entityAt(id: any): Entity?
+	return if typeof(id) == "number" then Sim.entities[id] else nil
+end
+
 local function validPos(p: any): Vector3?
 	if typeof(p) ~= "Vector3" or p ~= p then -- p ~= p rejects NaN
 		return nil
@@ -708,9 +1082,9 @@ local function formation(center: Vector3, i: number, n: number): Vector3
 	return clampToMap(center + Vector3.new((row - (math.ceil(n / cols) - 1) / 2) * 2, 0, (col - (cols - 1) / 2) * 2))
 end
 
-local handlers = {}
+local handlers: { [string]: (teamId: number, cmd: any) -> (boolean, any) } = {}
 
-function handlers.Move(teamId, cmd)
+function handlers.Move(teamId: number, cmd: any): (boolean, any)
 	local pos = validPos(cmd.position)
 	if not pos then
 		return false, "bad position"
@@ -723,7 +1097,7 @@ function handlers.Move(teamId, cmd)
 	return true
 end
 
-function handlers.AttackMove(teamId, cmd)
+function handlers.AttackMove(teamId: number, cmd: any): (boolean, any)
 	local pos = validPos(cmd.position)
 	if not pos then
 		return false, "bad position"
@@ -737,8 +1111,8 @@ function handlers.AttackMove(teamId, cmd)
 	return true
 end
 
-function handlers.Attack(teamId, cmd)
-	local target = typeof(cmd.targetId) == "number" and Sim.entities[cmd.targetId]
+function handlers.Attack(teamId: number, cmd: any): (boolean, any)
+	local target = entityAt(cmd.targetId)
 	if not target or not target.team or target.team == teamId then
 		return false, "bad target"
 	end
@@ -751,8 +1125,8 @@ function handlers.Attack(teamId, cmd)
 	return true
 end
 
-function handlers.Gather(teamId, cmd)
-	local res = typeof(cmd.resourceId) == "number" and Sim.entities[cmd.resourceId]
+function handlers.Gather(teamId: number, cmd: any): (boolean, any)
+	local res = entityAt(cmd.resourceId)
 	if not res or res.kind ~= "Resource" then
 		return false, "bad resource"
 	end
@@ -764,8 +1138,8 @@ function handlers.Gather(teamId, cmd)
 	return true
 end
 
-function handlers.Garrison(teamId, cmd)
-	local s = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
+function handlers.Garrison(teamId: number, cmd: any): (boolean, any)
+	local s = entityAt(cmd.structureId)
 	if not s or not s.garrison or s.team ~= teamId then
 		return false, "bad structure"
 	end
@@ -775,8 +1149,8 @@ function handlers.Garrison(teamId, cmd)
 	return true
 end
 
-function handlers.Ungarrison(teamId, cmd)
-	local s = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
+function handlers.Ungarrison(teamId: number, cmd: any): (boolean, any)
+	local s = entityAt(cmd.structureId)
 	if not s or not s.garrison or s.team ~= teamId then
 		return false, "bad structure"
 	end
@@ -786,21 +1160,18 @@ end
 
 -- Line up the selected units in ranks at cmd.position (or where they stand): shields and blades in
 -- front, archers behind, everyone facing the enemy keep and holding ground.
-local RANK = { Spear = 1, Sword = 2, Archer = 3, Miner = 4 }
-function handlers.Formation(teamId, cmd)
+local RANK: { [string]: number } = { Spear = 1, Sword = 2, Archer = 3, Mage = 3, Healer = 3, Miner = 4 } -- casters stand with the archers
+function handlers.Formation(teamId: number, cmd: any): (boolean, any)
 	local units = ownUnits(teamId, cmd.unitIds)
 	if #units == 0 then
 		return false, "no units"
 	end
-	local centre = validPos(cmd.position)
-	if not centre then
-		local sum = Vector3.zero
-		for _, u in units do
-			sum += u.pos
-		end
-		centre = sum / #units
+	local sum = Vector3.zero
+	for _, u in units do
+		sum += u.pos
 	end
-	table.sort(units, function(a, b)
+	local centre = validPos(cmd.position) or sum / #units
+	table.sort(units, function(a: Entity, b: Entity)
 		local ra, rb = RANK[a.def.role] or 3, RANK[b.def.role] or 3
 		return if ra ~= rb then ra < rb else a.id < b.id
 	end)
@@ -815,7 +1186,7 @@ function handlers.Formation(teamId, cmd)
 	return true
 end
 
-function handlers.Stop(teamId, cmd)
+function handlers.Stop(teamId: number, cmd: any): (boolean, any)
 	for _, u in ownUnits(teamId, cmd.unitIds) do
 		u.order = nil
 		u.hold = false
@@ -823,7 +1194,7 @@ function handlers.Stop(teamId, cmd)
 	return true
 end
 
-function handlers.Hold(teamId, cmd)
+function handlers.Hold(teamId: number, cmd: any): (boolean, any)
 	for _, u in ownUnits(teamId, cmd.unitIds) do
 		u.order = nil
 		u.hold = true -- attacks what comes into range, never chases
@@ -833,7 +1204,7 @@ end
 
 -- Army-wide stance, for one-tap control: Defend (rally at home), Advance (attack-move to the
 -- enemy keep), Retreat (garrison). Miners keep mining except on Retreat.
-function handlers.Stance(teamId, cmd)
+function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
 	local stance = cmd.stance
 	if stance ~= "Defend" and stance ~= "Advance" and stance ~= "Retreat" then
@@ -881,7 +1252,7 @@ end
 -- Raise an unfinished structure from its prefab (Assets.Models.Structures.<TypeId>: a root part
 -- with its looks inside). cf = ground position and heading. length = a wall's span: the prefab's
 -- "Segment" child is repeated along it.
-local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number, length: number?)
+local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number, length: number?): Entity
 	local def = Game.Structures[typeId]
 	local prefab: Instance? = ReplicatedStorage:FindFirstChild("Assets")
 	for _, step in { "Models", "Structures", typeId } do
@@ -933,7 +1304,7 @@ local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number
 	site.built = false
 	site.progress = 0
 	site.hp = hp * 0.1
-	site.links = def.post and {} or nil
+	site.links = (if def.post then {} else nil) :: any
 	part:SetAttribute("HP", math.ceil(site.hp))
 	part:SetAttribute("Built", false)
 	part:SetAttribute("Progress", 0)
@@ -944,23 +1315,23 @@ end
 -- Place a structure (cmd.structureType + cmd.position, optional cmd.yaw), wall two posts together
 -- (structureType "Wall" + cmd.fromId + cmd.toId), or send miners to an unfinished one
 -- (cmd.structureId). cmd.unitIds = the miners that will build it.
-function handlers.Build(teamId, cmd)
+function handlers.Build(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
-	local site = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
+	local site = entityAt(cmd.structureId)
 	if not site then
 		local typeId = cmd.structureType
-		local def = typeof(typeId) == "string" and Game.Structures[typeId]
+		local def = if typeof(typeId) == "string" then Game.Structures[typeId] else nil
 		if not def or def.from then
 			return false, "bad build"
 		end
 		if def.link then
-			local a = typeof(cmd.fromId) == "number" and Sim.entities[cmd.fromId]
-			local b = typeof(cmd.toId) == "number" and Sim.entities[cmd.toId]
+			local a = entityAt(cmd.fromId)
+			local b = entityAt(cmd.toId)
 			if not a or not b or a == b or a.team ~= teamId or b.team ~= teamId or not a.links or not b.links then
 				return false, "walls go between two of your posts"
 			end
 			local length = dist(a.pos, b.pos)
-			if length > def.maxLength then
+			if length > (def.maxLength or 0) then
 				return false, "posts too far apart"
 			end
 			for _, w in a.links do
@@ -968,14 +1339,14 @@ function handlers.Build(teamId, cmd)
 					return false, "already walled"
 				end
 			end
-			local cost = math.ceil(length * def.goldPerStud)
+			local cost = math.ceil(length * (def.goldPerStud or 0))
 			if team.gold < cost then
 				return false, "not enough resources"
 			end
 			team.gold -= cost
 			-- lookAt points -Z down the wall; a quarter turn lays the prefab's X along it
 			local cf = CFrame.lookAt((a.pos + b.pos) / 2, b.pos) * CFrame.Angles(0, math.pi / 2, 0)
-			site = createSite(teamId, typeId, cf, math.ceil(length * def.hpPerStud), length)
+			site = createSite(teamId, typeId, cf, math.ceil(length * (def.hpPerStud or 0)), length)
 			site.a, site.b, site.posts = a.pos, b.pos, { a, b }
 			table.insert(a.links, site)
 			table.insert(b.links, site)
@@ -1001,25 +1372,47 @@ function handlers.Build(teamId, cmd)
 			local cf = if typeof(yaw) == "number" and yaw == yaw and math.abs(yaw) < 100
 				then CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
 				else CFrame.lookAt(pos, pos + Vector3.new(teamId == 1 and 1 or -1, 0, 0))
-			site = createSite(teamId, typeId, cf, def.hp)
+			site = createSite(teamId, typeId, cf, def.hp or 1)
 		end
 	elseif site.kind ~= "Structure" or site.team ~= teamId or site.built ~= false then
 		return false, "bad site"
 	end
+	local siteId = (site :: Entity).id -- placed above, or validated
 	for _, u in ownUnits(teamId, cmd.unitIds) do
-		if u.def.role == "Miner" then -- a carried load is kept and banked after the job
-			u.order = { type = "Build", structure = site.id }
+		local o = u.order
+		if u.def.role ~= "Miner" then
+			continue
+		elseif not (cmd.queue == true and o and o.type == "Build") then -- a carried load is kept and banked after the job
+			u.order = { type = "Build", structure = siteId, next = {} }
+		elseif o.structure ~= siteId and not table.find(o.next, siteId) and #o.next < 24 then
+			table.insert(o.next, siteId) -- queue = true: build it after the jobs already held
 		end
 	end
-	return true, site.id
+	return true, siteId
 end
 
 -- Turn a finished Post into its upgrade (a Tower). It raises itself; walls stay attached.
-function handlers.Upgrade(teamId, cmd)
+function handlers.Upgrade(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
-	local s = typeof(cmd.structureId) == "number" and Sim.entities[cmd.structureId]
+	local s = entityAt(cmd.structureId)
+	if s and s.id == team.keepId then -- the keep's next tier: it raises itself and keeps fighting meanwhile
+		local nxt = Game.KeepTiers[team.tier + 1]
+		if not nxt then
+			return false, "keep fully upgraded"
+		elseif team.upgrade then
+			return false, "already upgrading"
+		elseif team.gold < nxt.gold or team.mana < nxt.mana then
+			return false, "not enough resources"
+		end
+		team.gold -= nxt.gold
+		team.mana -= nxt.mana
+		team.upgrade = { t = nxt.buildTime, total = nxt.buildTime }
+		dressKeep(s, team.tier + 1, true)
+		Net.Event:FireAllClients("KeepUpgrade", { team = teamId, tier = team.tier + 1, done = false, position = s.pos })
+		return true, s.id
+	end
 	local to = s and s.kind == "Structure" and s.team == teamId and s.built and s.sdef and s.sdef.upgradeTo
-	if not to then
+	if not s or not to then
 		return false, "bad structure"
 	end
 	local def = Game.Structures[to]
@@ -1027,7 +1420,7 @@ function handlers.Upgrade(teamId, cmd)
 		return false, "not enough resources"
 	end
 	team.gold -= def.gold
-	local up = createSite(teamId, to, CFrame.new(s.pos) * s.part.CFrame.Rotation, def.hp)
+	local up = createSite(teamId, to, CFrame.new(s.pos) * s.part.CFrame.Rotation, def.hp or 1)
 	up.selfBuild = true
 	up.links = s.links
 	for _, w in up.links do
@@ -1039,11 +1432,14 @@ function handlers.Upgrade(teamId, cmd)
 	return true, up.id
 end
 
-function handlers.Train(teamId, cmd)
+function handlers.Train(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
-	local def = typeof(cmd.unitType) == "string" and Units.Defs[cmd.unitType]
+	local def = if typeof(cmd.unitType) == "string" then Units.Defs[cmd.unitType] else nil
 	if not def or def.faction ~= team.def.faction then
 		return false, "bad unit"
+	end
+	if (def.tier or 1) > team.tier then
+		return false, `needs the {Game.KeepTiers[def.tier :: number].name} (keep tier {def.tier})`
 	end
 	if #team.queue >= Game.MaxQueue then
 		return false, "queue full"
@@ -1061,6 +1457,38 @@ function handlers.Train(teamId, cmd)
 	return true
 end
 
+-- Drop the queued unit at cmd.index (1 = the one in training) for a full refund.
+function handlers.CancelTrain(teamId: number, cmd: any): (boolean, any)
+	local team = Sim.teams[teamId]
+	local q = typeof(cmd.index) == "number" and team.queue[cmd.index]
+	if not q then
+		return false, "bad index"
+	end
+	local def = Units.Defs[q.typeId]
+	table.remove(team.queue, cmd.index)
+	team.gold += def.gold
+	team.mana += def.mana
+	team.pop -= def.pop
+	return true
+end
+
+-- Abandon an unfinished structure you placed: refunds the unbuilt share of its price (all of it
+-- before any work is done). Not for a tower rising from a post: that would take its walls with it.
+function handlers.CancelBuild(teamId: number, cmd: any): (boolean, any)
+	local s = entityAt(cmd.structureId)
+	if not s or s.kind ~= "Structure" or s.team ~= teamId or s.built ~= false or s.selfBuild then
+		return false, "bad site"
+	end
+	local cost = if s.sdef.link then math.ceil(dist(s.a, s.b) * (s.sdef.goldPerStud or 0)) else s.sdef.gold
+	Sim.teams[teamId].gold += math.floor(cost * (1 - s.progress))
+	kill(s)
+	return true
+end
+
+function handlers.Cast(teamId: number, cmd: any): (boolean, any) -- overseer powers: src/server/Powers.luau
+	return require(script.Parent.Powers).cast(Sim :: any, teamId, cmd) -- Powers types the slice of Sim it uses
+end
+
 -- The single entry point for players and AI. Returns ok, reason.
 function Sim.execute(teamId: number, cmd: any): (boolean, string?)
 	if not Sim.running or not Sim.teams[teamId] or typeof(cmd) ~= "table" then
@@ -1074,13 +1502,15 @@ function Sim.execute(teamId: number, cmd: any): (boolean, string?)
 end
 
 Sim.spawnUnit = spawnUnit
+Sim.damage, Sim.edgeDist, Sim.validPos = damage, edgeDist, validPos -- for Powers.luau
 
 -- map = { keeps = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
-function Sim.start(map)
+function Sim.start(map: { keeps: { [number]: BasePart }, resources: { { part: BasePart, def: Game.ResourceDef } } })
 	folders.Units = folder("Units", Workspace)
 	folders.Structures = folder("Structures", Workspace)
 	folders.Resources = folder("Resources", Workspace)
 	stateFolder = folder("MatchState", ReplicatedStorage)
+	stateFolder:SetAttribute("StartTime", Workspace:GetServerTimeNow()) -- for the HUD's match clock
 
 	for _, r in map.resources do
 		local e = register("Resource", nil, r.def.type, r.def.pos, 1, r.part)
@@ -1094,9 +1524,9 @@ function Sim.start(map)
 	end
 
 	for teamId, def in Game.Teams do
-		local team = {
+		local team: Team = {
 			id = teamId, def = def, gold = Game.Start.gold, mana = Game.Start.mana, pop = 0, popCap = Game.Start.popCap,
-			queue = {}, stance = "Defend", folder = folder("Team" .. teamId, stateFolder),
+			queue = {}, stance = "Defend", folder = folder("Team" .. teamId, stateFolder), tier = 1, keepId = 0, dropoffs = {},
 		}
 		team.folder:SetAttribute("Faction", def.faction)
 		Sim.teams[teamId] = team
@@ -1106,6 +1536,7 @@ function Sim.start(map)
 		keep.cooldown = 0
 		keep.garrison = {}
 		keep.part:SetAttribute("GarrisonCount", 0)
+		keep.part:SetAttribute("Tier", 1)
 		keep.part.Parent = folders.Structures
 		team.keepId = keep.id
 		team.dropoffs = { keep.id }
@@ -1119,6 +1550,12 @@ function Sim.start(map)
 			u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
 		end
 		syncTeam(team)
+	end
+
+	for _, def in Game.Wildkin.camps do
+		local camp: Camp = { def = def, pos = def.pos, members = {} }
+		table.insert(Sim.camps, camp)
+		spawnCamp(camp)
 	end
 
 	Sim.running = true

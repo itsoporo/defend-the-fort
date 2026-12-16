@@ -1,3 +1,4 @@
+--!strict
 -- What every unit looks like. Pure data: a new unit is one entry in Looks.Units.
 --
 -- A unit is a plain classic R6 character: the owner's rig (Looks.RigPath) IS the look. Identity comes
@@ -53,7 +54,8 @@ local v3 = Vector3.new
 local rad = math.rad
 
 local GOLD, STEEL, WOOD = rgb(217, 173, 66), rgb(166, 176, 186), rgb(120, 84, 52)
-local CRIMSON, BLACK, GREEN = rgb(158, 31, 36), rgb(20, 19, 23), rgb(120, 200, 60)
+local CRIMSON, BLACK = rgb(158, 31, 36), rgb(20, 19, 23)
+local IRON, ASH, BONE_G = rgb(64, 64, 70), rgb(150, 136, 112), rgb(214, 204, 172) -- Gravemark gear
 local HEAD, ARMS = rgb(150, 138, 122), rgb(42, 42, 47) -- grey-tan so the face reads; charcoal arms
 
 local function grip(tilt: number): CFrame
@@ -104,9 +106,17 @@ end
 local function cap(height: number, color: Color3, y: number, tilt: number?): Piece
 	return { on = "Head", shape = "Cylinder", size = v3(height, 1.1, 1.1), color = color, at = at(0, y, 0, 0, 0, 90 + (tilt or 0)) }
 end
+-- A caster's staff standing up from the fist, `length` long (its butt just below the hand), with a
+-- small glowing orb on top.
+local function staff(shaft: Color3, orb: Color3, length: number): { Piece }
+	return {
+		{ on = "RightArm", size = v3(0.26, length, 0.26), color = shaft, at = grip(90) * CFrame.new(0, length / 2 - 0.8, 0) },
+		{ on = "RightArm", shape = "Ball", size = v3(0.7, 0.7, 0.7), color = orb, neon = true, at = grip(90) * CFrame.new(0, length - 0.55, 0) },
+	}
+end
 -- Classic tool hold: the right arm straight out in front, the tool standing up from the fist.
-local TOOL_HOLD = { ra = math.pi / 2 }
-local BOW_HOLD = { la = math.pi / 2 }
+local TOOL_HOLD: { ra: number?, la: number? } = { ra = math.pi / 2 }
+local BOW_HOLD: { ra: number?, la: number? } = { la = math.pi / 2 }
 local function colors(torso: Color3, legs: Color3): Colors
 	return { head = HEAD, torso = torso, arms = ARMS, legs = legs }
 end
@@ -131,25 +141,36 @@ Looks.RigPath = { "Assets", "Models", "Units", "Rig" }
 Looks.TorsoShadow = true -- one shadow caster per unit; turn off if phones struggle
 
 -- Selection ring + anything else that is coloured by team rather than by gear.
-Looks.TeamColor = { [1] = rgb(80, 150, 255), [2] = rgb(230, 60, 60) }
+Looks.TeamColor = { [1] = rgb(80, 150, 255), [2] = rgb(230, 60, 60), [3] = rgb(240, 170, 40) } -- 3 = Wildkin amber
 
 -- Overlays, in WORLD studs. They grow with camera distance past `near` (up to `maxScale`) so they
 -- stay readable from 40-120 studs away.
 Looks.Overlay = { near = 40, maxScale = 3 }
 Looks.Ring = { radius = 0.9, thickness = 0.16 }
 Looks.PlayerRing = { radius = 3, thickness = 0.14, transparency = 0.55 } -- under the local player's ghost
+-- HP bars: clones of the owner's Assets.Templates.HealthBar (BillboardGui). Width = studs + px, so
+-- the bar shrinks up close but never below `px` at RTS distance. bar / name = pixel heights of the
+-- bar and of the name line above it. y = studs above the top of the unit / part.
 Looks.Bars = {
-	unit = { width = 1.6, height = 0.22, y = 0.75 }, -- y = above the top of the root part
-	-- structure bar: width = footprint * widthPerStud, clamped; y = above the top of the part
-	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, heightPerWidth = 0.1, y = 1.5 },
+	unit = { studs = 0.7, px = 34, bar = 6, name = 14, y = 0.25 },
+	-- structures: studs = footprint * widthPerStud, clamped; px = studs * pxPerStud. Keep / Tower: wider.
+	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 8, name = 16, y = 1 },
+	wide = { Keep = { studs = 9, px = 120, bar = 11 }, Tower = { studs = 5, px = 70, bar = 9 } },
+	tickEvery = 100, -- HP per tick mark (as the owner's HealthTagger); 1000 when that would be > maxTicks
+	maxTicks = 24,
 	build = rgb(120, 190, 255), -- fill colour while under construction (shows Progress, not HP)
 }
+
+-- Colours relative to the local player (the owner's HealthTagger ally green / enemy red; Wildkin amber):
+-- HP bar fills and the soft disc under every unit.
+Looks.Side = { own = rgb(23, 255, 11), enemy = rgb(255, 0, 76), wild = rgb(255, 176, 40) }
+Looks.Disc = { radius = 0.6, transparency = 0.5 } -- soft side-coloured disc under every unit
 
 -- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
 Looks.Carry = { size = v3(0.8, 1.1, 0.8), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
 
 -- One attack animation per `AttackTick`, chosen by Config.Units role. See Animations.luau.
-Looks.AttackByRole = { Miner = "Swing", Sword = "Swing", Spear = "Thrust", Archer = "Bow" }
+Looks.AttackByRole = { Miner = "Swing", Sword = "Swing", Spear = "Thrust", Archer = "Bow", Mage = "Swing", Healer = "Swing" }
 
 -- The owner's Studio models (not in the Rojo tree, may be absent). path is under ReplicatedStorage.
 --   axis = "long": the longest side becomes the tool's +Y, tip = the end further from the Handle part;
@@ -158,7 +179,7 @@ Looks.AttackByRole = { Miner = "Swing", Sword = "Swing", Spear = "Thrust", Arche
 Looks.Assets = {
 	Spear = { path = { "Assets", "Models", "Tools", "Spears", "Default" }, axis = "long", grip = 0.35 },
 	Shield = { path = { "Assets", "Models", "Tools", "Shields", "Default" }, axis = "thin" },
-}
+} :: { [string]: { path: { string }, axis: string, grip: number? } }
 
 Looks.Default = { colors = colors(rgb(90, 90, 96), rgb(50, 50, 56)), held = {} } :: Look -- unknown TypeId
 
@@ -196,37 +217,88 @@ local units: { [string]: Look } = {
 		hat = hat(v3(0.3, 0.7, 1), GOLD, 0.88),
 		held = join(spear(STEEL, GOLD), shield(rgb(43, 94, 168), GOLD)),
 	},
+	Lumen = { -- sky blue, ivory legs, ivory mitre, gold staff with a warm white orb
+		colors = colors(rgb(86, 142, 214), rgb(228, 218, 186)),
+		hat = hat(v3(0.8, 0.85, 0.3), rgb(245, 242, 230), 0.95),
+		stance = TOOL_HOLD,
+		held = staff(GOLD, rgb(255, 244, 190), 4.4),
+	},
+	Mender = { -- pale blue-white, mid-blue legs, floating gold halo, wooden staff with a mint orb
+		colors = colors(rgb(196, 214, 236), rgb(58, 98, 160)),
+		hat = cap(0.14, GOLD, 0.82),
+		stance = TOOL_HOLD,
+		held = staff(WOOD, rgb(150, 255, 180), 3.8),
+	},
 
-	-- The Gravemark: crimson torsos ------------------------------------------------------------
-	Thrall = { -- dull crimson rags, brown legs, crooked black head-wrap, crude mattock
-		colors = colors(rgb(122, 44, 44), rgb(80, 56, 42)),
+	-- The Gravemark: saturated crimson torsos, dark charcoal legs, gear in dark iron, ash wood and bone;
+	-- sickly green only as a small accent (the Hexer's orb).
+	Thrall = { -- dull crimson, charcoal legs, crooked black head-wrap, ash-and-iron mattock
+		colors = colors(rgb(139, 35, 35), rgb(46, 42, 44)),
 		hat = cap(0.32, BLACK, 0.58, 10),
 		carryAt = inHand,
 		stance = TOOL_HOLD,
 		held = {
-			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = BLACK, at = grip(90) * CFrame.new(0, 0.8, 0) },
-			{ on = "RightArm", size = v3(0.32, 0.5, 1.4), color = STEEL, at = grip(90) * CFrame.new(0, 1.9, -0.2) },
+			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = ASH, at = grip(90) * CFrame.new(0, 0.8, 0) },
+			{ on = "RightArm", size = v3(0.32, 0.5, 1.4), color = IRON, at = grip(90) * CFrame.new(0, 1.9, -0.2) },
 		},
 	},
-	Reaver = { -- faction crimson, near-black maroon legs, green crest fin, wide green cleaver
-		colors = colors(rgb(150, 34, 40), rgb(58, 18, 22)),
-		hat = hat(v3(0.3, 0.6, 1), GREEN, 0.85),
+	Reaver = { -- faction crimson, charcoal legs, bone crest fin, wide dark-iron cleaver
+		colors = colors(rgb(184, 29, 36), rgb(36, 34, 38)),
+		hat = hat(v3(0.3, 0.6, 1), BONE_G, 0.85),
 		stance = TOOL_HOLD,
 		held = {
-			{ on = "RightArm", size = v3(0.28, 0.9, 0.3), color = BLACK, at = grip(90) * CFrame.new(0, 0.2, 0) },
-			{ on = "RightArm", size = v3(0.26, 1.7, 0.8), color = GREEN, at = grip(90) * CFrame.new(0, 1.45, -0.15) },
+			{ on = "RightArm", size = v3(0.28, 0.9, 0.3), color = ASH, at = grip(90) * CFrame.new(0, 0.2, 0) },
+			{ on = "RightArm", size = v3(0.26, 1.7, 0.8), color = IRON, at = grip(90) * CFrame.new(0, 1.45, -0.15) },
 		},
 	},
-	Bonebow = { -- lighter crimson, dark olive legs, black pointed cowl tip, green bow
-		colors = colors(rgb(178, 58, 58), rgb(50, 56, 46)),
+	Bonebow = { -- lighter crimson, slate-charcoal legs, black pointed cowl tip, bone bow
+		colors = colors(rgb(200, 48, 52), rgb(50, 48, 54)),
 		hat = hat(v3(0.9, 0.7, 0.9), BLACK, 0.88, "Wedge"),
 		stance = BOW_HOLD,
-		held = bow(GREEN, 4),
+		held = bow(BONE_G, 4),
 	},
-	Dreadguard = { -- deep crimson, black-iron legs, flat black helm top, spear + shield
-		colors = colors(rgb(118, 22, 30), rgb(34, 32, 38)),
+	Dreadguard = { -- deep crimson, black-iron legs, flat black helm top, ash spear + crimson shield with iron trim
+		colors = colors(rgb(130, 24, 30), rgb(30, 30, 34)),
 		hat = cap(0.5, BLACK, 0.65),
-		held = join(spear(BLACK, GREEN), shield(CRIMSON, GREEN, rgb(225, 120, 120))),
+		held = join(spear(ASH, IRON), shield(CRIMSON, IRON, rgb(225, 120, 120))),
+	},
+	Hexer = { -- wine crimson, charcoal legs, tall crooked black hat, iron staff with a sickly green orb
+		colors = colors(rgb(150, 22, 48), rgb(32, 30, 34)),
+		hat = { on = "Head", shape = "Cylinder", size = v3(1, 0.8, 0.8), color = BLACK, at = at(0, 1, 0, 0, 0, 98) },
+		stance = TOOL_HOLD,
+		held = staff(IRON, rgb(140, 230, 70), 4.4),
+	},
+	Leech = { -- blood crimson, charcoal legs, bone skull-cap, bone staff with a blood-red orb
+		colors = colors(rgb(176, 30, 44), rgb(52, 46, 46)),
+		hat = hat(v3(0.95, 0.95, 0.95), BONE_G, 0.4, "Ball"),
+		stance = TOOL_HOLD,
+		held = staff(BONE_G, rgb(255, 50, 70), 3.6),
+	},
+}
+-- The Wildkin (neutral camps): moss torsos, bark-brown arms, bone or amber heads, bone gear.
+local MOSS, MOSS_DARK, BONE, AMBER, BARK = rgb(96, 128, 56), rgb(56, 76, 38), rgb(226, 214, 178), rgb(224, 150, 40), rgb(92, 64, 40)
+units.Gnasher = { -- small fast biter: moss, amber head, bone spine-crest, jagged bone knife
+	colors = { head = AMBER, torso = MOSS, arms = BARK, legs = MOSS_DARK },
+	hat = hat(v3(0.3, 0.55, 0.9), BONE, 0.82),
+	stance = TOOL_HOLD,
+	held = {
+		{ on = "RightArm", size = v3(0.28, 0.7, 0.3), color = BARK, at = grip(90) * CFrame.new(0, 0.15, 0) },
+		{ on = "RightArm", shape = "Wedge", size = v3(0.24, 1.5, 0.6), color = BONE, at = grip(90) * CFrame.new(0, 1.2, 0) },
+	},
+}
+units.Thornslinger = { -- light moss, bark legs, bone head, amber leaf-hood point, bone bow
+	colors = { head = BONE, torso = rgb(132, 162, 74), arms = BARK, legs = BARK },
+	hat = hat(v3(0.9, 0.7, 0.9), AMBER, 0.88, "Wedge"),
+	stance = BOW_HOLD,
+	held = bow(BONE, 3.8),
+}
+units.OldTusk = { -- the den boss (drawn 1.5x by Config scale): dark moss, bone head, amber horn, bone-knobbed club
+	colors = { head = BONE, torso = MOSS_DARK, arms = BARK, legs = rgb(60, 44, 30) },
+	hat = { on = "Head", shape = "Wedge", size = v3(0.4, 0.7, 0.7), color = AMBER, at = at(0, 0.85, 0) },
+	stance = TOOL_HOLD,
+	held = {
+		{ on = "RightArm", size = v3(0.4, 2.6, 0.4), color = BARK, at = grip(90) * CFrame.new(0, 1, 0) },
+		{ on = "RightArm", shape = "Ball", size = v3(1.1, 1.1, 1.1), color = BONE, at = grip(90) * CFrame.new(0, 2.4, 0) },
 	},
 }
 Looks.Units = units

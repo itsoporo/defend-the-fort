@@ -1,3 +1,4 @@
+--!strict
 -- Structure placement while BuildMode.current is set: translucent prefab ghosts under the pointer
 -- (green = the server would accept it, red = not) and the Build commands.
 -- Three gestures, by structure def: click to place; drag to lay a row (Stakes); link two posts (Wall).
@@ -76,16 +77,16 @@ local function postAt(screen: Vector3?): BasePart?
 	while part and part.Parent ~= structuresFolder do
 		part = part.Parent
 	end
-	local def = part and Game.Structures[part:GetAttribute("TypeId")]
+	local def = part and Game.Structures[part:GetAttribute("TypeId") :: string]
 	return if part and def and def.post and part:GetAttribute("Team") == team then part :: BasePart else nil
 end
 
 -- Same footprint rule as Sim's Build handler: nothing within def.radius of another footprint's edge.
-local function blocked(def, pos: Vector3): boolean
+local function blocked(def: Game.StructureDef, pos: Vector3): boolean
 	for _, folder in blockers do
 		for _, part in folder:GetChildren() do
 			if part:IsA("BasePart") then
-				local typeId = part:GetAttribute("TypeId")
+				local typeId = part:GetAttribute("TypeId") :: string
 				local other = Game.Structures[typeId]
 				local radius = if other then other.radius elseif typeId == "Keep" then Game.Keep.radius else Game.ResourceRadius
 				local centre = part.Position
@@ -102,7 +103,7 @@ local function blocked(def, pos: Vector3): boolean
 	return false
 end
 
-local function allowed(def, pos: Vector3): boolean
+local function allowed(def: Game.StructureDef, pos: Vector3): boolean
 	return math.abs(pos.X) <= Game.Map.halfLength
 		and math.abs(pos.Z) <= Game.Map.halfWidth
 		and flatDist(pos, Game.Teams[3 - team].keep) >= Game.BuildExclusion
@@ -110,7 +111,7 @@ local function allowed(def, pos: Vector3): boolean
 end
 
 -- A wall from the first post to the hovered post (or to the pointer while aiming): one ghost per tile.
-local function planLink(typeId: string, def): ({ Spot }, string?)
+local function planLink(typeId: string, def: Game.StructureDef): ({ Spot }, string?)
 	local hover = postAt(Build.pointer)
 	if first and first.Parent ~= structuresFolder then
 		first = nil -- destroyed, or upgraded into a new part
@@ -129,8 +130,8 @@ local function planLink(typeId: string, def): ({ Spot }, string?)
 	if length < 0.5 then
 		return {}, nil
 	end
-	local cost = math.ceil(length * def.goldPerStud)
-	local ok = length <= def.maxLength and (teamState:GetAttribute("Gold") or 0) >= cost
+	local cost = math.ceil(length * (def.goldPerStud or 0))
+	local ok = length <= (def.maxLength or 0) and (teamState:GetAttribute("Gold") :: number? or 0) >= cost
 	if ok and target then -- already walled?
 		for _, part in structuresFolder:GetChildren() do
 			if part:IsA("BasePart") and part:GetAttribute("TypeId") == typeId and flatDist(part.Position, (a + b) / 2) < 0.5 then
@@ -186,7 +187,7 @@ local function plan(): ({ Spot }, string?)
 		end
 	end
 	local heading = CFrame.Angles(0, yaw or -enemySide * math.pi / 2, 0)
-	local gold = teamState:GetAttribute("Gold") or 0
+	local gold = teamState:GetAttribute("Gold") :: number? or 0
 	local spots: { Spot } = {}
 	for i, pos in points do
 		local ok = gold >= def.gold and allowed(def, pos)
@@ -287,10 +288,10 @@ local function builders(): { number }
 		return miners
 	end
 	for _, unit in unitsFolder:GetChildren() do
-		local def = UnitDefs[unit:GetAttribute("TypeId")]
+		local def = UnitDefs[unit:GetAttribute("TypeId") :: string]
 		local state = unit:GetAttribute("State")
 		if unit:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" and #miners < 2 then
-			table.insert(miners, unit:GetAttribute("EntityId"))
+			table.insert(miners, unit:GetAttribute("EntityId") :: number)
 		end
 	end
 	return miners
@@ -315,10 +316,12 @@ function Build.place(): number
 		end
 	end
 	local miners = builders()
+	local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 	for i, cmd in cmds do
-		-- a unit holds one Build order at a time, so spread the miners over a row instead of
-		-- sending all of them to every segment (only the last would get built)
-		cmd.unitIds = if #cmds > 1 and #miners > 0 then { miners[(i - 1) % #miners + 1] } else miners
+		-- the crew raises a row piece by piece: the first job replaces what they were doing (Shift
+		-- queues it behind their current jobs instead), every later piece queues behind it
+		cmd.unitIds = miners
+		cmd.queue = shift or i > 1
 		Net.Command:FireServer(cmd)
 	end
 	return #cmds

@@ -1,5 +1,5 @@
 --!strict
--- Combat feedback: arrow volleys, melee sparks, death puffs, mining glints, power stubs.
+-- Combat feedback: arrow volleys, caster bolts and heals, melee sparks, death puffs, mining glints, power stubs.
 -- Inputs are the contract's events and attributes only (docs/CONTRACTS.md). No sound here.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,12 +15,26 @@ local MAX_ARROWS = 80 -- flying at once; extra volleys are not drawn
 local MAX_PER_VOLLEY = 12
 local PARKED = CFrame.new(0, -500, 0)
 local UP = Vector3.yAxis
-local DEFS = Units.Defs :: { [string]: { ranged: boolean? } }
+local DEFS = Units.Defs :: { [string]: { ranged: boolean?, bolt: string?, heal: number?, splash: number? } }
+local rgb = Color3.fromRGB
 
-type Arrow = { part: Part, from: Vector3, to: Vector3, t0: number, time: number, arc: number, spark: boolean }
+-- Shrine casters. A bolt is a glowing orb on a low arc that bursts where it lands:
+-- { effect, scale, tint, height above the ground }.
+-- Kept small so melee stays readable: the ring (14-stud sheet x 0.4) marks roughly the 4-stud splash.
+local BOLTS: { [string]: { color: Color3, burst: { { any } } } } = {
+	Bolt = { color = rgb(255, 240, 180), burst = { { "arcane_ring", 0.4, rgb(255, 214, 110), 0.1 }, { "crystal_glint", 1.2, rgb(255, 250, 220), 0.9 } } },
+	Hex = { color = rgb(150, 235, 80), burst = { { "arcane_ring", 0.4, rgb(120, 220, 60), 0.1 }, { "crystal_glint", 1.2, rgb(150, 255, 90), 0.9 } } },
+}
+local HEAL_COLOR, DRAIN_COLOR = rgb(150, 255, 180), rgb(255, 50, 70)
+local CAST_COLOR = { -- the glow at the staff head on each cast, matching UnitLooks' orbs
+	Lumen = rgb(255, 244, 190), Mender = HEAL_COLOR, Hexer = rgb(140, 230, 70), Leech = DRAIN_COLOR,
+} :: { [string]: Color3 }
+
+type Arrow = { part: Part, from: Vector3, to: Vector3, t0: number, time: number, arc: number, spark: boolean, bolt: string? }
 
 local arrows: { Arrow } = {}
 local freeParts: { Part } = {}
+local freeOrbs: { Part } = {}
 local moveParts: { BasePart } = {}
 local moveCFrames: { CFrame } = {}
 local rng = Random.new()
@@ -41,6 +55,15 @@ local function arrowPart(): Part
 	return part
 end
 
+local function orbPart(): Part
+	local part = arrowPart()
+	part.Name = "Bolt"
+	part.Shape = Enum.PartType.Ball
+	part.Size = Vector3.one * 0.7
+	part.Material = Enum.Material.Neon
+	return part
+end
+
 local function onProjectile(d: any)
 	local structures = Workspace:FindFirstChild("Structures")
 	local fromKeep = structures ~= nil and structures:FindFirstChild(tostring(d.from)) ~= nil
@@ -51,6 +74,18 @@ local function onProjectile(d: any)
 	end
 	local distance = (to - from).Magnitude
 	local now = os.clock()
+	local bolt = BOLTS[d.kind]
+	if bolt then
+		if #arrows < MAX_ARROWS then
+			local orb = table.remove(freeOrbs) or orbPart()
+			orb.Color = bolt.color
+			table.insert(arrows, {
+				part = orb, from = from, to = to, t0 = now, time = math.max(d.time or 0.1, 0.05),
+				arc = distance * 0.08, spark = true, bolt = d.kind,
+			})
+		end
+		return
+	end
 	for n = 1, math.min(d.count or 1, MAX_PER_VOLLEY) do
 		if #arrows >= MAX_ARROWS then
 			break
@@ -83,9 +118,18 @@ local function stepArrows()
 		table.insert(moveParts, a.part)
 		if k >= 1 then
 			table.insert(moveCFrames, PARKED) -- parked, not reparented: cheaper than Parent churn
-			table.insert(freeParts, a.part)
-			if a.spark then
-				Flipbook.emit("impact_spark", a.to)
+			local bolt = a.bolt and BOLTS[a.bolt]
+			if bolt then
+				table.insert(freeOrbs, a.part)
+				local ground = a.to - UP * 1.5
+				for _, fx in bolt.burst do
+					Flipbook.emit(fx[1], ground + UP * fx[4], { scale = fx[2], color = fx[3], transparency = 0.35 })
+				end
+			else
+				table.insert(freeParts, a.part)
+				if a.spark then
+					Flipbook.emit("impact_spark", a.to)
+				end
 			end
 			arrows[i] = arrows[#arrows]
 			arrows[#arrows] = nil
@@ -99,15 +143,58 @@ local function stepArrows()
 	Workspace:BulkMoveTo(moveParts, moveCFrames, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
+-- At most one small hit effect per 6-stud patch of ground every 0.15 s, so a big melee stays legible.
+local lastHit: { [number]: number } = {}
+local function crowded(pos: Vector3): boolean
+	local key = math.floor(pos.X / 6) * 4096 + math.floor(pos.Z / 6)
+	local now = os.clock()
+	if now - (lastHit[key] or 0) < 0.15 then
+		return true
+	end
+	lastHit[key] = now
+	return false
+end
+
+local function unitPos(id: number?): Vector3?
+	local units = Workspace:FindFirstChild("Units")
+	local part = units and id and units:FindFirstChild(tostring(id))
+	return if part and part:IsA("BasePart") then part.Position else nil
+end
+
+-- A healer's cast: a faint link from the staff (or the last ally in a chain) to the healed ally and
+-- motes on it. A Leech's link runs from its victim to itself, in blood red.
+local function onHeal(d: any)
+	local to, from = unitPos(d.to), unitPos(d.from)
+	local color = if d.drain then DRAIN_COLOR else HEAL_COLOR
+	if d.drain then
+		local victim = unitPos(d.drain)
+		if victim and from then
+			Flipbook.beam(victim + UP * 0.3, from + UP * 1.6, DRAIN_COLOR, 0.45)
+			Flipbook.emit("crystal_glint", victim + UP * 0.3, { scale = 0.5, color = DRAIN_COLOR })
+		end
+	elseif to and from then
+		Flipbook.beam(from + UP * 1.6, to + UP * 0.3, color, 0.4)
+	end
+	if to and (d.amount or 0) > 0 then
+		Flipbook.emit("heal_motes", to, { scale = 0.3, color = color, transparency = 0.2 })
+	end
+end
+
 local function watchUnit(unit: Instance)
 	if not unit:IsA("BasePart") then
 		return
 	end
 	-- the connection dies with the part when the server destroys it
 	unit:GetAttributeChangedSignal("AttackTick"):Connect(function()
-		local def = DEFS[unit:GetAttribute("TypeId") :: string]
-		if def and not def.ranged then
-			Flipbook.emit("impact_spark", unit.Position + unit.CFrame.LookVector * 1.8 + UP * 0.4)
+		local typeId = unit:GetAttribute("TypeId") :: string
+		local def = DEFS[typeId]
+		if def and (def.bolt or def.heal) then -- a flare at the staff head
+			Flipbook.emit("crystal_glint", unit.Position + unit.CFrame.LookVector * 1 + UP * 2, { scale = 0.5, color = CAST_COLOR[typeId] })
+		elseif def and not def.ranged then
+			local tip = unit.Position + unit.CFrame.LookVector * 1.4 + UP * 0.4
+			if not crowded(tip) then -- a small spark at the weapon tip, never a screenful
+				Flipbook.emit("impact_spark", tip, { scale = 0.33, life = 0.25 })
+			end
 		end
 	end)
 end
@@ -136,8 +223,14 @@ function Vfx.start()
 	Net.Event.OnClientEvent:Connect(function(name: string, data: any)
 		if name == "Projectile" then
 			onProjectile(data)
+		elseif name == "Heal" then
+			onHeal(data)
 		elseif name == "Death" then
-			Flipbook.emit("dust_puff", data.position + UP, { scale = if data.kind == "Structure" then 5 else 1 })
+			if data.kind == "Structure" then -- big dust only for collapses
+				Flipbook.emit("dust_puff", data.position + UP, { scale = 5 })
+			elseif not crowded(data.position) then
+				Flipbook.emit("dust_puff", data.position + UP * 0.5, { scale = 0.28, transparency = 0.5 })
+			end
 		end
 	end)
 	RunService.PreRender:Connect(stepArrows)

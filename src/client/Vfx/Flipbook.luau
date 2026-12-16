@@ -16,6 +16,8 @@ export type Opts = {
 	scale: number?, -- size multiplier
 	color: Color3?, -- tint
 	always: boolean?, -- ignore the camera cull and the emitter cap (rare, important effects)
+	transparency: number?, -- starting see-through, 0..1 (uploaded sheets only)
+	life: number?, -- shorter than the sheet's lifetime cuts it early (uploaded sheets only)
 }
 
 local MAX_ACTIVE = 40 -- emitters alive at once; extra effects are dropped
@@ -159,6 +161,15 @@ function Flipbook.ring(position: Vector3, radius: number, duration: number, colo
 	flash(Enum.PartType.Cylinder, cframe, Vector3.new(0.1, radius * 0.5, radius * 0.5), Vector3.new(0.1, radius * 2, radius * 2), color or VIOLET, duration)
 end
 
+-- Thin neon streak from a to b that thins and fades over `duration` (heal links, drains).
+function Flipbook.beam(a: Vector3, b: Vector3, color: Color3, duration: number)
+	local length = (b - a).Magnitude
+	if length < 0.1 or not (Flipbook.visible(a) or Flipbook.visible(b)) then
+		return
+	end
+	flash(Enum.PartType.Block, CFrame.lookAt((a + b) / 2, b), Vector3.new(0.22, 0.22, length), Vector3.new(0.05, 0.05, length), color, duration)
+end
+
 function Flipbook.emit(name: string, position: Vector3, opts: Opts?)
 	local def = Manifest[name]
 	if not def then
@@ -195,6 +206,8 @@ function Flipbook.emit(name: string, position: Vector3, opts: Opts?)
 		entry.attachment.WorldPosition = position + Vector3.new(0, if FLAT[name] then 0.15 else size * (FOOT[name] or 0), 0)
 		emitter.Size = NumberSequence.new(size)
 		emitter.Color = ColorSequence.new(if opts and opts.color then opts.color else Color3.new(1, 1, 1))
+		emitter.Transparency = NumberSequence.new(if opts and opts.transparency then opts.transparency else 0)
+		emitter.Lifetime = NumberRange.new(if opts and opts.life then opts.life else def.lifetime)
 		emitter:Emit(1)
 	else
 		local look = FALLBACK[name]

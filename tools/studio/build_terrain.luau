@@ -6,11 +6,22 @@ local M = Enum.Material
 local LX, LZ = 236, 62 -- playable half extents (Config.Game.Map plus a margin)
 local X0, X1, Z0, Z1, Y0, Y1 = -336, 336, -216, 216, -24, 120
 local KEEPS = { Vector3.new(-200, 0, 0), Vector3.new(200, 0, 0) }
-local NODES = { { -170, 34 }, { -170, -34 }, { -150, -48 }, { 170, 34 }, { 170, -34 }, { 150, 48 }, { 0, 26 }, { 0, -26 }, { 0, 0 } }
+-- { x, z, isGold }: Config.Game.Resources
+local NODES = { { -170, 34, true }, { -170, -34, true }, { -150, -48 }, { 170, 34, true }, { 170, -34, true }, { 150, 48 }, { 0, 26, true }, { 0, -26, true }, { 0, 0 } }
 
 local function smooth(a, b, x)
 	local t = math.clamp((x - a) / (b - a), 0, 1)
 	return t * t * (3 - 2 * t)
+end
+
+-- road centre line: a gentle S that crosses z = 0 at both keeps and at the Heart (x = 0, +-100, +-200)
+local function roadZ(x: number): number
+	return 6 * math.sin(math.pi * x / 100) + 1.2 * math.noise(x / 23, 0.3, 2.2)
+end
+
+-- per-voxel dither in [0, 1) for feathered material edges
+local function hash(x: number, z: number): number
+	return (math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1
 end
 
 local function height(x, z)
@@ -50,9 +61,16 @@ for cx = X0, X1 - 1, 48 do
 			local slope = math.sqrt(hx * hx + hz * hz) / 4
 			local top
 			if d <= 0 then
-				-- LeafyGrass has no grass blades: units are under 2 studs tall and must stay readable
-				local road = math.abs(z - 9 * math.sin(x / 46) - 4 * math.sin(x / 17)) - 5 - 2.5 * math.noise(x / 12, z / 12, 5)
-				top = road < 0 and M.Ground or (road < 2.5 and M.Mud or M.LeafyGrass)
+				-- LeafyGrass has no grass blades: units are under 2 studs tall and must stay readable.
+				-- One packed-dirt road (Ground) from keep to keep, ~11 studs wide, its edge dithered so
+				-- the voxel blend feathers it. No rock or slate anywhere on the lane floor.
+				top = M.LeafyGrass
+				if math.abs(x) <= 206 then
+					local rd = math.abs(z - roadZ(x))
+					if rd < 4.5 or (rd < 7.5 and hash(x, z) < (7.5 - rd) / 3) then
+						top = M.Ground
+					end
+				end
 				if math.abs(z) > LZ + 2 then
 					top = M.Grass
 				end
@@ -60,18 +78,15 @@ for cx = X0, X1 - 1, 48 do
 					local kd = math.sqrt((x - k.X) ^ 2 + (z - k.Z) ^ 2)
 					if kd < 24 + 3 * math.noise(x / 7, z / 7, 8) then
 						top = M.Cobblestone
-					elseif kd < 30 and top == M.LeafyGrass then
+					elseif kd < 30 and top == M.LeafyGrass and hash(x, z) < (30 - kd) / 6 then
 						top = M.Ground
 					end
 				end
-				for _, n in NODES do
+				for _, n in NODES do -- miners have worn the ground bare around each gold vein
 					local nd = math.sqrt((x - n[1]) ^ 2 + (z - n[2]) ^ 2)
-					if nd < 7 + 2 * math.noise(x / 5, z / 5, 4) then
-						top = M.Slate
+					if n[3] and nd < 4 + 2 * hash(x, z) then
+						top = M.Ground
 					end
-				end
-				if math.abs(x) < 34 and top ~= M.Slate and math.noise(x / 18, z / 18, 6.6) > 0.1 then
-					top = M.Rock -- the contested Heart is scarred ground
 				end
 			elseif h > 76 + 8 * math.noise(x / 20, z / 20, 7) then
 				top = slope > 1.5 and M.Rock or M.Snow
@@ -80,7 +95,7 @@ for cx = X0, X1 - 1, 48 do
 			elseif h > 52 then
 				top = M.Slate
 			elseif slope > 0.95 then
-				top = M.Ground
+				top = M.Mud -- soft band between the rock faces and the grass; Ground is kept for the road
 			else
 				top = M.Grass
 			end
@@ -89,7 +104,8 @@ for cx = X0, X1 - 1, 48 do
 				local o = math.clamp((h - yc) / 4, 0, 1) -- the surface sits half a voxel above the last full one
 				if o > 0 then
 					occ[ix][iy][iz] = o
-					mats[ix][iy][iz] = (h - yc) < 6 and top or M.Rock
+					-- two voxels deep: a half-full surface voxel lets the one below show through the blend
+					mats[ix][iy][iz] = (h - yc) < 10 and top or M.Rock
 				end
 			end
 		end
@@ -100,7 +116,7 @@ end
 
 -- painterly palette and light: the sun travels down the valley, so the mountains never shade the lane
 for m, c in {
-	[M.Grass] = Color3.fromRGB(104, 142, 62), [M.LeafyGrass] = Color3.fromRGB(92, 132, 58), [M.Ground] = Color3.fromRGB(128, 100, 70),
+	[M.Grass] = Color3.fromRGB(104, 142, 62), [M.LeafyGrass] = Color3.fromRGB(92, 132, 58), [M.Ground] = Color3.fromRGB(136, 108, 76),
 	[M.Mud] = Color3.fromRGB(96, 78, 58), [M.Rock] = Color3.fromRGB(112, 108, 104), [M.Slate] = Color3.fromRGB(88, 92, 100),
 	[M.Cobblestone] = Color3.fromRGB(140, 134, 124), [M.Snow] = Color3.fromRGB(236, 240, 246),
 } do

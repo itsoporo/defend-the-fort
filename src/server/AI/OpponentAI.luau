@@ -1,3 +1,4 @@
+--!strict
 -- Computer opponent. Strategy only: reads Sim state and acts through Sim.execute with the same
 -- commands a player has. Unit micro is the Sim's job. Contract: docs/CONTRACTS.md "Server API".
 -- States: BuildUp -> Attack (stage outside keep arrow range, then siege) -> Regroup -> BuildUp;
@@ -12,6 +13,23 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
 local Brain = require(script.Parent.Brain)
+local SimModule = require(script.Parent.Parent.Sim) -- for its types; the live Sim is passed to start()
+
+type Entity = SimModule.Entity
+type SimApi = typeof(SimModule)
+type Difficulty = {
+	interval: number, maxMiners: number, minerEvery: number, attackValue: number, siegeValue: number,
+	margin: number, reaction: number, counter: number, incomeMult: number,
+	fort: { after: number, stakeSpan: number, postSpan: number, towers: number, builders: number, rebuild: boolean, outpost: boolean },
+}
+type Plan = { stakes: { Vector3 }, posts: { Vector3 }, towers: { number }, hold: Vector3 }
+type AI = {
+	Sim: SimApi, teamId: number, d: Difficulty, byRole: { [string]: string },
+	state: string, stateAt: number, startAt: number, siege: boolean, wantMana: boolean,
+	since: { [string]: number? }, alive: boolean, forward: number, plan: Plan, dead: { [string]: boolean? },
+	defBudget: number, lastGold: number, pressedUntil: number, saving: boolean, manaGoal: number,
+	progressAt: number, best: number?, focusId: number?,
+}
 
 local OpponentAI = {}
 
@@ -35,10 +53,12 @@ OpponentAI.Difficulty = {
 	-- incomeMult is the ONLY cheat, applied through Sim.setIncomeMult.
 	Brutal = { interval = 0.5, maxMiners = 9, minerEvery = 22, attackValue = 1000, siegeValue = 1900, margin = 1.1, reaction = 0, counter = 1, incomeMult = 1.25,
 		fort = { after = 45, stakeSpan = FULL, postSpan = FULL, towers = 2, builders = 3, rebuild = true, outpost = true } },
-}
+} :: { [string]: Difficulty }
 
 local T = {
-	base = { Sword = 1, Archer = 0.9, Spear = 0.8 }, -- composition weights with no enemy in sight
+	base = { Sword = 1, Archer = 0.9, Spear = 0.8, Mage = 0.7 }, -- composition weights with no enemy in sight
+	fightersPerHealer = 5, -- one healer per this many other army units...
+	maxHealers = 3, -- ...up to this many
 	defendRadius = 60, -- enemies this close to the own keep trigger Defend
 	lineRadius = 32, -- ...or this close to the army's post behind the defence line (stakes are 14 ahead of it)
 	homeRadius = 100, -- "home" nodes and miners: within this of the own keep
@@ -68,9 +88,19 @@ local T = {
 	outpostBack = 10, -- Outpost this far on the own side of the centre crystal
 	stall = 20, -- siege making no ground for this long: focus one piece of the wall in the way
 	breachRadius = 35,
+	-- Wildkin dens (Sim.camps): a node with a den member this close is not mined; in BuildUp an army
+	-- worth clearRatio x a den's value (and at least clearMin units) clears the nearest den first.
+	wildSafe = 20,
+	clearRatio = 2,
+	clearMin = 5,
+	-- Keep tiers: upgrade once the population is within tierPopGap of the cap, or after
+	-- tierAfter[current tier] seconds; meanwhile training pauses (except when defending) to save up.
+	tierPopGap = 4,
+	tierAfter = { 300, 540 },
+	tierReserve = 100, -- gold kept back on top of the price
 }
 
-local function near(units: { any }, pos: Vector3, radius: number): { any }
+local function near(units: { Entity }, pos: Vector3, radius: number): { Entity }
 	local out = {}
 	for _, u in units do
 		if (u.pos - pos).Magnitude <= radius then
@@ -80,7 +110,7 @@ local function near(units: { any }, pos: Vector3, radius: number): { any }
 	return out
 end
 
-local function ids(units: { any }): { number }
+local function ids(units: { Entity }): { number }
 	local out = {}
 	for i, u in units do
 		out[i] = u.id
@@ -89,7 +119,7 @@ local function ids(units: { any }): { number }
 end
 
 -- Distance to a structure's footprint centre line: walls are segments (a .. b), the rest points.
-local function reach(pos: Vector3, s: any): number
+local function reach(pos: Vector3, s: Entity): number
 	if not s.a then
 		return (s.pos - pos).Magnitude
 	end
@@ -98,16 +128,17 @@ local function reach(pos: Vector3, s: any): number
 end
 
 -- True once `active` has held for the difficulty's reaction delay.
-local function sustained(ai: any, key: string, active: boolean, now: number): boolean
+local function sustained(ai: AI, key: string, active: boolean, now: number): boolean
 	if not active then
 		ai.since[key] = nil
 		return false
 	end
-	ai.since[key] = ai.since[key] or now
-	return now - ai.since[key] >= ai.d.reaction
+	local since = ai.since[key] or now
+	ai.since[key] = since
+	return now - since >= ai.d.reaction
 end
 
-local function tick(ai: any)
+local function tick(ai: AI)
 	local Sim, teamId, d = ai.Sim, ai.teamId, ai.d
 	local team = Sim.teams[teamId]
 	local keep = Sim.entities[team.keepId]
@@ -123,8 +154,8 @@ local function tick(ai: any)
 	end
 
 	-- Read the world --------------------------------------------------------------------------
-	local miners, army, field, foes = {}, {}, {}, {}
-	local pending = {} -- [structureId] = units on their way in
+	local miners: { Entity }, army: { Entity }, field: { Entity }, foes: { Entity } = {}, {}, {}, {}
+	local pending: { [number]: number } = {} -- [structureId] = units on their way in
 	local builders = 0
 	for _, u in Sim.unitsOf(teamId) do
 		local o = u.order
@@ -147,7 +178,7 @@ local function tick(ai: any)
 			table.insert(foes, u)
 		end
 	end
-	local works, barriers = {}, {} -- own built/unbuilt structures (not the keep); finished enemy blockers
+	local works: { Entity }, barriers: { Entity } = {}, {} -- own built/unbuilt structures (not the keep); finished enemy blockers
 	for _, e in Sim.entities do
 		if e.kind == "Structure" and e.sdef then
 			if e.team == teamId then
@@ -157,13 +188,26 @@ local function tick(ai: any)
 			end
 		end
 	end
-	local threats = {} -- enemies at the keep, or at the defence line once there is one to hold
+	local threats: { Entity } = {} -- enemies at the keep, or at the defence line once there is one to hold
 	for _, u in foes do
 		if (u.pos - keep.pos).Magnitude <= T.defendRadius or (#works > 0 and (u.pos - ai.plan.hold).Magnitude <= T.lineRadius) then
 			table.insert(threats, u)
 		end
 	end
 	local ownValue, foeValue = Brain.armyValue(army), Brain.armyValue(foes)
+	local wild, den, denValue = {}, nil, 0 -- Wildkin den members; the nearest den still standing
+	for _, camp in Sim.camps or {} do
+		local alive = {}
+		for _, m in camp.members do
+			if Sim.entities[m.id] == m then
+				table.insert(alive, m)
+				table.insert(wild, m)
+			end
+		end
+		if #alive > 0 and (not den or (camp.pos - keep.pos).Magnitude < (den.pos - keep.pos).Magnitude) then
+			den, denValue = camp, Brain.armyValue(alive)
+		end
+	end
 	local alarmed = sustained(ai, "threat", #threats > 0, now)
 	local popCapped = team.pop >= team.popCap - 1
 
@@ -211,6 +255,8 @@ local function tick(ai: any)
 	elseif state == "Attack" then
 		local K = Game.Keep
 		objective = enemyKeepPos + (home.keep - enemyKeepPos).Unit * (K.range + K.radius + T.stageMargin)
+	elseif state == "BuildUp" and den and #field >= T.clearMin and ownValue >= T.clearRatio * denValue then
+		objective = den.pos -- clear a den for its bounty and the rich vein; strays walk back after
 	end
 
 	-- Towers: man them when on the back foot, empty them to attack ----------------------------------
@@ -224,7 +270,7 @@ local function tick(ai: any)
 				exec({ type = "Ungarrison", structureId = s.id })
 			end
 		elseif state == "Defend" or state == "Regroup" then
-			local room = s.sdef.capacity - #s.garrison - (pending[s.id] or 0)
+			local room = (s.sdef.capacity or 0) - #s.garrison - (pending[s.id] or 0)
 			local group = {}
 			for _, u in field do
 				if #group >= room then
@@ -242,7 +288,7 @@ local function tick(ai: any)
 
 	-- Keep: garrison and release ----------------------------------------------------------------
 	local free = Game.Keep.capacity - #keep.garrison - (pending[keep.id] or 0)
-	local function garrison(units: { any })
+	local function garrison(units: { Entity })
 		local group = {}
 		for _, u in units do
 			if free <= 0 then
@@ -259,7 +305,7 @@ local function tick(ai: any)
 	end
 
 	if alarmed and #near(threats, keep.pos, Game.Keep.range + Game.Keep.radius) > 0 then
-		local archers = {} -- garrisoned archers add their arrows to the keep's volley
+		local archers: { Entity } = {} -- garrisoned archers add their arrows to the keep's volley
 		for _, u in near(field, keep.pos, T.defendRadius) do
 			if u.def.ranged then
 				table.insert(archers, u)
@@ -268,7 +314,7 @@ local function tick(ai: any)
 		garrison(archers)
 	end
 	if state ~= "Attack" then
-		local hurt = {}
+		local hurt: { Entity } = {}
 		for _, u in field do
 			if u.hp < T.hurt * u.maxHp and (state == "Regroup" or (u.pos - keep.pos).Magnitude <= T.defendRadius) then
 				table.insert(hurt, u)
@@ -277,7 +323,7 @@ local function tick(ai: any)
 		garrison(hurt)
 	end
 
-	local raided, idle, goldM, manaM = {}, {}, {}, {}
+	local raided: { Entity }, idle: { Entity }, goldM: { Entity }, manaM: { Entity } = {}, {}, {}, {}
 	for _, m in miners do
 		local o = m.order
 		if m.garrisonedIn or (o and o.type == "Garrison") then
@@ -293,10 +339,10 @@ local function tick(ai: any)
 	end
 
 	-- Nearest node to the keep with no enemy on it.
-	local function safeNode(resType: string, rich: boolean?): any
+	local function safeNode(resType: string, rich: boolean?): Entity?
 		local best, bestD
 		for _, r in Sim.resources() do
-			if r.resType == resType and r.amount > 0 and (not rich or r.rich) and #near(foes, r.pos, T.nodeSafe) == 0 then
+			if r.resType == resType and r.amount > 0 and (not rich or r.rich) and #near(foes, r.pos, T.nodeSafe) == 0 and #near(wild, r.pos, T.wildSafe) == 0 then
 				local dd = (r.pos - keep.pos).Magnitude
 				if not bestD or dd < bestD then
 					best, bestD = r, dd
@@ -344,17 +390,17 @@ local function tick(ai: any)
 		exec({ type = "Gather", unitIds = ids(idle), resourceId = goldNode.id })
 	end
 
-	local wantMana = ai.wantMana and team.mana < T.manaReserve and math.max(1, #miners // 4) or 0
+	local wantMana = (ai.wantMana or ai.manaGoal > 0) and team.mana < math.max(T.manaReserve, ai.manaGoal) and math.max(1, #miners // 4) or 0
 	if #manaM < wantMana and #goldM > 1 then
 		local node = safeNode("Mana")
 		if node then
-			exec({ type = "Gather", unitIds = { table.remove(goldM).id }, resourceId = node.id })
+			exec({ type = "Gather", unitIds = { (table.remove(goldM) :: Entity).id }, resourceId = node.id })
 		end
 	elseif #manaM > wantMana and goldNode then
 		exec({ type = "Gather", unitIds = { manaM[1].id }, resourceId = goldNode.id })
 	end
 
-	local homeGold, atMid, homeMiner, outpost = 0, 0, nil, nil
+	local homeGold, atMid, homeMiner: Entity?, outpost: Entity? = 0, 0, nil, nil
 	for _, r in near(Sim.resources(), keep.pos, T.homeRadius) do
 		if r.resType == "Gold" then
 			homeGold += r.amount
@@ -396,13 +442,13 @@ local function tick(ai: any)
 			return
 		end
 		local function buildersFor(pos: Vector3): { number }
-			local hands = {}
+			local hands: { Entity } = {}
 			for _, m in miners do
 				if not m.garrisonedIn and (not m.order or m.order.type == "Gather") then
 					table.insert(hands, m)
 				end
 			end
-			table.sort(hands, function(a, b)
+			table.sort(hands, function(a: Entity, b: Entity)
 				local da, db = (a.pos - pos).Magnitude, (b.pos - pos).Magnitude
 				return if da ~= db then da < db else a.id < b.id
 			end)
@@ -416,7 +462,7 @@ local function tick(ai: any)
 				return
 			end
 		end
-		local function at(pos: Vector3): any
+		local function at(pos: Vector3): Entity?
 			for _, s in works do
 				if (s.pos - pos).Magnitude < 1 then
 					return s
@@ -458,7 +504,7 @@ local function tick(ai: any)
 				return
 			end
 		end
-		local posts = {}
+		local posts: { Entity? } = {}
 		for i, pos in plan.posts do
 			posts[i] = at(pos)
 			if not posts[i] and place("P" .. i, S.Post.gold, pos, { type = "Build", structureType = "Post", position = pos }) then
@@ -472,7 +518,7 @@ local function tick(ai: any)
 				walled = walled or w.posts[1] == b or w.posts[2] == b
 			end
 			if a and b and not walled then
-				local cost = math.ceil((a.pos - b.pos).Magnitude * S.Wall.goldPerStud)
+				local cost = math.ceil((a.pos - b.pos).Magnitude * (S.Wall.goldPerStud or 0))
 				if place("W" .. i, cost, (a.pos + b.pos) / 2, { type = "Build", structureType = "Wall", fromId = a.id, toId = b.id }) then
 					return
 				end
@@ -487,9 +533,26 @@ local function tick(ai: any)
 	end
 	fortify()
 
+	-- Keep tier --------------------------------------------------------------------------------------
+	local nextTier = Game.KeepTiers[team.tier + 1]
+	ai.saving = false
+	ai.manaGoal = 0
+	if nextTier and not team.upgrade and state ~= "Defend" and #threats == 0
+		and (team.pop >= team.popCap - T.tierPopGap or now - ai.startAt >= T.tierAfter[team.tier]) then
+		ai.manaGoal = nextTier.mana -- miners go to mana until it is there
+		if team.gold >= nextTier.gold + T.tierReserve and team.mana >= nextTier.mana then
+			exec({ type = "Upgrade", structureId = keep.id })
+		else
+			ai.saving = true
+		end
+	end
+
 	-- Training ----------------------------------------------------------------------------------
 	local minerCount = #miners
-	local planned = table.clone(army) -- queued units count towards the mix
+	local planned: { { def: Units.UnitDef } } = {} -- the army plus the queue: queued units count towards the mix
+	for _, u in army do
+		table.insert(planned, u)
+	end
 	for _, q in team.queue do
 		local def = Units.Defs[q.typeId]
 		if def.role == "Miner" then
@@ -501,22 +564,48 @@ local function tick(ai: any)
 	local minerTarget = math.min(d.maxMiners, Game.Start.miners + 1 + math.floor((now - ai.startAt) / d.minerEvery))
 	local urgent = state == "Defend"
 	local enemyShares = Brain.roleShares(foes)
+	-- Only roles the Keep tier unlocks; healers are added by ratio below instead of by matchup.
+	local stateFolder = ReplicatedStorage:FindFirstChild("MatchState")
+	local teamFolder = stateFolder and stateFolder:FindFirstChild("Team" .. ai.teamId)
+	local keepTier: number = teamFolder and teamFolder:GetAttribute("KeepTier") :: number? or 1
+	local base: { [string]: number } = {}
+	for role, weight in T.base :: { [string]: number } do
+		local def = ai.byRole[role] and Units.Defs[ai.byRole[role]]
+		if def and (def.tier or 1) <= keepTier then
+			base[role] = weight
+		end
+	end
+	local healerDef = ai.byRole.Healer and Units.Defs[ai.byRole.Healer]
+	local healers = 0
+	for _, u in planned do
+		healers += if u.def.heal then 1 else 0
+	end
 	for _ = 1, Game.MaxQueue do
+		if ai.saving and not urgent then
+			break -- saving for the keep tier
+		end
 		if #team.queue >= (team.gold > T.richGold and Game.MaxQueue or 2) then
 			break
 		end
 		local typeId
+		local wantHealer = healerDef and (healerDef.tier or 1) <= keepTier and not urgent
+			and healers < math.min(T.maxHealers, (#planned - healers) // T.fightersPerHealer)
 		if minerCount < minerTarget and not urgent then
 			typeId = ai.byRole.Miner
+		elseif wantHealer and healerDef.mana <= team.mana then
+			typeId = ai.byRole.Healer
 		else
+			if wantHealer then
+				ai.wantMana = true
+			end
 			local ownShares = Brain.roleShares(planned)
-			local wanted = Brain.pickRole(T.base, Units.Counters, enemyShares, ownShares, d.counter)
+			local wanted = Brain.pickRole(base, Units.Counters, enemyShares, ownShares, d.counter)
 			if wanted and Units.Defs[ai.byRole[wanted]].mana > 0 then
 				ai.wantMana = true -- miners are sent to mana from the next tick
 			end
 			-- Train the best role mana allows now; when defending, the best one affordable at all.
 			local allowed = {}
-			for role, weight in T.base do
+			for role, weight in base do
 				local def = ai.byRole[role] and Units.Defs[ai.byRole[role]]
 				if def and def.mana <= team.mana and (not urgent or def.gold <= team.gold) then
 					allowed[role] = weight
@@ -532,7 +621,8 @@ local function tick(ai: any)
 		if typeId == ai.byRole.Miner then
 			minerCount += 1
 		else
-			table.insert(planned, { def = Units.Defs[typeId] })
+			healers += if typeId == ai.byRole.Healer then 1 else 0
+			table.insert(planned, { def = Units.Defs[typeId :: string] })
 		end
 	end
 
@@ -584,7 +674,7 @@ local function tick(ai: any)
 	-- Candidates: blocking pieces near the army, plus the posts of those walls (a post takes its
 	-- walls down with it). Only what is about as close as the closest counts, since anything
 	-- farther stands behind another barrier; among those, the one with the least health.
-	local cands, minD = {}, math.huge
+	local cands: { { s: Entity, d: number } }, minD = {}, math.huge
 	local function add(s: any)
 		local dd = reach(centre, s)
 		if dd <= T.breachRadius then
@@ -610,10 +700,10 @@ local function tick(ai: any)
 	end
 end
 
-function OpponentAI.start(Sim: any, teamId: number, difficulty: string?): () -> ()
+function OpponentAI.start(Sim: SimApi, teamId: number, difficulty: string?): () -> ()
 	local d = OpponentAI.Difficulty[difficulty or "Normal"] or OpponentAI.Difficulty.Normal
 	local home = Game.Teams[teamId]
-	local byRole = {}
+	local byRole: { [string]: string } = {}
 	for _, typeId in Units.Roster[home.faction] do
 		byRole[Units.Defs[typeId].role] = typeId
 	end
@@ -622,25 +712,25 @@ function OpponentAI.start(Sim: any, teamId: number, difficulty: string?): () -> 
 	line.stakeSpan, line.postSpan, line.towers = d.fort.stakeSpan, d.fort.postSpan, d.fort.towers
 	line.halfWidth, line.halfLength = Game.Map.halfWidth, Game.Map.halfLength
 	local now = os.clock()
-	local ai = {
+	local ai: AI = {
 		Sim = Sim, teamId = teamId, d = d, byRole = byRole,
 		state = "BuildUp", stateAt = now, startAt = now,
 		siege = false, wantMana = false, since = {}, alive = true,
-		forward = forward, plan = Brain.planLine(home.rally, forward, line),
+		forward = forward, plan = Brain.planLine(home.rally, forward, line) :: Plan,
 		dead = {}, -- [plan slot key] = true: never (re)build that piece
-		defBudget = 0, lastGold = Sim.teams[teamId].gold, pressedUntil = 0,
+		defBudget = 0, lastGold = Sim.teams[teamId].gold, pressedUntil = 0, saving = false, manaGoal = 0,
 		progressAt = now, best = nil :: number?, focusId = nil :: number?,
 	}
 	if d.incomeMult ~= 1 and Sim.setIncomeMult then
 		Sim.setIncomeMult(teamId, d.incomeMult)
 	end
 
-	local warned = {}
+	local warned: { [string]: boolean } = {}
 	task.spawn(function()
 		while ai.alive and Sim.running do
 			local ok, err = pcall(tick, ai)
-			if not ok and not warned[err] then
-				warned[err] = true
+			if not ok and not warned[tostring(err)] then
+				warned[tostring(err)] = true
 				warn(`[OpponentAI team {teamId}] {err}`)
 			end
 			ai.lastGold = Sim.teams[teamId].gold -- only the AI spends this team's gold: the rise until next tick is income

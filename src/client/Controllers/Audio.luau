@@ -1,3 +1,4 @@
+--!strict
 -- Sound. Everything is authored in ReplicatedStorage.Assets.Audio (new Audio API: AudioPlayer ->
 -- Wire -> AudioEmitter / AudioDeviceOutput); this controller only clones and plays.
 --   Flat.<Name>   AudioPlayer wired to the speakers (music, ambience, UI)
@@ -57,8 +58,10 @@ local function watchUnit(part: Instance)
 		return
 	end
 	part:GetAttributeChangedSignal("AttackTick"):Connect(function()
-		local def = Units.Defs[part:GetAttribute("TypeId")]
-		if def and not def.ranged then -- arrows are heard on the Projectile event
+		local def: any = Units.Defs[part:GetAttribute("TypeId") :: string]
+		if def and (def.bolt or def.heal) then -- Shrine casters
+			play3d(if def.bolt then "Cast" else "Heal", part.Position)
+		elseif def and not def.ranged then -- arrows are heard on the Projectile event
 			play3d(if def.role == "Spear" then "ShieldClang" else "SwordHit", part.Position)
 		end
 	end)
@@ -99,6 +102,8 @@ function Audio.start()
 			play3d("StructureFall", data.position, 1)
 		elseif name == "Built" or name == "Upgraded" then
 			play3d("Hammer", data.position, 0.8)
+		elseif name == "Power" then -- overseer powers: World.StrikeTelegraph / StrikeImpact / RallyImpact / MendImpact
+			play3d(`{data.power}{data.phase}`, data.position, 1)
 		end
 	end)
 

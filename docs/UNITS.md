@@ -47,19 +47,26 @@ playtesting, not final balance. Cost is Gold / Mana. Pop = population.
 
 ## The Wildkin (neutral, AI only)
 
-Guard the Heart. Respawn on a timer until their **Den** is destroyed; whoever destroys it
-gets a one-time gold bounty. They attack the nearest non-Wildkin unit regardless of side.
+Two **Dens** guard the Heart's rich gold veins (the centre's Wellspring stays open), one Old Tusk,
+two Gnashers and a Thornslinger each (`Config.Game.Wildkin`). They hold their den, attack the
+nearest non-Wildkin unit or structure in reach (or whoever hits them), walk home and heal fully if
+dragged more than 26 studs out, and a cleared den comes back 90 s later, once nobody stands at it
+(building there keeps it down). Every kill pays its bounty in gold to the killer's side.
+Look: moss torsos, bark arms, bone or amber heads, bone gear; amber team ring.
 
-| Unit | Role |
-|---|---|
-| **Gnasher** | Fast melee pack unit |
-| **Thornslinger** | Ranged, short range, poison |
-| **Old Tusk** | Mini-boss, one per Den, hits structures hard |
+| Unit | Role | HP | Dmg | Bounty |
+|---|---|---|---|---|
+| **Gnasher** | Fast melee biter | 85 | 7 / 0.8 s | 25 |
+| **Thornslinger** | Short-range thrower (16) | 65 | 7 / 1.4 s | 30 |
+| **Old Tusk** | Den boss, 1.5x size, 3x damage to structures | 600 | 20 / 1.6 s | 120 |
 
 ## Fort garrison
 
 **Garrison Archer** — spawned by the Keep, bound to the fort wall, 3× Longbow/Bonebow damage,
-same range, cannot be possessed or moved. Count scales with Keep tier (2 / 4 / 6).
+same range, cannot be possessed or moved. Count scales with Keep tier (2 / 4 / 6):
+**Keep** -> **Bastion** (500 gold + 100 mana, 40 s; pop 30, 4200 HP, two corner towers) ->
+**Citadel** (1000 + 300, 60 s; pop 40, 5500 HP, four towers). Bulwark, Dreadguard and the Shrine
+casters need the Bastion (`tier = 2` in `Config.Units`).
 
 ## Visual checklist per unit
 
