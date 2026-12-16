@@ -9,6 +9,8 @@
 -- gear scale (Rig.unit) are measured from the asset, so swapping or rescaling it just works.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local KeyframeSequenceProvider = game:GetService("KeyframeSequenceProvider")
 
 local Looks = require(script.Parent.UnitLooks)
 local Animations = require(script.Parent.Animations)
@@ -23,6 +25,7 @@ Rig.unit = 0.365
 local MIN_THICK = 0.08 -- world studs; thinner than this flickers at overseer distance
 
 local JOINT = { Torso = 1, Head = 2, RightArm = 3, LeftArm = 4, RightLeg = 5, LeftLeg = 6 }
+local GROUND = 7 -- not a limb: the feet frame (upright, unit heading), for things like the miner's cart
 local R6 = { "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" } -- asset names, JOINT order
 local TORSO, HEAD = 1, 2
 
@@ -85,6 +88,9 @@ local function sixParts(model: Instance?): { BasePart }?
 end
 
 local bodyParts: { BasePart }? = nil -- stripped limb templates, JOINT order
+-- The asset's Motor6Ds (by part name) and its root part's place over the feet, for jointed rigs.
+local bodyMotors: { { name: string, p0: string, p1: string, c0: CFrame, c1: CFrame } } = {}
+local rootAt = CFrame.identity
 local hip = Vector3.zero -- lean pivot (bottom of the torso), above the feet point
 local PIVOT: { CFrame } = {} -- joint pivot relative to the hips (neck, shoulders, leg tops)
 local CENTRE: { CFrame } = {} -- part centre relative to its pivot (torso: relative to the hips)
@@ -108,6 +114,14 @@ local function loadBody(): { BasePart }
 	for j, part in found do
 		rest[j] = ref:ToObjectSpace(part.CFrame)
 		feet = math.min(feet, rest[j].Position.Y - part.Size.Y / 2)
+	end
+	rootAt = CFrame.new(0, -feet, 0)
+	for _, m in (src :: Instance):GetDescendants() do
+		local p0, p1 = if m:IsA("Motor6D") then m.Part0 else nil, if m:IsA("Motor6D") then m.Part1 else nil
+		if p0 and p1 then
+			local motor = m :: Motor6D
+			table.insert(bodyMotors, { name = m.Name, p0 = p0.Name, p1 = p1.Name, c0 = motor.C0, c1 = motor.C1 })
+		end
 	end
 	local size: { Vector3 } = {}
 	for j, part in found do
@@ -258,9 +272,14 @@ end
 type Template = {
 	model: Model, joint: { number }, rel: { CFrame | false }, count: number, carry: number, pool: { RigT },
 	scale: number, hip: Vector3, pivot: { CFrame }, centre: { CFrame },
+	clips: string?, rootAt: CFrame, -- jointed rigs only: Assets.Animations set, root over the feet
 }
--- One drawn unit. The caller parents model.
-export type RigT = { model: Model, parts: { BasePart }, tpl: Template, fade: number, carrying: boolean }
+-- One drawn unit. The caller parents model. Jointed rigs (a look with clips) also carry the
+-- anchored root, the Motor6Ds in JOINT order, and the Animator with its loaded tracks.
+export type RigT = {
+	model: Model, parts: { BasePart }, tpl: Template, fade: number, carrying: boolean,
+	root: BasePart?, motors: { Motor6D }, animator: Animator?, tracks: { [string]: AnimationTrack | false }, clip: string?,
+}
 
 local templates: { [string]: Template } = {}
 
@@ -271,7 +290,10 @@ local function template(typeId: string): Template
 	end
 	local body = loadBody()
 	local look: Looks.Look = Looks.Units[typeId] or Looks.Default
-	local model = Instance.new("Model")
+	-- A jointed rig copies the asset's Model scale: the Animator scales clip translations by it.
+	local asset = find(Looks.RigPath)
+	local model = if look.clips and asset and asset:IsA("Model") then asset:Clone() else Instance.new("Model")
+	model:ClearAllChildren()
 	model.Name = typeId
 	-- Config.Units scale: a bigger body (the server sizes the unit's root part to match).
 	local s = UnitDefs[typeId] and UnitDefs[typeId].scale or 1
@@ -280,7 +302,8 @@ local function template(typeId: string): Template
 	end
 	-- joint[i] / rel[i] describe part i and are shared by every rig of this type.
 	local tpl: Template = { model = model, joint = {}, rel = {}, count = 0, carry = 0, pool = {},
-		scale = s, hip = hip * s, pivot = table.create(6, CFrame.identity), centre = table.create(6, CFrame.identity) }
+		scale = s, hip = hip * s, pivot = table.create(6, CFrame.identity), centre = table.create(6, CFrame.identity),
+		rootAt = grow(rootAt) }
 	for j = 1, 6 do
 		tpl.pivot[j] = grow(PIVOT[j] or CFrame.identity)
 		tpl.centre[j] = grow(CENTRE[j])
@@ -288,7 +311,7 @@ local function template(typeId: string): Template
 	templates[typeId] = tpl
 
 	local function add(part: BasePart, on: string, at: CFrame?)
-		local j = JOINT[on]
+		local j = if on == "Ground" then GROUND else JOINT[on]
 		assert(j, `UnitLooks.{typeId}: unknown body part "{on}"`)
 		tpl.count += 1
 		tpl.joint[tpl.count] = j
@@ -336,13 +359,142 @@ local function template(typeId: string): Template
 	for _, piece in look.held do
 		addPiece(piece)
 	end
+	if look.cart then
+		-- The owner's cart model: its pivot is the ground point under the rig it was staged with, and
+		-- RigTorso is that rig's torso height, so it scales and sits the same way on every unit size.
+		local src = find(Looks.Cart)
+		if src and src:IsA("Model") then
+			local cart = src:Clone()
+			local torso = (cart:GetAttribute("RigTorso") :: number?) or 2
+			cart:ScaleTo(cart:GetScale() * Rig.unit * 2 * s / torso)
+			local base = cart:GetPivot()
+			for _, d in cart:GetDescendants() do
+				if d:IsA("BasePart") then
+					inert(d)
+					add(d, "Ground", base:ToObjectSpace(d.CFrame))
+				end
+			end
+		end
+	end
 	if look.carryAt then
-		local crystal = newPart({ on = "LeftArm", at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
+		local on = look.carryOn or "LeftArm"
+		local crystal = newPart({ on = on, at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
 		crystal.Transparency = 1
-		add(crystal, "LeftArm", scaled(look.carryAt, s))
+		add(crystal, on, scaled(look.carryAt, s))
 		tpl.carry = tpl.count
 	end
+	if look.clips and #bodyMotors > 0 then
+		-- Jointed rig for the owner's KeyframeSequences: the asset's Motor6Ds between R6-named limbs
+		-- under an anchored root, gear welded on, and an Animator. Only the root is moved.
+		tpl.clips = look.clips
+		local root = Instance.new("Part")
+		root.Name = "HumanoidRootPart"
+		inert(root)
+		root.Transparency = 1
+		root.Size = Vector3.one * 0.2
+		local byName: { [string]: BasePart } = { HumanoidRootPart = root }
+		local kids = model:GetChildren()
+		for _, part in kids do
+			local i = tonumber(part.Name) :: number
+			part:SetAttribute("i", i)
+			if tpl.rel[i] == false then
+				part.Name = R6[tpl.joint[i]]
+				byName[part.Name] = part :: BasePart
+			end
+		end
+		for _, part in kids do
+			local i = part:GetAttribute("i") :: number
+			local r = tpl.rel[i]
+			if r then
+				local j = tpl.joint[i]
+				local weld = Instance.new("Weld")
+				weld.Part0 = if j == GROUND then root else byName[R6[j]]
+				weld.Part1 = part :: BasePart
+				weld.C0 = if j == GROUND then tpl.rootAt:Inverse() * r else r
+				weld.Parent = part
+			end
+			local b = part :: BasePart
+			b.Anchored = false
+			b.Massless = true
+		end
+		for _, m in bodyMotors do
+			local p0, p1 = byName[m.p0], byName[m.p1]
+			if p0 and p1 then
+				local motor = Instance.new("Motor6D")
+				motor.Name = m.name
+				motor.Part0, motor.Part1 = p0, p1
+				motor.C0 = CFrame.new(m.c0.Position * s) * m.c0.Rotation
+				motor.C1 = CFrame.new(m.c1.Position * s) * m.c1.Rotation
+				motor.Parent = p0
+			end
+		end
+		root.Parent = model
+		local controller = Instance.new("AnimationController")
+		Instance.new("Animator").Parent = controller
+		controller.Parent = model
+	end
 	return tpl
+end
+
+-- Animation for Assets.Animations.<set>.<name>: an Animation, or a KeyframeSequence (its
+-- AnimationId attribute once published; registered on the fly in Studio until then).
+local animations: { [string]: Animation | false } = {}
+local function clipAnimation(set: string, name: string): Animation?
+	local id = set .. "/" .. name
+	local hit = animations[id]
+	if hit ~= nil then
+		return hit or nil
+	end
+	local src = find({ "Assets", "Animations", set, name })
+	local anim: Animation? = nil
+	if src and src:IsA("Animation") then
+		anim = src
+	elseif src and src:IsA("KeyframeSequence") then
+		local assetId = src:GetAttribute("AnimationId") :: string?
+		if not assetId and RunService:IsStudio() then
+			assetId = KeyframeSequenceProvider:RegisterKeyframeSequence(src)
+		end
+		if assetId then
+			anim = Instance.new("Animation")
+			assert(anim).AnimationId = assetId
+		end
+	end
+	animations[id] = anim or false
+	return anim
+end
+
+-- Plays clip `name` of the rig's set (nil = none, back to procedural posing) at `speed`.
+-- Returns whether a clip is driving the body.
+function Rig.play(rig: RigT, name: string?, speed: number): boolean
+	local animator = rig.animator
+	if not animator then
+		return false
+	end
+	if name ~= rig.clip then
+		local old = if rig.clip then rig.tracks[rig.clip] else nil
+		if old then
+			old:Stop(0.15)
+		end
+		rig.clip = name
+		if name then
+			local track = rig.tracks[name]
+			if track == nil then
+				local anim = clipAnimation(rig.tpl.clips :: string, name)
+				local loaded: AnimationTrack | false = if anim then animator:LoadAnimation(anim) else false
+				rig.tracks[name] = loaded
+				track = loaded
+			end
+			if track then
+				track:Play(0.15)
+			end
+		end
+	end
+	local track = if rig.clip then rig.tracks[rig.clip] else nil
+	if track then
+		track:AdjustSpeed(speed)
+		return true
+	end
+	return false
 end
 
 -- A rig is { model, parts, tpl, fade, carrying }. The caller parents rig.model.
@@ -354,10 +506,28 @@ function Rig.acquire(typeId: string): RigT
 	end
 	local model = tpl.model:Clone()
 	local parts: { BasePart } = {}
+	local root: BasePart? = nil
+	local motors: { Motor6D } = {}
 	for _, child in model:GetChildren() do
-		parts[tonumber(child.Name) :: number] = child :: BasePart
+		if child:IsA("BasePart") then
+			local i = tonumber(child.Name) or child:GetAttribute("i") :: number?
+			if i then
+				parts[i] = child
+			else
+				root = child
+			end
+		end
 	end
-	return { model = model, parts = parts, tpl = tpl, fade = 0, carrying = false }
+	for _, m in model:GetDescendants() do
+		local p1 = if m:IsA("Motor6D") then m.Part1 else nil
+		local j = if p1 then table.find(R6, p1.Name) else nil
+		if j then
+			motors[j] = m :: Motor6D
+		end
+	end
+	local controller = model:FindFirstChildOfClass("AnimationController")
+	return { model = model, parts = parts, tpl = tpl, fade = 0, carrying = false, root = root, motors = motors,
+		animator = controller and controller:FindFirstChildOfClass("Animator"), tracks = {}, clip = nil }
 end
 
 function Rig.setFade(rig: RigT, fade: number)
@@ -379,6 +549,7 @@ function Rig.setCarry(rig: RigT, kind: string?)
 end
 
 function Rig.release(rig: RigT)
+	Rig.play(rig, nil, 1)
 	rig.model.Parent = nil
 	Rig.setCarry(rig, nil)
 	if rig.fade ~= 0 then
@@ -387,13 +558,22 @@ function Rig.release(rig: RigT)
 	table.insert(rig.tpl.pool, rig)
 end
 
-local J: { CFrame } = table.create(6, CFrame.identity)
+local J: { CFrame } = table.create(GROUND, CFrame.identity)
 local angles = CFrame.Angles
 
 -- Appends this rig's parts and their world CFrames to the two arrays that go to BulkMoveTo.
 -- `feet` = the point on the ground under the unit, facing its look direction. Returns the new count.
-function Rig.place(rig: RigT, feet: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number): number
+-- A jointed rig only moves its root; `clipped` = an AnimationTrack is posing it (see Rig.play),
+-- otherwise the procedural pose `p` is written into its Motor6D transforms.
+function Rig.place(rig: RigT, feet: CFrame, p: Animations.Pose, parts: { BasePart }, cfs: { CFrame }, n: number,
+	clipped: boolean?): number
 	local tpl = rig.tpl
+	local root = rig.root
+	if root and clipped then
+		n += 1
+		parts[n], cfs[n] = root, feet * tpl.rootAt
+		return n
+	end
 	local u, hp, PV, CE = Rig.unit * tpl.scale, tpl.hip, tpl.pivot, tpl.centre
 	local hips = feet * CFrame.new(hp.X, hp.Y + p.y * u, hp.Z - p.z * u)
 	local body = hips * angles(p.lean, p.twist, 0)
@@ -403,6 +583,17 @@ function Rig.place(rig: RigT, feet: CFrame, p: Animations.Pose, parts: { BasePar
 	J[4] = body * PV[4] * angles(p.la, 0, -p.laz) * CE[4]
 	J[5] = hips * PV[5] * angles(p.rl, 0, 0) * CE[5]
 	J[6] = hips * PV[6] * angles(p.ll, 0, 0) * CE[6]
+	J[GROUND] = feet
+	if root then
+		-- part1 = part0 * C0 * Transform * C1:Inverse(), solved for Transform
+		local at = feet * tpl.rootAt
+		n += 1
+		parts[n], cfs[n] = root, at
+		for j, m in rig.motors do
+			m.Transform = m.C0:Inverse() * (if j == 1 then at else J[1]):ToObjectSpace(J[j]) * m.C1
+		end
+		return n
+	end
 
 	local joint, rel = tpl.joint, tpl.rel
 	for i, part in rig.parts do

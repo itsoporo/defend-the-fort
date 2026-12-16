@@ -15,6 +15,7 @@ local UnitDefs = require(ReplicatedStorage.Shared.Config.Units).Defs
 local BuildMode = require(script.Parent.Parent.BuildMode)
 local Camera = require(script.Parent.Camera)
 local Orders = require(script.Parent.Orders)
+local OrderLog = require(script.Parent.Parent.OrderLog)
 
 local GRID = 2
 local ROWS = { Stakes = true } -- dragging lays a row of these
@@ -323,6 +324,7 @@ function Build.place(): number
 		cmd.unitIds = miners
 		cmd.queue = shift or i > 1
 		Net.Command:FireServer(cmd)
+		OrderLog.push(cmd) -- path lines
 	end
 	return #cmds
 end

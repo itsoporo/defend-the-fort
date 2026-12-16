@@ -9,6 +9,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,6 +18,7 @@ local Workspace = game:GetService("Workspace")
 local Game = require(ReplicatedStorage.Shared.Config.Game)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Selection = require(script.Parent.Parent.Selection)
+local OrderLog = require(script.Parent.Parent.OrderLog)
 local BuildMode = require(script.Parent.Parent.BuildMode)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Defs = require(script.Parent.Parent.UI.Defs)
@@ -49,7 +51,7 @@ type Main = Frame & {
 		Top: Frame & { Icon: ImageLabel, Header: TextLabel },
 		Body: Frame & {
 			SubLabel: TextLabel, Groups: Frame, HpBar: Bar & { HpText: TextLabel }, ProgressBar: Bar & { Text: TextLabel },
-			Commands: Frame & { StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, GarrisonButton: Button, UngarrisonButton: Button },
+			Commands: Frame & { StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, DisperseButton: KeyButton, GarrisonButton: Button, UngarrisonButton: Button },
 			UpgradeButton: KeyButton & { Cost: Cost }, CancelButton: PriceButton, AttackTip: TextLabel, BuildTip: TextLabel,
 		},
 	},
@@ -78,7 +80,12 @@ local NUMBER_SIZE = 30 -- baked TextSize of the top-bar numbers
 local MARGIN, GAP, SLOT_W = 12, 12, 108
 local PANEL_H, PLATE = 176, 15 -- train / build bar height; how far its title plate sticks out above
 local TRAY_H, TOP_W, TOP_H, PILL_W, PILL_H, QUEUE_H = 90, 1084, 66, 200, 44, 64
-local SEL_W, MAP_H = 408, 124
+local SEL_W = 408
+-- Minimap panel height for a width: the map inside its 12 px rim keeps the lane's proportions (Game.Map).
+-- shortcut: capped at 220, a lane squarer than about 2:1 is drawn squashed; give it a narrower panel then.
+local function mapHeight(width: number): number
+	return math.min(math.round((width - 24) * MAP_Z / MAP_X) + 24, 220)
+end
 
 -- Cast for clones and children of the baked tree, whose shape the type checker cannot see.
 local function as(instance: Instance): any
@@ -118,12 +125,12 @@ function Hud.start()
 	local stats: { [string]: Stat } = { Gold = topBar.Gold, Mana = topBar.Mana, Pop = topBar.Pop }
 	local stanceButtons: { [string]: KeyButton } = { Defend = stanceBar.DefendButton, Advance = stanceBar.AdvanceButton, Retreat = stanceBar.RetreatButton }
 	local commandButtons: { [string]: Button } = {
-		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton,
+		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
 		Garrison = commands.GarrisonButton, Ungarrison = commands.UngarrisonButton,
 	}
 	-- Buttons with a baked hotkey tab ("Key"): hidden on touch.
 	local keyed: { KeyButton } = {
-		commands.StopButton, commands.HoldButton, commands.FormationButton, body.UpgradeButton, controlsButton,
+		commands.StopButton, commands.HoldButton, commands.FormationButton, commands.DisperseButton, body.UpgradeButton, controlsButton,
 		stanceBar.DefendButton, stanceBar.AdvanceButton, stanceBar.RetreatButton, stanceBar.SelectArmyButton,
 	}
 
@@ -177,6 +184,7 @@ function Hud.start()
 
 	local function send(cmd: { [string]: any })
 		Net.Command:FireServer(cmd)
+		OrderLog.push(cmd) -- path lines
 		countOrder()
 	end
 
@@ -437,12 +445,15 @@ function Hud.start()
 		local placing = BuildMode.current
 		local def = if placing then Defs.Structures[placing] else nil
 		local text: string? = nil
+		local perRank = player:GetAttribute("FormationPerRow") -- set by Input while F is held
 		if def then
 			local how = if touch then (if def.link then "tap one post, then another" else "tap the ground") .. " \u{B7} tap its slot again to cancel"
 				else (if def.link then "click one post, then another" elseif def.thorns then "click to place, drag to lay a row" else "click to place") .. " \u{B7} Right-click / Esc to cancel"
 			text = `Placing {def.name} \u{2014} {how}`
 		elseif attackHeld then
 			text = "Attack-move \u{2014} click the ground \u{B7} release G to cancel"
+		elseif typeof(perRank) == "number" then
+			text = `Formation: {perRank} per rank \u{B7} Q fewer \u{B7} E more \u{B7} release F`
 		end
 		hintRow.Visible = text ~= nil and not spectator
 		hintRow.Label.Text = text or ""
@@ -647,7 +658,7 @@ function Hud.start()
 			end
 		elseif isKeep then
 			local tier = Defs.KeepTiers[if own then attr("KeepTier") else num(enemy, "KeepTier", 1)]
-			title, iconKey = if tier then tier.name else typeId, "icon_structure_Keep"
+			title, iconKey = if tier then tier.name else typeId, "icon_structure_" .. (if tier then tier.name else "Keep")
 			sub = `{if own then "Your" else "Enemy"} keep. Garrison {garrison or 0} / {capacity}`
 			local rising = Defs.KeepTiers[attr("KeepTier") + 1]
 			if progress and rising then
@@ -794,8 +805,10 @@ function Hud.start()
 				pool[i].Visible = false
 			end
 		end
+	end
 
-		-- Camera view: where the four screen corners hit the ground; around Focus if any ray misses the ground.
+	-- Camera view: where the four screen corners hit the ground; around Focus if any ray misses the ground.
+	local function refreshView()
 		local cam = Workspace.CurrentCamera
 		if not cam then
 			return
@@ -853,13 +866,13 @@ function Hud.start()
 	-- selection panel standing on it. Compact (narrow or phone): the stance tray takes the bottom-right
 	-- corner, the minimap goes top-right, the top bar slides left and the slot bars shrink to fit.
 	local function applyLayout()
+		-- The safe area we draw in; the camera's viewport until the gui has been measured.
 		local cam = Workspace.CurrentCamera
-		local viewport = if cam then cam.ViewportSize else Vector2.new(1920, 1080)
+		local screen = if gui.AbsoluteSize.X > 1 then gui.AbsoluteSize elseif cam then cam.ViewportSize else Vector2.new(1920, 1080)
 		touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-		local g = Theme.scale(viewport, touch)
+		local g = Theme.scale(screen, touch)
 		main.Scale.Scale = g
 		main.Size = UDim2.fromScale(1 / g, 1 / g)
-		local screen = if gui.AbsoluteSize.X > 0 then gui.AbsoluteSize else viewport -- the safe area
 		local width, height = screen.X / g, screen.Y / g
 
 		local trainW, buildW = #roster * (SLOT_W + GAP) + 24, #Defs.BuildOrder * (SLOT_W + GAP) + 24 -- unscaled
@@ -881,7 +894,8 @@ function Hud.start()
 		end
 		stanceBar.SelectArmyButton.Size = UDim2.new(0, armyW, 1, 0)
 		stanceBar.Position = if compact then UDim2.new(1, -(MARGIN + trayW), 1, -MARGIN) else UDim2.new(0, math.max(width / 2 - trayW / 2, leftEnd + MARGIN), 1, -MARGIN)
-		local mapW, mapH = if compact then 300 else SEL_W, if compact then 96 else MAP_H
+		local mapW = if compact then 300 else SEL_W
+		local mapH = mapHeight(mapW)
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 		minimap.Position = if compact then UDim2.new(1, -MARGIN, 0, MARGIN) else UDim2.new(1, -MARGIN, 1, -MARGIN)
@@ -1071,7 +1085,7 @@ function Hud.start()
 					if part then
 						send({ type = name, structureId = part:GetAttribute("EntityId") })
 					end
-				else -- Stop / Hold / Formation / Garrison (into the keep)
+				else -- Stop / Hold / Formation / Disperse / Garrison (into the keep)
 					send({ type = name, unitIds = Selection.ids, structureId = if name == "Garrison" then team:GetAttribute("KeepId") else nil })
 				end
 			end)
@@ -1118,6 +1132,7 @@ function Hud.start()
 	applyLayout()
 	refreshSelection()
 	refreshMap()
+	refreshView()
 	refreshTop()
 
 	team.AttributeChanged:Connect(refreshTeam)
@@ -1125,6 +1140,9 @@ function Hud.start()
 	BuildMode.Changed:Connect(refreshTeam)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyLayout)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout)
+	end
 
 	map.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -1194,6 +1212,7 @@ function Hud.start()
 	end)
 
 	onWinner(matchState:GetAttribute("Winner"))
+	player:GetAttributeChangedSignal("FormationPerRow"):Connect(refreshHint)
 	matchState:GetAttributeChangedSignal("Winner"):Connect(function()
 		onWinner(matchState:GetAttribute("Winner"))
 	end)
@@ -1218,9 +1237,16 @@ function Hud.start()
 		end
 	end)
 
-	while true do -- ~5 Hz: minimap and the live numbers in the top bar and selection panel
-		task.wait(0.2)
+	RunService.PreRender:Connect(refreshView) -- four ray-plane hits: the camera box tracks the camera every frame
+
+	local beat = 0
+	while true do -- minimap dots at 15 Hz (pooled markers); the live numbers in the top bar and selection panel at 5 Hz
+		task.wait(1 / 15)
 		refreshMap()
+		beat += 1
+		if beat % 3 ~= 0 then
+			continue
+		end
 		refreshSelection()
 		refreshTop()
 		if tipOwner and not shown(tipOwner) then -- its control was hidden under the pointer

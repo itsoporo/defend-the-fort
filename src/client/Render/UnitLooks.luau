@@ -26,7 +26,9 @@
 --   used when the owner's model exists in ReplicatedStorage; otherwise the fallback pieces are built.
 -- Look fields:  colors = { head, torso, arms, legs }, hat = one piece on the Head, held = { pieces },
 --               stance = { ra, la } resting arm pitch (rad, + = forward),
---               carryAt = where a miner holds its crystal chunk, relative to the LeftArm.
+--               carryAt = where a miner holds its crystal chunk, relative to carryOn (default LeftArm;
+--               "Ground" = the feet frame), clips = the Assets.Animations set it plays (Render/Clips),
+--               cart = pushes the owner's cart model (Looks.Cart).
 
 export type Piece = {
 	on: string,
@@ -47,6 +49,9 @@ export type Look = {
 	held: { Piece },
 	stance: { ra: number?, la: number? }?,
 	carryAt: CFrame?,
+	carryOn: string?,
+	clips: string?,
+	cart: boolean?,
 }
 
 local rgb = Color3.fromRGB
@@ -146,7 +151,7 @@ Looks.TeamColor = { [1] = rgb(80, 150, 255), [2] = rgb(230, 60, 60), [3] = rgb(2
 -- Overlays, in WORLD studs. They grow with camera distance past `near` (up to `maxScale`) so they
 -- stay readable from 40-120 studs away.
 Looks.Overlay = { near = 40, maxScale = 3 }
-Looks.Ring = { radius = 0.9, thickness = 0.16 }
+Looks.Ring = { radius = 0.9, thickness = 0.22 }
 Looks.PlayerRing = { radius = 3, thickness = 0.14, transparency = 0.55 } -- under the local player's ghost
 -- HP bars: clones of the owner's Assets.Templates.HealthBar (BillboardGui). Width = studs + px, so
 -- the bar shrinks up close but never below `px` at RTS distance. bar / name = pixel heights of the
@@ -164,7 +169,31 @@ Looks.Bars = {
 -- Colours relative to the local player (the owner's HealthTagger ally green / enemy red; Wildkin amber):
 -- HP bar fills and the soft disc under every unit.
 Looks.Side = { own = rgb(23, 255, 11), enemy = rgb(255, 0, 76), wild = rgb(255, 176, 40) }
-Looks.Disc = { radius = 0.6, transparency = 0.5 } -- soft side-coloured disc under every unit
+Looks.Disc = { radius = 0.6, transparency = 0.62 } -- soft side-coloured disc under every unit
+
+-- Dashed rings (selection, range, power circles) and order path lines: Beams with these textures
+-- (assets/overlays, made by tools/overlays/textures.py). Studs at overlay scale 1.
+--   width / period: ring line width, and dash period as a multiple of it (the dash texture is 4:1)
+--   speed: dash turn (texture repeats / s); flow: chevron travel along path lines
+--   lift / lineLift: above the ground; zOffset: drawn this much toward the camera (no z-fighting)
+Looks.Dash = {
+	texture = "rbxassetid://81905538640545",
+	chevron = "rbxassetid://119249848602792",
+	width = 0.16, period = 4, speed = 0.12, lift = 0.12, zOffset = 0.4,
+	lineWidth = 0.6, lineLift = 0.35, flow = 0.8,
+}
+Looks.Range = { width = 0.22, transparency = 0.35 } -- attack / tower range circle of a single selection
+-- Path line + end marker colour per order type (same family as Input/Orders' click pings).
+Looks.Paths = {
+	Move = rgb(150, 220, 130), AttackMove = rgb(240, 90, 70), Attack = rgb(240, 90, 70),
+	Gather = rgb(240, 205, 90), Build = rgb(232, 220, 190), Garrison = rgb(120, 180, 240),
+	Formation = rgb(150, 220, 130), Rally = rgb(200, 225, 255),
+	queued = 0.6, -- transparency of the legs after the first
+}
+
+-- The owner's mining cart, pushed by miners (pivot = ground under the rig it was staged with).
+Looks.Cart = { "Assets", "Models", "Props", "MiningCart" }
+local inCart = at(0.35, 2.2, -7.7, 0, 20, 15) -- crystal chunk heaped in the cart (Ground frame)
 
 -- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
 Looks.Carry = { size = v3(0.8, 1.1, 0.8), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
@@ -183,14 +212,13 @@ Looks.Assets = {
 
 Looks.Default = { colors = colors(rgb(90, 90, 96), rgb(50, 50, 56)), held = {} } :: Look -- unknown TypeId
 
-local inHand = at(0, -1.25, -0.2, 0, 20, 15) -- crystal chunk under the left hand
 
 local units: { [string]: Look } = {
 	-- The Oathbound: blue torsos ---------------------------------------------------------------
 	Delver = { -- muted blue shirt, earthy brown legs, gold hard-hat dome, steel pickaxe
 		colors = colors(rgb(58, 98, 150), rgb(96, 70, 46)),
 		hat = hat(v3(1.05, 1.05, 1.05), GOLD, 0.42, "Ball"),
-		carryAt = inHand,
+		carryAt = inCart, carryOn = "Ground", clips = "Miner", cart = true,
 		stance = TOOL_HOLD,
 		held = {
 			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = WOOD, at = grip(90) * CFrame.new(0, 0.8, 0) },
@@ -235,7 +263,7 @@ local units: { [string]: Look } = {
 	Thrall = { -- dull crimson, charcoal legs, crooked black head-wrap, ash-and-iron mattock
 		colors = colors(rgb(139, 35, 35), rgb(46, 42, 44)),
 		hat = cap(0.32, BLACK, 0.58, 10),
-		carryAt = inHand,
+		carryAt = inCart, carryOn = "Ground", clips = "Miner", cart = true,
 		stance = TOOL_HOLD,
 		held = {
 			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = ASH, at = grip(90) * CFrame.new(0, 0.8, 0) },
@@ -278,7 +306,7 @@ local units: { [string]: Look } = {
 -- The Wildkin (neutral camps): moss torsos, bark-brown arms, bone or amber heads, bone gear.
 local MOSS, MOSS_DARK, BONE, AMBER, BARK = rgb(96, 128, 56), rgb(56, 76, 38), rgb(226, 214, 178), rgb(224, 150, 40), rgb(92, 64, 40)
 units.Gnasher = { -- small fast biter: moss, amber head, bone spine-crest, jagged bone knife
-	colors = { head = AMBER, torso = MOSS, arms = BARK, legs = MOSS_DARK },
+	colors = { head = rgb(150, 92, 44), torso = MOSS, arms = BARK, legs = MOSS_DARK },
 	hat = hat(v3(0.3, 0.55, 0.9), BONE, 0.82),
 	stance = TOOL_HOLD,
 	held = {

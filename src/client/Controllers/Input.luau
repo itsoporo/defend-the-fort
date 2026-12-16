@@ -2,7 +2,8 @@
 -- Army input: selection (shared Selection module) and orders (Input/Orders). The player walks a ghost
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = all of that type on screen),
--- short still right click orders, G arms attack-move for the next left click (G, right click or Escape disarms). Keys: R stop, H hold, F formation,
+-- short still right click orders, G arms attack-move for the next left click (G, right click or Escape disarms). Keys: R stop, H hold, F formation
+-- (hold F + Q/E: units per rank), B disperse,
 -- Ctrl+A all fighters, Escape clear. (Build keys Z/X/C/V and U = upgrade live in the Hud controller.)
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
@@ -21,6 +22,7 @@ local Build = require(script.Parent.Parent.Input.Build)
 local BuildMode = require(script.Parent.Parent.BuildMode)
 local PowerMode = require(script.Parent.Parent.PowerMode)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Game = require(ReplicatedStorage.Shared.Config.Game)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
@@ -191,6 +193,7 @@ local function start()
 	local press: Press?
 	local rmb: { start: Vector3, time: number, moved: number }? -- right button is shared with camera rotation
 	local mousePos: Vector3?
+	local shape: { at: Vector3?, perRow: number } = { at = nil, perRow = Game.FormationRow } -- the F formation (kept between uses)
 	local attackArmed = false -- G pressed: the next left click attack-moves
 
 	local function refreshCursor()
@@ -292,8 +295,20 @@ local function start()
 		elseif key == Enum.KeyCode.H then
 			Orders.plain(team, "Hold")
 		elseif key == Enum.KeyCode.F then
+			-- Forms at the pointer; while F is held, Q / E take one unit off / add one to each rank and
+			-- re-form at the same spot (the Powers controller ignores Q / E while F is down).
 			local m = mousePos
-			Orders.formation(team, if m and not overGui(m) then Camera.groundAt(m.X, m.Y) else nil)
+			shape.at = if m and not overGui(m) then Camera.groundAt(m.X, m.Y) else nil
+			shape.perRow = math.min(shape.perRow, math.max(#Orders.ownUnits(team), 1))
+			Orders.formation(team, shape.at, shape.perRow, Game.FormationSpacing)
+			player:SetAttribute("FormationPerRow", shape.perRow) -- the HUD shows the hint while this is set
+		elseif (key == Enum.KeyCode.Q or key == Enum.KeyCode.E) and UserInputService:IsKeyDown(Enum.KeyCode.F) then
+			local n = #Orders.ownUnits(team)
+			shape.perRow = math.clamp(shape.perRow + (if key == Enum.KeyCode.E then 1 else -1), 1, math.max(n, 1))
+			Orders.formation(team, shape.at, shape.perRow, Game.FormationSpacing)
+			player:SetAttribute("FormationPerRow", shape.perRow)
+		elseif key == Enum.KeyCode.B then
+			Orders.plain(team, "Disperse")
 		elseif key == Enum.KeyCode.A and ctrlDown() then
 			local all = {}
 			for _, unit in units:GetChildren() do
@@ -342,6 +357,9 @@ local function start()
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.F then
+			player:SetAttribute("FormationPerRow", nil)
+		end
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			local r = rmb
 			rmb = nil

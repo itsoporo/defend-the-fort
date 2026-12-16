@@ -8,8 +8,8 @@
 -- lays out the desktop arrangement, so Edit mode shows what play shows.
 -- Art: assets/ui/manifest.json, mirrored in IMG below (python tools/studio/manifest_to_luau.py).
 -- Optional keys light up when they land: icon_unit_<TypeId>, icon_structure_<TypeId>,
--- icon_action_<Defend|Advance|Retreat|SelectAll> (text is shown until then), and bg_<frame name in
--- lower case> / bg_panel / bg_card, which replace a frame's 9-slice art.
+-- icon_action_<Defend|Advance|Retreat|SelectAll|Stop|Hold|...> (text is shown until then), and the
+-- textures bg_<frame name in lower case> / bg_panel / bg_card / bg_slot, drawn inside a frame's rim.
 
 local PREVIEW = false -- true: show the contextual panels with sample content, to judge the look. Never ship a preview bake.
 
@@ -43,11 +43,63 @@ local IMG: { [string]: { id: string, slice: Rect? } } = {
 	icon_gold = { id = "rbxassetid://92142557081607" },
 	icon_mana = { id = "rbxassetid://115691024659083" },
 	icon_pop = { id = "rbxassetid://128338777959261" },
+	bg_banner = { id = "rbxassetid://95241663204035" },
+	bg_card = { id = "rbxassetid://114937157185105" },
+	bg_panel = { id = "rbxassetid://92557061864461" },
+	bg_slot = { id = "rbxassetid://106077218615626" },
+	icon_action_Advance = { id = "rbxassetid://107832498262174" },
+	icon_action_AttackMove = { id = "rbxassetid://99739406620779" },
+	icon_action_Build = { id = "rbxassetid://85566369173626" },
+	icon_action_Cancel = { id = "rbxassetid://104873005102768" },
+	icon_action_Defend = { id = "rbxassetid://131833209502554" },
+	icon_action_Formation = { id = "rbxassetid://132276874123159" },
+	icon_action_Garrison = { id = "rbxassetid://80230474304809" },
+	icon_action_Hold = { id = "rbxassetid://123588185425162" },
+	icon_action_Locked = { id = "rbxassetid://136897169652436" },
+	icon_action_Queue = { id = "rbxassetid://96858212969107" },
+	icon_action_Retreat = { id = "rbxassetid://83535154715515" },
+	icon_action_Stop = { id = "rbxassetid://106477322678929" },
+	icon_action_Train = { id = "rbxassetid://126418539153013" },
+	icon_action_Ungarrison = { id = "rbxassetid://80332312988272" },
+	icon_action_Upgrade = { id = "rbxassetid://123575483363321" },
+	icon_power_Mend_Gravemark = { id = "rbxassetid://115251558779699" },
+	icon_power_Mend_Oathbound = { id = "rbxassetid://117974635298630" },
+	icon_power_Rally_Gravemark = { id = "rbxassetid://96150613500940" },
+	icon_power_Rally_Oathbound = { id = "rbxassetid://74608715078373" },
+	icon_power_Strike_Gravemark = { id = "rbxassetid://105466360546460" },
+	icon_power_Strike_Oathbound = { id = "rbxassetid://130417748366756" },
+	icon_structure_Bastion = { id = "rbxassetid://121434371520697" },
+	icon_structure_Citadel = { id = "rbxassetid://112025043067138" },
+	icon_structure_Keep = { id = "rbxassetid://135844145163316" },
+	icon_structure_Outpost = { id = "rbxassetid://124018360479707" },
+	icon_structure_Post = { id = "rbxassetid://119266968334485" },
+	icon_structure_Stakes = { id = "rbxassetid://119326299054067" },
+	icon_structure_Tower = { id = "rbxassetid://107285110194102" },
+	icon_structure_Wall = { id = "rbxassetid://87993024737126" },
+	icon_unit_Bladesworn = { id = "rbxassetid://134164649785896" },
+	icon_unit_Bonebow = { id = "rbxassetid://93259795837858" },
+	icon_unit_Bulwark = { id = "rbxassetid://127872519953092" },
+	icon_unit_Delver = { id = "rbxassetid://80629958835955" },
+	icon_unit_Dreadguard = { id = "rbxassetid://132894628094661" },
+	icon_unit_Gnasher = { id = "rbxassetid://92292231942605" },
+	icon_unit_Hexer = { id = "rbxassetid://125433287386039" },
+	icon_unit_Leech = { id = "rbxassetid://81736302236326" },
+	icon_unit_Longbow = { id = "rbxassetid://129412608503381" },
+	icon_unit_Lumen = { id = "rbxassetid://77144759604415" },
+	icon_unit_Mender = { id = "rbxassetid://135291120950490" },
+	icon_unit_OldTusk = { id = "rbxassetid://132576717520233" },
+	icon_unit_Reaver = { id = "rbxassetid://95447600716182" },
+	icon_unit_Thornslinger = { id = "rbxassetid://138639458351368" },
+	icon_unit_Thrall = { id = "rbxassetid://84236878962761" },
+	icon_power_Strike = { id = "rbxassetid://130417748366756" },
+	icon_power_Rally = { id = "rbxassetid://74608715078373" },
+	icon_power_Mend = { id = "rbxassetid://117974635298630" },
 -- MANIFEST END
 }
 -- SliceScale per frame art: rims come out about 6 design px.
 local SLICE_SCALE = { panel = 0.75, card = 0.9, slot = 0.9, bar = 0.5, bar_fill = 0.5 }
 local SERIF, MONO = Enum.Font.Antique, Enum.Font.RobotoMono
+local NUM = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold) -- numbers: the serif's digits read too small
 local LEFT = Enum.TextXAlignment.Left
 local CENTER, MIDDLE = Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center
 local AUTO_X, AUTO_Y = Enum.AutomaticSize.X, Enum.AutomaticSize.Y
@@ -55,7 +107,8 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 108, 132
 local PANEL_H, PLATE = 176, 15 -- train / build bar; how far the title plate sticks out above it
 local TRAY_H, TOP_H, PILL_W, PILL_H, QUEUE_H = 90, 66, 200, 44, 64
-local SEL_W, MAP_H = 408, 124
+local SEL_W = 408
+local MAP_H = math.min(math.round((SEL_W - 24) * Game.Map.halfWidth / Game.Map.halfLength) + 24, 220) -- the map keeps the lane's proportions (Hud.luau mapHeight)
 local ROSTER = 0 -- widest roster: the train bar bakes that many slots
 for _, roster in Units.Roster do
 	ROSTER = math.max(ROSTER, #roster)
@@ -115,24 +168,6 @@ local function title(parent: Instance?, name: string, text: string, size: number
 	return apply(label(nil, name, { Text = text, TextColor3 = T.Title, TextSize = size, Size = UDim2.new(1, 0, 0, size + 6) }), props, parent)
 end
 
--- A frame: "panel" (slate glass, gold rim, corner leaves: the big bars) or "card" (small dark frame:
--- tooltip, toast, trays). bg_<name> / bg_<kind> art replaces the 9-slice when the manifest has it.
-local function framed(kind: string, name: string, props: { [string]: any }?)
-	local key = "bg_" .. string.lower(name)
-	return image("ImageLabel", name, if IMG[key] then key elseif IMG["bg_" .. kind] then "bg_" .. kind else kind, props)
-end
-
--- Crimson title plate centred on a panel's top edge, with its text as the sibling label "Header".
-local function plate(parent: Instance, text: string, width: number, height: number)
-	local at = { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(width, height) }
-	image("ImageLabel", "Plate", "plate", at, parent)
-	return apply(label(parent, "Header", at), { Text = spaced(text), TextColor3 = T.Title, TextSize = math.floor(height * 0.56), ZIndex = 2 })
-end
-
-local function divider(parent: Instance, order: number)
-	return new("Frame", { Name = "Divider", LayoutOrder = order, Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = T.Title, BackgroundTransparency = 0.6 }, parent)
-end
-
 local function list(parent: Instance, horizontal: boolean, padding: number, props: { [string]: any }?)
 	apply(new("UIListLayout", {
 		FillDirection = if horizontal then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical,
@@ -144,6 +179,42 @@ end
 local function pad(parent: Instance, x: number, y: number?)
 	local v = UDim.new(0, y or x)
 	new("UIPadding", { PaddingTop = v, PaddingBottom = v, PaddingLeft = UDim.new(0, x), PaddingRight = UDim.new(0, x) }, parent)
+end
+
+-- Texture inside a frame's rim, under its content. The frame art's own centre is opaque, so the texture
+-- is drawn over it; it lives in a Folder so list layouts and AutomaticSize leave it alone. `padX`/`padY`
+-- undo the frame's UIPadding.
+local function backdrop(parent: Instance, key: string, inset: number, padX: number?, padY: number?)
+	local art = IMG[key]
+	if art then
+		local x, y = inset - (padX or 0), inset - (padY or padX or 0)
+		local folder = new("Folder", { Name = "Backdrop" }, parent)
+		new("ImageLabel", { Name = "Image", BackgroundTransparency = 1, Image = art.id, ScaleType = Enum.ScaleType.Crop, Position = UDim2.fromOffset(x, y), Size = UDim2.new(1, -2 * x, 1, -2 * y), ZIndex = 0 }, folder)
+	end
+end
+
+-- A frame: "panel" (slate glass, gold rim: the big bars) or "card" (small dark frame: tooltip, toast,
+-- trays), with the bg_<name> / bg_<kind> texture inside the rim when the manifest has one.
+local RIM = { panel = 13, card = 9 }
+local function framed(kind: string, name: string, props: { [string]: any }?, padX: number?, padY: number?)
+	local f = image("ImageLabel", name, kind, props)
+	local key = "bg_" .. string.lower(name)
+	backdrop(f, if IMG[key] then key else "bg_" .. kind, RIM[kind], padX, padY)
+	if padX then
+		pad(f, padX, padY)
+	end
+	return f
+end
+
+-- Crimson title plate centred on a panel's top edge, with its text as the sibling label "Header".
+local function plate(parent: Instance, text: string, width: number, height: number)
+	local at = { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(width, height) }
+	image("ImageLabel", "Plate", "plate", at, parent)
+	return apply(label(parent, "Header", at), { Text = spaced(text), TextColor3 = T.Title, TextSize = math.floor(height * 0.56), ZIndex = 2 })
+end
+
+local function divider(parent: Instance, order: number)
+	return new("Frame", { Name = "Divider", LayoutOrder = order, Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = T.Title, BackgroundTransparency = 0.6 }, parent)
 end
 
 -- Small dark tab holding a hotkey ("1", "R", "Ctrl+A") or a count. The runtime hides hotkeys on touch.
@@ -166,7 +237,7 @@ local function costChip(parent: Instance, textSize: number, stacked: boolean, pr
 		local row = new("Frame", { Name = key, LayoutOrder = i, BackgroundTransparency = 1, Size = UDim2.fromOffset(0, textSize + 2), AutomaticSize = AUTO_X, Visible = i == 1 or amount > 0 }, chip)
 		list(row, true, 4, { VerticalAlignment = MIDDLE })
 		image("ImageLabel", "Icon", "icon_" .. string.lower(key), { LayoutOrder = 1, Size = UDim2.fromOffset(textSize - 2, textSize - 2) }, row)
-		label(row, "Label", { LayoutOrder = 2, Size = UDim2.fromOffset(0, textSize + 2), AutomaticSize = AUTO_X, TextSize = textSize, TextColor3 = T[key], TextStrokeTransparency = 0.1, Text = tostring(amount) })
+		label(row, "Label", { LayoutOrder = 2, Size = UDim2.fromOffset(0, textSize + 2), AutomaticSize = AUTO_X, FontFace = NUM, TextSize = textSize, TextColor3 = T[key], TextStrokeTransparency = 0.1, Text = tostring(amount) })
 	end
 	return chip
 end
@@ -179,9 +250,9 @@ local function button(parent: Instance?, name: string, text: string, maxText: nu
 	local caption = label(b, "Caption", { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 1, -6), Text = text, TextScaled = true })
 	new("UITextSizeConstraint", { MaxTextSize = maxText, MinTextSize = 9 }, caption)
 	if iconKey then
-		local _, drawn = icon(b, iconKey, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(34, 34) })
+		local _, drawn = icon(b, iconKey, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5), Size = UDim2.fromOffset(30, 30) })
 		if drawn then
-			caption.AnchorPoint, caption.Position, caption.Size = Vector2.new(0, 1), UDim2.new(0, 6, 1, -5), UDim2.new(1, -12, 0, 18)
+			caption.AnchorPoint, caption.Position, caption.Size = Vector2.new(0, 1), UDim2.new(0, 6, 1, -3), UDim2.new(1, -12, 0, 24)
 		end
 	end
 	if key then
@@ -217,7 +288,7 @@ end
 local function cooldown(parent: Instance, inset: number, textSize: number)
 	local wipe = new("Frame", { Name = "Cooldown", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, inset, 1, -inset), Size = UDim2.new(1, -2 * inset, 1, -2 * inset), BackgroundColor3 = T.Shade, BackgroundTransparency = 0.35, Visible = false, ZIndex = 2 }, parent)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, wipe)
-	label(parent, "Seconds", { Size = UDim2.new(1, 0, 0, textSize + 8), Font = MONO, TextSize = textSize, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
+	label(parent, "Seconds", { Size = UDim2.new(1, 0, 0, textSize + 8), FontFace = NUM, TextSize = textSize, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
 end
 
 -- Slot for a unit or structure: picture (its name until the art lands), hotkey tab, queued count,
@@ -225,6 +296,7 @@ end
 local function slotButton(order: number, artKey: string, name: string, hotkey: string, gold: number, mana: number)
 	local b = image("ImageButton", "Slot" .. order, "slot", { LayoutOrder = order, Size = UDim2.fromOffset(SLOT_W, SLOT_H), AutoButtonColor = true })
 	b:SetAttribute("Kind", "Slot")
+	backdrop(b, "bg_slot", 14)
 	b:SetAttribute("State", "Normal")
 	image("ImageLabel", "ActiveFrame", "button_active", { Size = UDim2.fromScale(1, 1), Visible = false }, b) -- while this structure is being placed
 	image("ImageLabel", "Hover", "button_hover", { Size = UDim2.fromScale(1, 1), ImageTransparency = 0.45, Visible = false }, b) -- under the pointer
@@ -253,7 +325,7 @@ function builders.Templates()
 
 	local row = new("Frame", { Name = "GroupRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26) }, templates)
 	icon(row, nil, { Size = UDim2.fromOffset(26, 26) })
-	label(row, "CountLabel", { Position = UDim2.fromOffset(34, 0), Size = UDim2.new(0, 36, 1, 0), TextSize = 20, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "0" })
+	label(row, "CountLabel", { Position = UDim2.fromOffset(34, 0), Size = UDim2.new(0, 36, 1, 0), FontFace = NUM, TextSize = 20, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "0" })
 	label(row, "NameLabel", { Position = UDim2.fromOffset(72, 0), Size = UDim2.new(1, -72, 1, 0), TextSize = 18, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Unit" })
 
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, marker("MinimapUnitDot", 6, nil, templates))
@@ -299,17 +371,17 @@ function builders.TopBar()
 	for i, key in { "Gold", "Mana", "Pop" } do
 		local cell = new("Frame", { Name = key, BackgroundTransparency = 1, Position = UDim2.fromOffset(12 + (i - 1) * 160, 0), Size = UDim2.new(0, 160, 1, 0) }, top) -- also the tooltip hover area
 		image("ImageLabel", "Icon", "icon_" .. string.lower(key), { Position = UDim2.fromOffset(4, 13), Size = UDim2.fromOffset(40, 40) }, cell)
-		label(cell, "Label", { Position = UDim2.fromOffset(52, 5), Size = UDim2.fromOffset(104, 34), TextSize = 30, TextXAlignment = LEFT, Text = if key == "Gold" then tostring(Game.Start.gold) elseif key == "Mana" then tostring(Game.Start.mana) else `{Game.Start.miners}/{Game.Start.popCap}` })
-		label(cell, "Caption", { Position = UDim2.fromOffset(52, 41), Size = UDim2.fromOffset(104, 18), Text = spaced(key), TextSize = 16, TextColor3 = T.Secondary, TextXAlignment = LEFT })
+		label(cell, "Label", { Position = UDim2.fromOffset(52, 5), Size = UDim2.fromOffset(104, 34), FontFace = NUM, TextSize = 30, TextXAlignment = LEFT, Text = if key == "Gold" then tostring(Game.Start.gold) elseif key == "Mana" then tostring(Game.Start.mana) else `{Game.Start.miners}/{Game.Start.popCap}` })
+		label(cell, "Caption", { Position = UDim2.fromOffset(52, 41), Size = UDim2.fromOffset(104, 18), Text = spaced(key), TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT })
 		new("NumberValue", { Name = "Value" }, cell) -- tween target for the number
 	end
 	local keeps = new("Frame", { Name = "Keeps", BackgroundTransparency = 1, Position = UDim2.fromOffset(500, 0), Size = UDim2.new(0, 236, 1, 0) }, top)
 	for i, item in { { "Own", "YOU", T.Team1 }, { "Enemy", "FOE", T.Team2 } } do
 		local y = 13 + (i - 1) * 24
-		label(keeps, item[1] .. "Label", { Position = UDim2.fromOffset(4, y - 2), Size = UDim2.fromOffset(44, 20), TextSize = 15, TextColor3 = T.Secondary, TextXAlignment = LEFT, Text = item[2] })
+		label(keeps, item[1] .. "Label", { Position = UDim2.fromOffset(4, y - 2), Size = UDim2.fromOffset(44, 20), TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT, Text = item[2] })
 		bar(keeps, item[1], item[3], { Position = UDim2.fromOffset(50, y), Size = UDim2.fromOffset(182, 16) }, 1)
 	end
-	label(top, "Clock", { Position = UDim2.fromOffset(744, 0), Size = UDim2.new(0, 96, 1, 0), Font = MONO, TextSize = 26, Text = "0:00" })
+	label(top, "Clock", { Position = UDim2.fromOffset(744, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
 	button(top, "IdleButton", "IDLE MINERS  0", 18, { Position = UDim2.fromOffset(852, 10), Size = UDim2.fromOffset(220, 46) })
 	return top
 end
@@ -349,8 +421,7 @@ end
 
 -- Training queue: appears above the bars while anything is queued. Click a unit to cancel it.
 function builders.QueueBar()
-	local strip = framed("card", "QueueBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + PILL_W, 1, -(COLUMN_H + MARGIN)), Size = UDim2.fromOffset(0, QUEUE_H), AutomaticSize = AUTO_X, Visible = PREVIEW })
-	pad(strip, 12, 8)
+	local strip = framed("card", "QueueBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + PILL_W, 1, -(COLUMN_H + MARGIN)), Size = UDim2.fromOffset(0, QUEUE_H), AutomaticSize = AUTO_X, Visible = PREVIEW }, 12, 8)
 	list(strip, true, 8, { VerticalAlignment = MIDDLE })
 	label(strip, "Caption", { LayoutOrder = 0, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 16, TextColor3 = T.Title, Text = spaced("Queue") })
 	for i = 1, Game.MaxQueue do
@@ -366,8 +437,7 @@ end
 
 -- Army stances and select-all, one row. The active stance wears the crimson art.
 function builders.StanceBar()
-	local tray = framed("card", "StanceBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + TRAIN_W, 1, -MARGIN), Size = UDim2.fromOffset(0, TRAY_H), AutomaticSize = AUTO_X })
-	pad(tray, 12)
+	local tray = framed("card", "StanceBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + TRAIN_W, 1, -MARGIN), Size = UDim2.fromOffset(0, TRAY_H), AutomaticSize = AUTO_X }, 12)
 	list(tray, true, GAP)
 	for i, item in { { "Defend", "J" }, { "Advance", "K" }, { "Retreat", "L" } } do
 		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = i, Size = UDim2.new(0, 112, 1, 0) }, item[2], "icon_action_" .. item[1])
@@ -405,8 +475,7 @@ end
 
 -- Stands on the minimap; grows upward with its content. Hidden until something is selected.
 function builders.SelectionPanel()
-	local p = framed("panel", "SelectionPanel", { Active = true, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -MARGIN, 1, -(MAP_H + 2 * MARGIN)), Size = UDim2.fromOffset(SEL_W, 0), AutomaticSize = AUTO_Y, Visible = PREVIEW })
-	pad(p, 20, 18)
+	local p = framed("panel", "SelectionPanel", { Active = true, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -MARGIN, 1, -(MAP_H + 2 * MARGIN)), Size = UDim2.fromOffset(SEL_W, 0), AutomaticSize = AUTO_Y, Visible = PREVIEW }, 20, 18)
 	list(p, false, 8)
 	local top = new("Frame", { Name = "Top", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44) }, p)
 	icon(top, nil, { Size = UDim2.fromOffset(44, 44) })
@@ -416,14 +485,14 @@ function builders.SelectionPanel()
 	label(body, "SubLabel", { LayoutOrder = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT, TextWrapped = true })
 	stack(body, "Groups", 2, 2)
 	local hp = bar(body, "HpBar", T.Hp, { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 22) })
-	label(hp, "HpText", { Size = UDim2.fromScale(1, 1), TextSize = 15, TextStrokeTransparency = 0, ZIndex = 2 })
+	label(hp, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 16, TextStrokeTransparency = 0, ZIndex = 2 })
 	local progress = bar(body, "ProgressBar", T.Gold, { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20) })
-	label(progress, "Text", { Size = UDim2.fromScale(1, 1), TextSize = 14, TextStrokeTransparency = 0, ZIndex = 2 })
+	label(progress, "Text", { Size = UDim2.fromScale(1, 1), TextSize = 16, TextStrokeTransparency = 0, ZIndex = 2 })
 	local commands = new("Frame", { Name = "Commands", LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y }, body)
 	new("UIPadding", { PaddingTop = UDim.new(0, 8) }, commands) -- room for the hotkey tabs
 	new("UIGridLayout", { Name = "Grid", CellPadding = UDim2.fromOffset(GAP, GAP), CellSize = UDim2.new(0.5, -GAP / 2, 0, 66), SortOrder = Enum.SortOrder.LayoutOrder }, commands)
-	for i, item in { { "Stop", "STOP", "R" }, { "Hold", "HOLD", "H" }, { "Formation", "RANKS", "F" }, { "Garrison", "GARRISON" }, { "Ungarrison", "EMPTY" } } do
-		button(commands, item[1] .. "Button", item[2], 20, { LayoutOrder = i, Visible = not (PREVIEW and item[1] == "Ungarrison") }, item[3])
+	for i, item in { { "Stop", "STOP", "R" }, { "Hold", "HOLD", "H" }, { "Formation", "RANKS", "F" }, { "Disperse", "DISPERSE", "B" }, { "Garrison", "GARRISON" }, { "Ungarrison", "EMPTY" } } do
+		button(commands, item[1] .. "Button", item[2], 20, { LayoutOrder = i, Visible = not (PREVIEW and item[1] == "Ungarrison") }, item[3], "icon_action_" .. item[1])
 	end
 	priceButton(body, "UpgradeButton", "UPGRADE", "U", { LayoutOrder = 6, Visible = false }) -- post -> tower, keep -> next tier
 	priceButton(body, "CancelButton", "CANCEL BUILD \u{B7} REFUND", nil, { LayoutOrder = 7, Visible = false }) -- unfinished structure
@@ -442,8 +511,7 @@ end
 
 -- The key list. The runtime fills Rows with Templates.ControlRow clones and shows it for the first seconds.
 function builders.ControlsCard()
-	local p = framed("card", "ControlsCard", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(COLUMN_H + 2 * MARGIN + QUEUE_H)), Size = UDim2.fromOffset(400, 0), AutomaticSize = AUTO_Y, Visible = false })
-	pad(p, 18, 14)
+	local p = framed("card", "ControlsCard", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(COLUMN_H + 2 * MARGIN + QUEUE_H)), Size = UDim2.fromOffset(400, 0), AutomaticSize = AUTO_Y, Visible = false }, 18, 14)
 	list(p, false, 6)
 	title(p, "Header", spaced("Controls"), 18, { LayoutOrder = 1 })
 	divider(p, 2)
@@ -454,15 +522,13 @@ end
 
 -- What the player is doing right now and how to get out of it; under the top bar.
 function builders.HintRow()
-	local row = framed("card", "HintRow", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 2 * MARGIN), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = PREVIEW })
-	pad(row, 20, 0)
+	local row = framed("card", "HintRow", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 2 * MARGIN), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = PREVIEW }, 20, 0)
 	label(row, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 20, Text = "Placing Watchtower \u{2014} click to place \u{B7} Right-click / Esc to cancel" })
 	return row
 end
 
 function builders.Toast()
-	local toast = framed("card", "Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 3 * MARGIN + 44), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = false })
-	pad(toast, 24, 0)
+	local toast = framed("card", "Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 3 * MARGIN + 44), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = false }, 24, 0)
 	label(toast, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 22 })
 	return toast
 end
@@ -478,8 +544,7 @@ end
 -- One shared tooltip: picture, name, role, price, then the text. The runtime fills it and pins it
 -- to the hovered control. Not Active: it never eats clicks.
 function builders.Tooltip()
-	local p = framed("card", "Tooltip", { Size = UDim2.fromOffset(440, 0), AutomaticSize = AUTO_Y, ZIndex = 20, Visible = PREVIEW, Position = UDim2.fromOffset(800, 300) })
-	pad(p, 18, 14)
+	local p = framed("card", "Tooltip", { Size = UDim2.fromOffset(440, 0), AutomaticSize = AUTO_Y, ZIndex = 20, Visible = PREVIEW, Position = UDim2.fromOffset(800, 300) }, 18, 14)
 	list(p, false, 8)
 	local top = new("Frame", { Name = "Top", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 56) }, p)
 	icon(top, nil, { Size = UDim2.fromOffset(56, 56) })

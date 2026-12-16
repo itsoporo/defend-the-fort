@@ -23,9 +23,10 @@ The HUD is laid out in 1080p design pixels and one UIScale (`MainFrame.Scale`) s
 bake sets that scale for the Studio viewport, so Edit mode shows the desktop layout as play does.
 
 Optional art lights up on the next bake once its key is in the manifest: `icon_unit_<TypeId>`,
-`icon_structure_<TypeId>` (also `Keep`), `icon_action_<Defend|Advance|Retreat|SelectAll>` replace the
-text in slots and buttons; `bg_<frame name in lower case>` (`bg_trainbar`, `bg_tooltip`, ...),
-`bg_panel` or `bg_card` replace a frame's 9-slice art (give them a `slice` rect, or they stretch).
+`icon_structure_<TypeId>` (also `Keep` and the keep tier names), `icon_action_<Defend|Advance|Retreat|
+SelectAll|Stop|Hold|Formation|Garrison|Ungarrison>` replace the text in slots and sit above the caption
+on buttons; the textures `bg_<frame name in lower case>` (`bg_trainbar`, `bg_tooltip`, ...), `bg_panel`,
+`bg_card` and `bg_slot` are cropped into a frame inside its rim (the 9-slice art stays as the rim).
 Re-bake when the roster or build order grows: the slots are baked, not cloned.
 
 Hand edits made to `StarterGui.Hud` in Studio are lost on the next bake, so put lasting changes in
@@ -40,3 +41,17 @@ Builds the overseer power bar, its tooltip and the aiming hint at `StarterGui.Po
 `assets/ui/manifest.json` into its `IMG` table: add `bg_powers`, `bg_tooltip` and
 `icon_power_<id>` there when they exist, then re-bake. `src/client/Controllers/Powers.luau` finds
 everything by name.
+
+## build_terrain.luau and dress_map.luau
+
+Both read `ReplicatedStorage.Shared.Config.Game` (Rojo-synced), so after changing the map constants
+(`Game.Map`, `Game.Teams`, `Game.Resources`) re-run them in this order, in Edit mode:
+
+1. `build_terrain.luau` clears and rewrites `Workspace.Terrain`: flat lane at Y = 0, one dirt road
+   keep to keep, mountains on the flanks.
+2. `dress_map.luau` rebuilds `Workspace.Map.Heart` (rune dais and standing stones) and
+   `Workspace.Map.Props.Lane` (fences, carts, crates, banners, waymarkers, tufts, rocks) from the
+   MeshParts in `ReplicatedStorage.Assets.Models.Props`. Props never collide or take clicks.
+
+The trees, boulders and ruins in `Workspace.Map.Props.Chunk*` / `Edge` were placed by hand; they are
+not moved by either script.

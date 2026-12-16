@@ -540,7 +540,12 @@ local function stepGather(u: Entity, order: any, dt: number)
 		if not keep then
 			return
 		end
-		if moveToward(u, keep.pos, dt, keep.radius + 1.5) then
+		-- miners unload in the keep's gate archway (the prefab is hollow), other drop-offs at their edge
+		local at, reach = keep.pos, keep.radius + 1.5
+		if keep.typeId == "Keep" then
+			at, reach = team.def.gate, 1.5
+		end
+		if moveToward(u, at, dt, reach) then
 			if u.carryType == "Gold" then
 				team.gold += u.carry
 			else
@@ -900,7 +905,7 @@ local function spawnCamp(camp: Camp)
 	camp.respawnAt = nil
 	table.clear(camp.members)
 	for _, m in camp.def.members do
-		local u = spawnUnit(Game.Wildkin.team, m.typeId, camp.pos + m.at)
+		local u = spawnUnit(Game.Wildkin.team, m.typeId, clampToMap(camp.pos + m.at))
 		u.camp, u.home = camp, u.pos
 		u.facing = Vector3.new(0, 0, if m.at.Z < 0 then -1 else 1) -- looking out from the den
 		table.insert(camp.members, u)
@@ -936,7 +941,7 @@ local function stepTeam(team: Team, dt: number)
 		q.t -= dt
 		if q.t <= 0 then
 			table.remove(team.queue, 1)
-			local u = spawnUnit(team.id, q.typeId, team.def.spawn + Vector3.new(0, 0, math.random(-6, 6)))
+			local u = spawnUnit(team.id, q.typeId, team.def.spawn + Vector3.new(0, 0, math.random(-2, 2))) -- inside the courtyard, in line with the gate
 			if u.def.role == "Miner" then
 				local res = nearestResource(u.pos, "Gold")
 				u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
@@ -1159,7 +1164,8 @@ function handlers.Ungarrison(teamId: number, cmd: any): (boolean, any)
 end
 
 -- Line up the selected units in ranks at cmd.position (or where they stand): shields and blades in
--- front, archers behind, everyone facing the enemy keep and holding ground.
+-- front, archers behind, everyone facing the enemy keep and holding ground. cmd.perRow / cmd.gap
+-- (optional) shape it: units per rank and studs between them (hold F, Q/E on the client).
 local RANK: { [string]: number } = { Spear = 1, Sword = 2, Archer = 3, Mage = 3, Healer = 3, Miner = 4 } -- casters stand with the archers
 function handlers.Formation(teamId: number, cmd: any): (boolean, any)
 	local units = ownUnits(teamId, cmd.unitIds)
@@ -1176,12 +1182,33 @@ function handlers.Formation(teamId: number, cmd: any): (boolean, any)
 		return if ra ~= rb then ra < rb else a.id < b.id
 	end)
 	local forward = Vector3.new(teamId == 1 and 1 or -1, 0, 0)
-	local perRow, gap = Game.FormationRow, Game.FormationSpacing
+	local perRow = if type(cmd.perRow) == "number" and cmd.perRow == cmd.perRow then math.clamp(math.floor(cmd.perRow), 1, 30) else Game.FormationRow
+	local gap = if type(cmd.gap) == "number" and cmd.gap == cmd.gap then math.clamp(cmd.gap, 1, 8) else Game.FormationSpacing
 	for i, u in units do
 		local row, col = math.floor((i - 1) / perRow), (i - 1) % perRow
 		local inRow = math.min(perRow, #units - row * perRow)
 		u.order = { type = "Move", pos = clampToMap(centre - forward * (row * gap) + Vector3.zAxis * ((col - (inRow - 1) / 2) * gap)), face = forward }
 		u.hold = true
+	end
+	return true
+end
+
+-- Spread the selected units out from their centre (repeatable): against splash damage, or to cover
+-- more ground. Keeps their arrangement; a unit standing on the centre takes a spot on a ring.
+function handlers.Disperse(teamId: number, cmd: any): (boolean, any)
+	local units = ownUnits(teamId, cmd.unitIds)
+	if #units < 2 then
+		return false, "select at least two units"
+	end
+	local sum = Vector3.zero
+	for _, u in units do
+		sum += u.pos
+	end
+	local centre = sum / #units
+	for i, u in units do
+		local d = (u.pos - centre) * Vector3.new(1, 0, 1)
+		local dir = if d.Magnitude > 0.3 then d.Unit else Vector3.new(math.cos(i * 2.4), 0, math.sin(i * 2.4))
+		u.order = { type = "Move", pos = clampToMap(centre + dir * (d.Magnitude * 1.8 + Game.DisperseStep)) }
 	end
 	return true
 end

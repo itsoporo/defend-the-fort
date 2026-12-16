@@ -1,22 +1,31 @@
 -- One-off authoring script: sculpts the battlefield terrain in the open place (run in Studio's
 -- Edit datamodel; it clears and rewrites Workspace.Terrain). The lane is flat at Y = 0 because the
--- sim is flat; mountains wall in both flanks so nobody goes around.
+-- sim is flat; mountains wall in both flanks so nobody goes around. Sizes and positions come from
+-- ReplicatedStorage.Shared.Config.Game (Rojo-synced), so the terrain follows the map constants.
+local Game = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Game)
 local terrain = workspace.Terrain
 local M = Enum.Material
-local LX, LZ = 236, 62 -- playable half extents (Config.Game.Map plus a margin)
-local X0, X1, Z0, Z1, Y0, Y1 = -336, 336, -216, 216, -24, 120
-local KEEPS = { Vector3.new(-200, 0, 0), Vector3.new(200, 0, 0) }
--- { x, z, isGold }: Config.Game.Resources
-local NODES = { { -170, 34, true }, { -170, -34, true }, { -150, -48 }, { 170, 34, true }, { 170, -34, true }, { 150, 48 }, { 0, 26, true }, { 0, -26, true }, { 0, 0 } }
+local LX, LZ = Game.Map.halfLength + 6, Game.Map.halfWidth + 2 -- playable half extents plus a margin
+local function grid(v: number): number
+	return 4 * math.ceil(v / 4)
+end
+local X1, Z1, Y0, Y1 = grid(LX + 100), grid(LZ + 154), -24, 120
+local X0, Z0 = -X1, -Z1
+local KEEP_X = Game.Teams[2].keep.X
+local KEEPS = { Game.Teams[1].keep, Game.Teams[2].keep }
+local NODES = {} -- { x, z, isGold }
+for _, r in Game.Resources do
+	table.insert(NODES, { r.pos.X, r.pos.Z, r.type == "Gold" })
+end
 
 local function smooth(a, b, x)
 	local t = math.clamp((x - a) / (b - a), 0, 1)
 	return t * t * (3 - 2 * t)
 end
 
--- road centre line: a gentle S that crosses z = 0 at both keeps and at the Heart (x = 0, +-100, +-200)
+-- road centre line: a gentle S that crosses z = 0 at both keeps and at the Heart (x = 0, +-KEEP_X / 2)
 local function roadZ(x: number): number
-	return 6 * math.sin(math.pi * x / 100) + 1.2 * math.noise(x / 23, 0.3, 2.2)
+	return 5 * math.sin(2 * math.pi * x / KEEP_X) + 1 * math.noise(x / 23, 0.3, 2.2)
 end
 
 -- per-voxel dither in [0, 1) for feathered material edges
@@ -65,7 +74,7 @@ for cx = X0, X1 - 1, 48 do
 				-- One packed-dirt road (Ground) from keep to keep, ~11 studs wide, its edge dithered so
 				-- the voxel blend feathers it. No rock or slate anywhere on the lane floor.
 				top = M.LeafyGrass
-				if math.abs(x) <= 206 then
+				if math.abs(x) <= KEEP_X + 6 then
 					local rd = math.abs(z - roadZ(x))
 					if rd < 4.5 or (rd < 7.5 and hash(x, z) < (7.5 - rd) / 3) then
 						top = M.Ground
@@ -76,9 +85,9 @@ for cx = X0, X1 - 1, 48 do
 				end
 				for _, k in KEEPS do
 					local kd = math.sqrt((x - k.X) ^ 2 + (z - k.Z) ^ 2)
-					if kd < 24 + 3 * math.noise(x / 7, z / 7, 8) then
+					if kd < 19 + 3 * math.noise(x / 7, z / 7, 8) then
 						top = M.Cobblestone
-					elseif kd < 30 and top == M.LeafyGrass and hash(x, z) < (30 - kd) / 6 then
+					elseif kd < 25 and top == M.LeafyGrass and hash(x, z) < (25 - kd) / 6 then
 						top = M.Ground
 					end
 				end

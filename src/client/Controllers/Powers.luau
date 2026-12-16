@@ -22,6 +22,7 @@ local Camera = require(script.Parent.Parent.Input.Camera)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Descriptions = require(script.Parent.Parent.UI.Descriptions)
+local Overlays = require(script.Parent.Parent.Render.Overlays)
 
 local C = Theme.Color
 local rgb = Color3.fromRGB
@@ -38,7 +39,7 @@ local TINT: { [string]: { [string]: Color3 } } = {
 	Mend = { Oathbound = rgb(140, 245, 160), Gravemark = rgb(175, 120, 255) },
 }
 
-type Ring = { band: CylinderHandleAdornment, disc: CylinderHandleAdornment }
+type Ring = { band: Overlays.DashRing, disc: CylinderHandleAdornment }
 type Slot = {
 	button: GuiButton,
 	icon: ImageLabel,
@@ -70,22 +71,25 @@ local function child(parent: Instance, path: { string }): Instance
 	return node
 end
 
--- A flat ground ring: a band and a faint disc inside it, both cloned from Assets.Templates.Ring.
-local function newRing(parent: Instance, color: Color3): Ring
+-- A flat solid band (cloned from Assets.Templates.Ring): the rally glow under a unit, and the fill disc.
+local function newBand(parent: Instance, color: Color3): CylinderHandleAdornment
 	local template = child(ReplicatedStorage, { "Assets", "Templates", "Ring" }) :: CylinderHandleAdornment
-	local band, disc = template:Clone(), template:Clone()
-	for _, a in { band, disc } do
-		a.Adornee = Workspace.Terrain -- at the origin, so CFrame is a world CFrame
-		a.AlwaysOnTop = false -- flat AlwaysOnTop adornments do not draw at all
-		a.ZIndex = 0
-		a.Height = 0.06
-		a.Color3 = color
-		a.Parent = parent
-	end
+	local a = template:Clone()
+	a.Adornee = Workspace.Terrain -- at the origin, so CFrame is a world CFrame
+	a.AlwaysOnTop = false -- flat AlwaysOnTop adornments do not draw at all
+	a.ZIndex = 0
+	a.Height = 0.06
+	a.Color3 = color
+	a.Parent = parent
+	return a
+end
+
+-- A power circle: a dashed edge (Render/Overlays, slowly turning) and a faint disc inside it.
+local function newRing(parent: Instance, color: Color3): Ring
+	local disc = newBand(parent, color)
 	disc.InnerRadius = 0
 	disc.Transparency = 0.75
-	band.Transparency = 0.05
-	return { band = band, disc = disc }
+	return { band = Overlays.dashRing(color, 1, { width = BAND, transparency = 0.05 }), disc = disc }
 end
 
 -- fill = disc radius as a share of the ring (the warning fills up). The band thickens with camera
@@ -94,16 +98,16 @@ local function placeRing(ring: Ring, pos: Vector3, radius: number, fill: number?
 	local cf = CFrame.new(pos.X, 0.12, pos.Z) * RING_ROT
 	local cam = Workspace.CurrentCamera
 	local depth = if cam then (cam.CFrame.Position - pos).Magnitude else NEAR
-	ring.band.CFrame, ring.disc.CFrame = cf, cf
-	ring.band.Radius = radius
-	ring.band.InnerRadius = math.max(radius - BAND * math.max(1, depth / NEAR), 0)
+	ring.disc.CFrame = cf
+	Overlays.resizeDash(ring.band, radius)
+	Overlays.placeDash(ring.band, pos, Overlays.scaleAt(depth))
 	if fill then
 		ring.disc.Radius = math.max(radius * fill, 0.05)
 	end
 end
 
 local function destroyRing(ring: Ring)
-	ring.band:Destroy()
+	Overlays.freeDash(ring.band)
 	ring.disc:Destroy()
 end
 
@@ -190,10 +194,9 @@ local function startFeedback(world: Folder)
 		local function update()
 			if part.Parent and part:GetAttribute("Buff") == "Rally" and part:GetAttribute("State") ~= "Dead" then
 				if not glows[part] then
-					local ring = newRing(world, tintOf("Rally", factionOf((part:GetAttribute("Team") :: number?) or 1)))
-					ring.disc:Destroy() -- just the band
-					ring.band.Radius, ring.band.InnerRadius, ring.band.Height = 1.15, 0.8, 0.05
-					glows[part] = ring.band
+					local band = newBand(world, tintOf("Rally", factionOf((part:GetAttribute("Team") :: number?) or 1)))
+					band.Radius, band.InnerRadius, band.Height = 1.15, 0.8, 0.05
+					glows[part] = band
 				end
 			else
 				drop(part)
@@ -380,6 +383,9 @@ function Powers.start()
 		if input.UserInputType ~= Enum.UserInputType.Keyboard or UserInputService:GetFocusedTextBox() then
 			return
 		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.F) then
+			return -- F held: Q / E reshape the formation (Controllers/Input)
+		end
 		for _, id in Config.Order do
 			if input.KeyCode.Name == Config.Defs[id].hotkey then
 				toggle(id)
@@ -389,7 +395,8 @@ function Powers.start()
 
 	-- Aiming: a ring under the pointer (the Input controller swaps the cursor). Building and aiming exclude each other.
 	local aim = newRing(world, C.Title)
-	aim.band.Visible, aim.disc.Visible = false, false
+	Overlays.showDash(aim.band, false)
+	aim.disc.Visible = false
 	BuildMode.Changed:Connect(function(structure: string?)
 		if structure then
 			PowerMode.set(nil)
@@ -400,13 +407,17 @@ function Powers.start()
 			local def = Config.Defs[id]
 			hintLabel.Text = if touch() then `{def.names[myFaction]}: tap the ground to cast \u{2014} tap the slot again to cancel`
 				else `Click to cast \u{2014} Right-click / Esc / {def.hotkey} to cancel`
-			aim.band.Color3, aim.disc.Color3 = tintOf(id, myFaction), tintOf(id, myFaction)
+			Overlays.colorDash(aim.band, tintOf(id, myFaction))
+			aim.disc.Color3 = tintOf(id, myFaction)
 		end
 	end)
 	RunService.RenderStepped:Connect(function()
 		local id, p = PowerMode.current, PowerMode.pointer
 		local ground = if id and p then Camera.groundAt(p.X, p.Y) else nil
-		aim.band.Visible, aim.disc.Visible = ground ~= nil, ground ~= nil
+		if aim.disc.Visible ~= (ground ~= nil) then
+			Overlays.showDash(aim.band, ground ~= nil)
+			aim.disc.Visible = ground ~= nil
+		end
 		if id and ground then
 			placeRing(aim, ground, Config.Defs[id].radius, 1)
 		end

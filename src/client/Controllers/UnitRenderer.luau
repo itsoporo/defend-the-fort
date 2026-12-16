@@ -36,14 +36,16 @@ local R = {
 	release = Rig.release :: (RigInst) -> (),
 	setFade = Rig.setFade :: (RigInst, number) -> (),
 	setCarry = Rig.setCarry :: (RigInst, string?) -> (),
-	place = Rig.place :: (RigInst, CFrame, Animations.Pose, { BasePart }, { CFrame }, number) -> number,
+	place = Rig.place :: (RigInst, CFrame, Animations.Pose, { BasePart }, { CFrame }, number, boolean?) -> number,
+	play = Rig.play :: (RigInst, string?, number) -> boolean,
 }
 type Unit = {
 	root: BasePart, index: number, cf: CFrame, half: number, pose: Animations.Pose,
 	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
 	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?,
 	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
-	ring: Overlays.Ring?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
+	clips: string?,
+	ring: Overlays.DashRing?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
 }
 type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
 
@@ -93,9 +95,9 @@ local function refreshOverlays(u: Unit)
 	local alive = rig ~= nil and not u.hidden and u.state ~= "Dead"
 	local sel = alive and selected[u.id] == true
 	if sel and not u.ring then
-		u.ring = Overlays.ring(Looks.TeamColor[u.team] or Color3.new(1, 1, 1), Looks.Ring.radius, Looks.Ring.thickness)
+		u.ring = Overlays.dashRing(Looks.TeamColor[u.team] or Color3.new(1, 1, 1), Looks.Ring.radius, { width = Looks.Ring.thickness, grow = true })
 	elseif not sel and u.ring then
-		Overlays.freeRing(u.ring)
+		Overlays.freeDash(u.ring)
 		u.ring = nil
 	end
 	local color = sideColor(u.team)
@@ -152,6 +154,7 @@ local function poll(u: Unit, now: number)
 		u.team = num(root, "Team", 0)
 		u.style = def and (Looks.AttackByRole :: { [string]: string })[def.role] or "Swing"
 		u.stance = (Looks.Units[typeId] or Looks.Default).stance
+		u.clips = (Looks.Units[typeId] or Looks.Default).clips
 	end
 	assert(rig)
 
@@ -199,6 +202,7 @@ local function addUnit(root: Instance)
 		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
 		state = "", hidden = false, tick = false, carry = nil, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
+		clips = nil,
 		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
@@ -224,7 +228,7 @@ local function removeUnit(root: Instance)
 		R.release(u.rig)
 	end
 	if u.ring then
-		Overlays.freeRing(u.ring)
+		Overlays.freeDash(u.ring)
 	end
 	if u.disc then
 		Overlays.freeRing(u.disc)
@@ -445,13 +449,23 @@ local function step(dt: number)
 				R.setFade(rig, fade)
 			end
 		end
-		n = R.place(rig, cf, pose, moveParts, moveCFs, n)
+		-- The owner's animations (Assets.Animations.<clips>) replace the procedural pose where they
+		-- exist: Walk while moving, Dig while gathering.
+		local clipped = false
+		if u.clips then
+			local name = if u.deadAt or not visible then nil
+				elseif u.state == "Gather" then "Dig"
+				elseif u.moveAmt > 0.05 then "Walk"
+				else nil
+			clipped = R.play(rig, name, if name == "Walk" then math.max(u.moveAmt, 0.3) else 1)
+		end
+		n = R.place(rig, cf, pose, moveParts, moveCFs, n, clipped)
 
 		if u.ring or u.disc then
 			local scale = Overlays.scaleAt(sp.Z)
 			local ground = pos - Vector3.new(0, half, 0)
 			if u.ring then
-				Overlays.moveRing(u.ring, ground, scale)
+				Overlays.placeDash(u.ring, ground, scale)
 			end
 			if u.disc then
 				Overlays.moveRing(u.disc, ground, scale)

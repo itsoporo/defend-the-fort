@@ -1,3 +1,4 @@
+--!strict
 -- Turns a click target into commands for the selected own units, and marks where the order landed.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local UnitDefs = require(ReplicatedStorage.Shared.Config.Units).Defs
 local Selection = require(script.Parent.Parent.Selection)
+local OrderLog = require(script.Parent.Parent.OrderLog)
 
 local unitsFolder = workspace:WaitForChild("Units")
 
@@ -51,6 +53,8 @@ local function ping(pos: Vector3, color: Color3)
 		gui.Parent = part
 		marker = part
 	end
+	assert(part)
+	local shown: Part = part
 	stroke.Color = color
 	part.Size = Vector3.new(MARKER_SIZE, 0.1, MARKER_SIZE)
 	part.Position = Vector3.new(pos.X, 0.15, pos.Z)
@@ -58,7 +62,7 @@ local function ping(pos: Vector3, color: Color3)
 	local tween = TweenService:Create(part, TweenInfo.new(MARKER_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = Vector3.new(0.5, 0.1, 0.5) })
 	tween.Completed:Connect(function(state)
 		if state == Enum.PlaybackState.Completed then -- a newer ping cancels this tween and keeps the part
-			part.Parent = nil
+			shown.Parent = nil
 		end
 	end)
 	tween:Play()
@@ -66,6 +70,7 @@ end
 
 local function send(cmd: { [string]: any }, at: Vector3?)
 	Net.Command:FireServer(cmd)
+	OrderLog.push(cmd) -- path lines
 	if at then
 		ping(at, COLORS[cmd.type])
 	end
@@ -88,13 +93,13 @@ function Orders.split(ids: { number }): ({ number }, { number })
 	local miners, others = {}, {}
 	for _, id in ids do
 		local part = unitsFolder:FindFirstChild(tostring(id))
-		local def = part and UnitDefs[part:GetAttribute("TypeId")]
+		local def = part and UnitDefs[part:GetAttribute("TypeId") :: string]
 		table.insert(if def and def.role == "Miner" then miners else others, id)
 	end
 	return miners, others
 end
 
--- Stop / Hold.
+-- Stop / Hold / Disperse.
 function Orders.plain(team: number, type: string)
 	local ids = Orders.ownUnits(team)
 	if #ids > 0 then
@@ -102,11 +107,11 @@ function Orders.plain(team: number, type: string)
 	end
 end
 
--- Line up in ranks, around `pos` when given.
-function Orders.formation(team: number, pos: Vector3?)
+-- Line up in ranks, around `pos` when given; perRow / gap shape it (nil = server defaults).
+function Orders.formation(team: number, pos: Vector3?, perRow: number?, gap: number?)
 	local ids = Orders.ownUnits(team)
 	if #ids > 0 then
-		send({ type = "Formation", unitIds = ids, position = pos }, pos)
+		send({ type = "Formation", unitIds = ids, position = pos, perRow = perRow, gap = gap }, pos)
 	end
 end
 
@@ -144,7 +149,7 @@ function Orders.issue(team: number, target: BasePart?, pos: Vector3?, attackMove
 			who = {}
 			for _, id in ids do
 				local part = unitsFolder:FindFirstChild(tostring(id))
-				local def = part and UnitDefs[part:GetAttribute("TypeId")]
+				local def = part and UnitDefs[part:GetAttribute("TypeId") :: string]
 				if def and def.ranged then
 					table.insert(who, id)
 				end

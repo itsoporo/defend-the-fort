@@ -8,7 +8,7 @@ export type StructureDef = {
 	range: number?, damage: number?, cooldown: number?, capacity: number?, garrisonMult: number?,
 	link: boolean?, goldPerStud: number?, hpPerStud: number?, maxLength: number?,
 }
-export type TeamDef = { faction: string, keep: Vector3, spawn: Vector3, rally: Vector3 }
+export type TeamDef = { faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3 }
 export type ResourceDef = { type: string, pos: Vector3, amount: number, rich: boolean? }
 export type CampDef = { name: string, pos: Vector3, members: { { typeId: string, at: Vector3 } } }
 
@@ -19,6 +19,7 @@ Game.MaxQueue = 5
 Game.UnitSize = Vector3.new(0.8, 1.85, 0.8) -- root part; matches the R6 rig in Assets.Models.Units.Rig
 Game.FormationSpacing = 1.6
 Game.FormationRow = 8
+Game.DisperseStep = 2 -- studs every unit moves out beyond doubling its distance from the group centre (B)
 Game.ProjectileSpeed = 60
 
 Game.Keep = {
@@ -43,47 +44,58 @@ Game.KeepTiers = {
 } :: { KeepTier }
 
 Game.Map = {
-	halfLength = 230,
-	halfWidth = 60,
+	halfLength = 175,
+	halfWidth = 48,
 }
 
-Game.Teams = {
-	[1] = { faction = "Oathbound", keep = Vector3.new(-200, 0, 0), spawn = Vector3.new(-186, 0, 0), rally = Vector3.new(-168, 0, 0) },
-	[2] = { faction = "Gravemark", keep = Vector3.new(200, 0, 0), spawn = Vector3.new(186, 0, 0), rally = Vector3.new(168, 0, 0) },
-} :: { [number]: TeamDef }
+-- Everything on the lane is placed from these: keeps sit KEEP_X from the centre; a team's points
+-- step from its keep toward the enemy (fwd). The keep prefab's gate (-Z) faces the enemy, so spawn
+-- (inside the courtyard) and gate (the archway, where miners unload) line up with it.
+local KEEP_X = Game.Map.halfLength - 25
+local function team(faction: string, side: number): TeamDef
+	local keep, fwd = Vector3.new(side * KEEP_X, 0, 0), Vector3.new(-side, 0, 0)
+	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26 }
+end
+Game.Teams = { [1] = team("Oathbound", -1), [2] = team("Gravemark", 1) } :: { [number]: TeamDef }
 
--- Crystal nodes. rich = 2.5x per trip (the Heart, mid-map).
-Game.Resources = {
-	{ type = "Gold", pos = Vector3.new(-170, 0, 34), amount = 3000 },
-	{ type = "Gold", pos = Vector3.new(-170, 0, -34), amount = 3000 },
-	{ type = "Mana", pos = Vector3.new(-150, 0, -48), amount = 1500 },
-	{ type = "Gold", pos = Vector3.new(170, 0, 34), amount = 3000 },
-	{ type = "Gold", pos = Vector3.new(170, 0, -34), amount = 3000 },
-	{ type = "Mana", pos = Vector3.new(150, 0, 48), amount = 1500 },
-	{ type = "Gold", pos = Vector3.new(0, 0, 26), amount = 8000, rich = true },
-	{ type = "Gold", pos = Vector3.new(0, 0, -26), amount = 8000, rich = true },
-	{ type = "Mana", pos = Vector3.new(0, 0, 0), amount = 5000, rich = true },
-} :: { ResourceDef }
+-- Crystal nodes. rich = 2.5x per trip (the Heart, mid-map). Home nodes are mirrored per side.
+local W = Game.Map.halfWidth
+local resources: { ResourceDef } = {}
+for _, side in { -1, 1 } do
+	local x = side * KEEP_X
+	table.insert(resources, { type = "Gold", pos = Vector3.new(x - side * 24, 0, W * 0.56), amount = 3000 })
+	table.insert(resources, { type = "Gold", pos = Vector3.new(x - side * 24, 0, -W * 0.56), amount = 3000 })
+	table.insert(resources, { type = "Mana", pos = Vector3.new(x - side * 38, 0, side * W * 0.77), amount = 1500 })
+end
+table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, W * 0.44), amount = 8000, rich = true })
+table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, -W * 0.44), amount = 8000, rich = true })
+table.insert(resources, { type = "Mana", pos = Vector3.new(0, 0, 0), amount = 5000, rich = true })
+Game.Resources = resources
 -- The Wildkin: neutral camps guarding the Heart's rich crystals, hostile to both teams. Members hold
 -- their spot, attack the nearest other unit within their aggro (or whoever hits them), walk home and
 -- heal past `leash` studs from the camp, and the camp comes back `respawn` s after it is cleared, once
 -- nobody else (unit or structure) stands within `leash` of it. Units: Config.Units faction "Wildkin".
+--
+-- One den on each rich gold vein, built from Game.Resources so the dens follow the map (the centre's
+-- mana crystal stays clear). Member offsets are relative to the den, pointing away from the lane centre.
+local camps: { CampDef } = {}
+for _, r in Game.Resources do
+	if r.rich and r.type == "Gold" then
+		local out = if r.pos.Z < 0 then -1 else 1
+		table.insert(camps, { name = if out > 0 then "North Den" else "South Den", pos = r.pos + Vector3.new(0, 0, 2 * out), members = {
+			{ typeId = "OldTusk", at = Vector3.new(0, 0, 5 * out) },
+			{ typeId = "Gnasher", at = Vector3.new(-5, 0, -2 * out) },
+			{ typeId = "Gnasher", at = Vector3.new(5, 0, -2 * out) },
+			{ typeId = "Thornslinger", at = Vector3.new(0, 0, 9 * out) },
+		} })
+	end
+end
 Game.Wildkin = {
 	team = 3, -- Team attribute of Wildkin units; not a playing team (no MatchState folder, no keep)
-	leash = 26,
+	leash = Game.Map.halfWidth * 0.43, -- 26 studs on a 60-wide half lane
 	respawn = 90,
 	regen = 0.08, -- share of max HP per second while not fighting
-	-- One den on each rich gold vein (z = +-26), so the Heart's centre (the mana crystal) stays clear.
-	camps = {
-		{ name = "North Den", pos = Vector3.new(0, 0, 28), members = {
-			{ typeId = "OldTusk", at = Vector3.new(0, 0, 5) }, { typeId = "Gnasher", at = Vector3.new(-5, 0, -2) }, { typeId = "Gnasher", at = Vector3.new(5, 0, -2) },
-			{ typeId = "Thornslinger", at = Vector3.new(0, 0, 9) },
-		} },
-		{ name = "South Den", pos = Vector3.new(0, 0, -28), members = {
-			{ typeId = "OldTusk", at = Vector3.new(0, 0, -5) }, { typeId = "Gnasher", at = Vector3.new(-5, 0, 2) }, { typeId = "Gnasher", at = Vector3.new(5, 0, 2) },
-			{ typeId = "Thornslinger", at = Vector3.new(0, 0, -9) },
-		} },
-	} :: { CampDef },
+	camps = camps,
 }
 
 Game.ResourceRadius = 3
