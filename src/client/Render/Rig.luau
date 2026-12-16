@@ -1,5 +1,6 @@
 --!native
--- Builds unit rigs: the six limbs cloned from the owner's R6 rig asset plus the gear from UnitLooks.
+-- Builds unit rigs: the six limbs cloned from the owner's R6 rig asset, coloured per unit type, plus
+-- a hat and held items from UnitLooks.
 -- One template Model per unit type, cloned per unit and pooled. Every part is anchored and inert;
 -- the renderer moves them with BulkMoveTo.
 --
@@ -136,7 +137,9 @@ local function loadBody(): { BasePart }
 		end
 		inert(part)
 		part.Material = Enum.Material.SmoothPlastic
-		part.Color = Looks.Body
+		for _, face in { "Top", "Bottom", "Left", "Right", "Front", "Back" } do -- studs-free
+			(part :: any)[face .. "Surface"] = Enum.SurfaceType.Smooth
+		end
 		part.Transparency = 0
 		part.CastShadow = j == TORSO and Looks.TorsoShadow
 		parts[j] = part
@@ -155,7 +158,7 @@ local function newPart(piece: Looks.Piece): BasePart
 	end
 	inert(part)
 	part.Material = if piece.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	part.Color = piece.color or Looks.Body
+	part.Color = piece.color or Color3.new(1, 1, 1)
 	part.Size = ((piece.size or Vector3.one) * Rig.unit):Max(Vector3.one * MIN_THICK)
 	return part
 end
@@ -250,7 +253,7 @@ end
 
 local templates = {}
 
-local function template(typeId: string, torsoTint: Color3?)
+local function template(typeId: string)
 	local tpl = templates[typeId]
 	if tpl then
 		return tpl
@@ -298,29 +301,31 @@ local function template(typeId: string, torsoTint: Color3?)
 		add(newPart(piece), piece.on, at)
 	end
 
+	-- BodyColors style: the limbs themselves carry the unit's identity.
+	local c = look.colors
 	for name, j in JOINT do
 		local part = body[j]:Clone()
-		if j == TORSO and torsoTint then
-			part.Color = torsoTint
-		end
+		part.Color = if j == TORSO then c.torso elseif j == HEAD then c.head elseif j <= JOINT.LeftArm then c.arms else c.legs
 		add(part, name, nil)
 	end
-	for _, piece in look.gear do
+	if look.hat then
+		addPiece(look.hat)
+	end
+	for _, piece in look.held do
 		addPiece(piece)
 	end
 	if look.carryAt then
-		local crystal = newPart({ on = "Torso", at = look.carryAt, size = Looks.Carry.size, neon = true })
+		local crystal = newPart({ on = "LeftArm", at = look.carryAt, size = Looks.Carry.size }) -- no glow on the body
 		crystal.Transparency = 1
-		add(crystal, "Torso", scaled(look.carryAt))
+		add(crystal, "LeftArm", scaled(look.carryAt))
 		tpl.carry = tpl.count
 	end
 	return tpl
 end
 
 -- A rig is { model, parts, tpl, fade, carrying }. The caller parents rig.model.
--- torsoTint is only read the first time a unit type is built.
-function Rig.acquire(typeId: string, torsoTint: Color3?)
-	local tpl = template(typeId, torsoTint)
+function Rig.acquire(typeId: string)
+	local tpl = template(typeId)
 	local rig = table.remove(tpl.pool)
 	if not rig then
 		local model = tpl.model:Clone()
@@ -341,7 +346,7 @@ function Rig.setFade(rig, fade: number)
 	end
 end
 
--- kind: "Gold" | "Mana" | nil. Shows the glowing chunk on the back.
+-- kind: "Gold" | "Mana" | nil. Shows the crystal chunk in the left hand.
 function Rig.setCarry(rig, kind: string?)
 	local crystal = rig.parts[rig.tpl.carry]
 	if crystal then

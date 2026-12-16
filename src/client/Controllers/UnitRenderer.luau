@@ -67,7 +67,7 @@ local function poll(u, now: number)
 			return -- attributes not here yet; try again next poll
 		end
 		local def = Units.Defs[typeId]
-		rig = Rig.acquire(typeId, def and Looks.TorsoTint[def.faction])
+		rig = Rig.acquire(typeId)
 		rig.model.Parent = container
 		u.rig = rig
 		u.id = root:GetAttribute("EntityId") or 0

@@ -81,7 +81,6 @@ function Hud.start()
 	local controlsOpen = true
 	local autoCollapse = true -- close the card once the player has found their feet, unless they toggled it
 	local orders = 0
-	local pointer = Vector3.zero -- last mouse / long-press position, for the tooltip
 	local tipOwner: any = nil -- control the tooltip is showing for
 	local tipInput: InputObject? = nil -- touch being watched for a long press
 	local suppressUntil = 0 -- a long press must not also click the button
@@ -111,11 +110,22 @@ function Hud.start()
 
 	---- Tooltip: hover with a mouse, long-press on touch ----
 
+	-- Pinned to the hovered control (centred above it, below when there is no room), never the
+	-- pointer: mouse positions and the safe-inset frame disagree on some screens.
 	local function placeTip()
+		if not tipOwner then
+			return
+		end
 		local size, screen = tooltip.AbsoluteSize, main.AbsoluteSize
-		local at = Vector2.new(pointer.X, pointer.Y) - main.AbsolutePosition
-		local y = at.Y - size.Y - 12
-		tooltip.Position = UDim2.fromOffset(math.clamp(at.X + 16, 4, math.max(4, screen.X - size.X - 4)), if y < 4 then at.Y + 22 else y)
+		local at, own = tipOwner.AbsolutePosition - main.AbsolutePosition, tipOwner.AbsoluteSize
+		local y = at.Y - size.Y - 8
+		if y < 4 then
+			y = at.Y + own.Y + 8
+		end
+		tooltip.Position = UDim2.fromOffset(
+			math.clamp(at.X + (own.X - size.X) / 2, 4, math.max(4, screen.X - size.X - 4)),
+			math.clamp(y, 4, math.max(4, screen.Y - size.Y - 4))
+		)
 	end
 
 	local function hideTip()
@@ -150,7 +160,6 @@ function Hud.start()
 			tipInput = input
 			task.delay(0.45, function()
 				if tipInput == input and input.UserInputState ~= Enum.UserInputState.End then
-					pointer = input.Position
 					suppressUntil = math.huge -- until the finger lifts
 					showTip(control, entry())
 				end
@@ -773,12 +782,6 @@ function Hud.start()
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
-			pointer = input.Position
-			if tipOwner then
-				placeTip()
-			end
-		end
 		if drag and (input == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
 			focusAt(input.Position)
 		end

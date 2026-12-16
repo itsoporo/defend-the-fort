@@ -53,8 +53,12 @@ function Animations.pose(out: Pose, state: string, style: string, t: number, mov
 		if moveAmt > 0.02 then
 			local s = math.sin(walk) * moveAmt
 			rl, ll = s * 0.8, -s * 0.8
-			ra -= s * 0.8
-			la += s * 0.8
+			if not (stance and stance.ra) then -- an arm holding a tool out stays put
+				ra -= s * 0.8
+			end
+			if not (stance and stance.la) then
+				la += s * 0.8
+			end
 			y += math.abs(math.cos(walk)) * 0.08 * moveAmt
 			lean -= 0.05 * moveAmt
 		end

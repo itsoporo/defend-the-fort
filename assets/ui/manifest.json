@@ -1,0 +1,15 @@
+{
+  "panel": {"id": "rbxassetid://108089947272825", "size": [192, 192], "slice": [56, 56, 136, 136]},
+  "card": {"id": "rbxassetid://101057787791612", "size": [96, 96], "slice": [20, 20, 76, 76]},
+  "plate": {"id": "rbxassetid://119045976782730", "size": [192, 64], "slice": [22, 22, 170, 42]},
+  "button": {"id": "rbxassetid://100502062988778", "size": [128, 64], "slice": [22, 22, 106, 42]},
+  "button_hover": {"id": "rbxassetid://101268412506177", "size": [128, 64], "slice": [22, 22, 106, 42]},
+  "button_active": {"id": "rbxassetid://116395112559285", "size": [128, 64], "slice": [22, 22, 106, 42]},
+  "button_disabled": {"id": "rbxassetid://106781387630807", "size": [128, 64], "slice": [22, 22, 106, 42]},
+  "slot": {"id": "rbxassetid://108359318202432", "size": [96, 96], "slice": [20, 20, 76, 76]},
+  "bar": {"id": "rbxassetid://92667662975528", "size": [96, 32], "slice": [12, 12, 84, 20]},
+  "bar_fill": {"id": "rbxassetid://134099376408692", "size": [64, 24], "slice": [8, 8, 56, 16]},
+  "icon_gold": {"id": "rbxassetid://92142557081607", "size": [96, 96]},
+  "icon_mana": {"id": "rbxassetid://115691024659083", "size": [96, 96]},
+  "icon_pop": {"id": "rbxassetid://128338777959261", "size": [96, 96]}
+}

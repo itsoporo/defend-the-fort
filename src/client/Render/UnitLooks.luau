@@ -1,27 +1,31 @@
 -- What every unit looks like. Pure data: a new unit is one entry in Looks.Units.
 --
--- The body is the owner's R6 rig (Looks.RigPath), recoloured flat charcoal. Colour lives ONLY on gear:
--- big shapes first (headgear, back/shield, weapon), then a moderate detail layer (visor, shoulders,
--- belt, tabard, boots/gauntlets, guard/pommel, boss). Keep a unit to 16-20 parts including the 6 limbs.
--- Oathbound = blue / gold / steel. Gravemark = crimson / black / sickly green (green = their weapons).
+-- A unit is a plain classic R6 character: the owner's rig (Looks.RigPath) IS the look. Identity comes
+-- from limb colours, the way BodyColors work on a classic avatar, plus:
+--   * what it holds (pickaxe, sword, bow, spear + shield), attached at the hand end of an arm;
+--   * at most ONE small hat that sits on top of the head like a hat accessory (no wider than the
+--     head, never over the face).
+-- Nothing may cover, wrap or thicken a limb or the torso: no armour, pads, boots, belts, capes.
 --
--- UNITS: every gear size and offset here is in RIG STUDS = studs on a full-size R6 character.
+-- Colour direction: charcoal arms, grey-tan head (so the face decal reads), torso in the faction
+-- colour (Oathbound blue / Gravemark crimson) with a shade per role, legs darker, also per role.
+--
+-- UNITS: every size and offset here is in RIG STUDS = studs on a full-size R6 character.
 -- Rig.luau multiplies them by the scale it measures from the rig asset (0.365 for the supplied one),
 -- so rescaling the rig rescales the gear. Keep every side >= 0.22 rig studs (~0.08 world studs);
 -- Rig.luau clamps anything thinner.
 --
 -- Rig space: the unit faces -Z, its right side is +X. A piece hangs off one limb (`on`) and `at` is
 -- its CFrame relative to that limb's CENTRE:
---   Head     1.25 cube (the R6 head mesh)   top = +0.625, face = -0.625 Z
---   Torso    2 x 2 x 1                      back = +0.5 Z
+--   Head     the round R6 head mesh, about 1.1 across   top = about +0.55, face = -Z
 --   RightArm / LeftArm   1 x 2 x 1          hand = -1 Y (the arm hangs down -Y, swings forward to -Z)
---   RightLeg / LeftLeg   1 x 2 x 1          sole = -1 Y
 --
--- Piece fields: on, at, size, color, shape ("Block" default, "Ball", "Cylinder", "Wedge"), neon.
+-- Piece fields: on, at, size, color, shape ("Block" default, "Ball", "Cylinder", "Wedge").
 -- Asset piece:  on, at, asset (key of Looks.Assets), fit (longest side, rig studs), tint?, fallback = { pieces }
 --   used when the owner's model exists in ReplicatedStorage; otherwise the fallback pieces are built.
--- Look fields:  gear = { pieces }, stance = { ra, la } resting arm pitch (rad, + = forward),
---               carryAt = where the carried crystal chunk sits on the Torso (miners).
+-- Look fields:  colors = { head, torso, arms, legs }, hat = one piece on the Head, held = { pieces },
+--               stance = { ra, la } resting arm pitch (rad, + = forward),
+--               carryAt = where a miner holds its crystal chunk, relative to the LeftArm.
 
 export type Piece = {
 	on: string,
@@ -35,18 +39,23 @@ export type Piece = {
 	tint: Color3?,
 	fallback: { Piece }?,
 }
-export type Look = { gear: { Piece }, stance: { ra: number?, la: number? }?, carryAt: CFrame? }
+export type Colors = { head: Color3, torso: Color3, arms: Color3, legs: Color3 }
+export type Look = {
+	colors: Colors,
+	hat: Piece?,
+	held: { Piece },
+	stance: { ra: number?, la: number? }?,
+	carryAt: CFrame?,
+}
 
 local rgb = Color3.fromRGB
 local v3 = Vector3.new
 local rad = math.rad
 
-local BLUE, GOLD, STEEL = rgb(43, 94, 168), rgb(217, 173, 66), rgb(166, 176, 186)
+local GOLD, STEEL, WOOD = rgb(217, 173, 66), rgb(166, 176, 186), rgb(120, 84, 52)
 local CRIMSON, BLACK, GREEN = rgb(158, 31, 36), rgb(20, 19, 23), rgb(120, 200, 60)
-local LAMP, EYE, SKY = rgb(255, 225, 120), rgb(150, 255, 70), rgb(120, 190, 255)
+local HEAD, ARMS = rgb(150, 138, 122), rgb(42, 42, 47) -- grey-tan so the face reads; charcoal arms
 
--- Tool space for hand-held gear: origin in the hand, +Y runs along the tool, leaning `tilt` degrees
--- forward from "straight up the arm". Multiply by CFrame.new(0, <distance along the tool>, 0).
 local function grip(tilt: number): CFrame
 	return CFrame.new(0, -0.9, -0.3) * CFrame.Angles(-rad(tilt), 0, 0)
 end
@@ -54,13 +63,13 @@ local function at(x: number, y: number, z: number, rx: number?, ry: number?, rz:
 	return CFrame.new(x, y, z) * CFrame.Angles(rad(rx or 0), rad(ry or 0), rad(rz or 0))
 end
 
--- A bow is two limbs meeting at the left hand. It lies along the arm's Z so it stands upright when
--- the arm is raised to shoot, and is carried level at the hip otherwise.
+-- A bow is two limbs meeting at the left fist. It lies along the arm's Z, so it stands upright when
+-- the arm is held out in front (BOW_HOLD), like a classic avatar holding a tool.
 local function bow(color: Color3, length: number): { Piece }
 	local half = length / 2
 	return {
-		{ on = "LeftArm", size = v3(0.4, 0.4, half + 0.1), color = color, at = at(-0.1, -0.72, -half / 2, 14) },
-		{ on = "LeftArm", size = v3(0.4, 0.4, half + 0.1), color = color, at = at(-0.1, -0.72, half / 2, -14) },
+		{ on = "LeftArm", size = v3(0.3, 0.3, half + 0.1), color = color, at = at(0, -0.75, -half / 2, 20) },
+		{ on = "LeftArm", size = v3(0.3, 0.3, half + 0.1), color = color, at = at(0, -0.75, half / 2, -20) },
 	}
 end
 
@@ -77,43 +86,31 @@ end
 
 local function shield(color: Color3, trim: Color3, tint: Color3?): Piece
 	return {
-		on = "LeftArm", asset = "Shield", fit = 2.9, at = at(-0.2, -0.3, -1), tint = tint,
+		on = "LeftArm", asset = "Shield", fit = 2.6, at = at(-0.2, -0.6, -1), tint = tint,
 		fallback = {
-			{ on = "LeftArm", size = v3(2.2, 3.2, 0.3), color = color, at = at(-0.2, -0.3, -0.8) },
-			{ on = "LeftArm", size = v3(2.45, 0.38, 0.42), color = trim, at = at(-0.2, 1.2, -0.8) },
-			{ on = "LeftArm", shape = "Ball", size = v3(0.8, 0.8, 0.8), color = trim, at = at(-0.2, -0.3, -0.95) },
+			{ on = "LeftArm", size = v3(2.2, 3.2, 0.3), color = color, at = at(-0.2, -0.6, -0.8) },
+			{ on = "LeftArm", size = v3(2.45, 0.38, 0.42), color = trim, at = at(-0.2, 0.9, -0.8) },
+			{ on = "LeftArm", shape = "Ball", size = v3(0.8, 0.8, 0.8), color = trim, at = at(-0.2, -0.6, -0.95) },
 		},
 	}
 end
 
--- Detail layer. Each returns one piece or a list; gear(...) flattens them.
-local function both(limb: string, size: Vector3, color: Color3, y: number): { Piece }
-	return {
-		{ on = "Right" .. limb, size = size, color = color, at = at(0, y, 0) },
-		{ on = "Left" .. limb, size = size, color = color, at = at(0, y, 0) },
-	}
+-- A hat: one piece centred on top of the head. y = height of its centre above the head centre.
+-- Keep it within the head's width (~1.1).
+local function hat(size: Vector3, color: Color3, y: number, shape: string?): Piece
+	return { on = "Head", size = size, color = color, shape = shape, at = at(0, y, 0) }
 end
-local function shoulders(color: Color3): { Piece }
-	return both("Arm", v3(1.2, 0.55, 1.2), color, 0.8)
+-- A round cap or band (a disc lying flat on the head), optionally tipped sideways by `tilt` degrees.
+local function cap(height: number, color: Color3, y: number, tilt: number?): Piece
+	return { on = "Head", shape = "Cylinder", size = v3(height, 1.1, 1.1), color = color, at = at(0, y, 0, 0, 0, 90 + (tilt or 0)) }
 end
-local function gauntlets(color: Color3): { Piece }
-	return both("Arm", v3(1.12, 0.45, 1.12), color, -0.7)
+-- Classic tool hold: the right arm straight out in front, the tool standing up from the fist.
+local TOOL_HOLD = { ra = math.pi / 2 }
+local BOW_HOLD = { la = math.pi / 2 }
+local function colors(torso: Color3, legs: Color3): Colors
+	return { head = HEAD, torso = torso, arms = ARMS, legs = legs }
 end
-local function boots(color: Color3): { Piece }
-	return both("Leg", v3(1.12, 0.55, 1.16), color, -0.73)
-end
-local function belt(color: Color3): Piece
-	return { on = "Torso", size = v3(2.1, 0.36, 1.1), color = color, at = at(0, -0.78, 0) }
-end
-local function tabard(color: Color3): Piece -- front panel hanging over the legs
-	return { on = "Torso", size = v3(1.1, 2.3, 0.22), color = color, at = at(0, -0.55, -0.6) }
-end
--- Glowing eye slit. z = how far in front of the head centre (the helm's face; bare head = 0.64).
-local function visor(color: Color3, z: number, w: number?, h: number?, y: number?): Piece
-	return { on = "Head", neon = true, size = v3(w or 0.9, h or 0.22, 0.22), color = color, at = at(0, y or 0.08, -z) }
-end
-
-local function gear(...: Piece | { Piece }): { Piece }
+local function join(...: Piece | { Piece }): { Piece }
 	local out: { Piece } = {}
 	for _, item in { ... } do
 		if (item :: any).on then
@@ -131,9 +128,6 @@ local Looks = {}
 -- "Left Leg", "Right Leg" (+ optional "HumanoidRootPart"). Swap or rescale it freely.
 Looks.RigPath = { "Assets", "Models", "Units", "Rig" }
 
-Looks.Body = rgb(30, 30, 34)
--- Faint faction tint on the torso only (by Config.Units faction). Remove an entry for plain charcoal.
-Looks.TorsoTint = { Oathbound = rgb(30, 38, 58), Gravemark = rgb(56, 28, 31) }
 Looks.TorsoShadow = true -- one shadow caster per unit; turn off if phones struggle
 
 -- Selection ring + anything else that is coloured by team rather than by gear.
@@ -151,7 +145,7 @@ Looks.Bars = {
 	build = rgb(120, 190, 255), -- fill colour while under construction (shows Progress, not HP)
 }
 
--- Carried crystal chunk (Return state), by the `Carry` attribute.
+-- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
 Looks.Carry = { size = v3(0.8, 1.1, 0.8), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
 
 -- One attack animation per `AttackTick`, chosen by Config.Units role. See Animations.luau.
@@ -166,126 +160,73 @@ Looks.Assets = {
 	Shield = { path = { "Assets", "Models", "Tools", "Shields", "Default" }, axis = "thin" },
 }
 
-Looks.Default = { gear = {} } :: Look -- unknown TypeId: bare body
+Looks.Default = { colors = colors(rgb(90, 90, 96), rgb(50, 50, 56)), held = {} } :: Look -- unknown TypeId
 
-local pack = at(0, 0.1, 0.9)
-local onPack = at(0, 1.2, 0.9, 20, 0, 15)
+local inHand = at(0, -1.25, -0.2, 0, 20, 15) -- crystal chunk under the left hand
 
--- Budget: 6 limbs + at most ~14 gear parts (16-20 per unit).
 local units: { [string]: Look } = {
-	-- The Oathbound ---------------------------------------------------------------------------
-	Delver = { -- round gold hard-cap with a lamp, blue ore pack and apron, steel pickaxe
-		carryAt = onPack,
-		gear = gear(
-			{ on = "Head", shape = "Cylinder", size = v3(0.3, 1.9, 1.9), color = GOLD, at = at(0, 0.62, 0, 0, 0, 90) },
-			{ on = "Head", shape = "Ball", size = v3(1.2, 1.2, 1.2), color = GOLD, at = at(0, 0.68, 0) },
-			{ on = "Head", neon = true, size = v3(0.4, 0.32, 0.22), color = LAMP, at = at(0, 0.95, -0.6) },
-			{ on = "Torso", size = v3(1.5, 1.6, 0.75), color = BLUE, at = pack },
-			{ on = "Torso", size = v3(1.5, 1.3, 0.22), color = BLUE, at = at(0, -1, -0.6) }, -- apron
-			belt(GOLD),
-			gauntlets(STEEL),
-			boots(STEEL),
-			{ on = "RightArm", size = v3(0.3, 2.4, 0.3), color = STEEL, at = grip(40) * CFrame.new(0, 0.9, 0) },
-			{ on = "RightArm", size = v3(0.36, 0.45, 2), color = STEEL, at = grip(40) * CFrame.new(0, 2.1, 0) }
-		),
+	-- The Oathbound: blue torsos ---------------------------------------------------------------
+	Delver = { -- muted blue shirt, earthy brown legs, gold hard-hat dome, steel pickaxe
+		colors = colors(rgb(58, 98, 150), rgb(96, 70, 46)),
+		hat = hat(v3(1.05, 1.05, 1.05), GOLD, 0.42, "Ball"),
+		carryAt = inHand,
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = WOOD, at = grip(90) * CFrame.new(0, 0.8, 0) },
+			{ on = "RightArm", size = v3(0.32, 0.4, 1.7), color = STEEL, at = grip(90) * CFrame.new(0, 1.9, 0) },
+		},
 	},
-	Bladesworn = { -- steel pot helm with gold fin, blue tabard, broad sword, blue round buckler
-		gear = gear(
-			{ on = "Head", size = v3(1.42, 0.85, 1.42), color = STEEL, at = at(0, 0.3, 0) },
-			{ on = "Head", size = v3(0.3, 0.65, 1.3), color = GOLD, at = at(0, 0.95, 0) },
-			visor(SKY, 0.72, 0.9, 0.22, 0.12),
-			shoulders(STEEL),
-			tabard(BLUE),
-			belt(GOLD),
-			boots(STEEL),
-			{ on = "RightArm", size = v3(0.3, 3.1, 0.65), color = STEEL, at = grip(55) * CFrame.new(0, 1.9, 0) },
-			{ on = "RightArm", size = v3(0.36, 0.3, 1.5), color = GOLD, at = grip(55) * CFrame.new(0, 0.3, 0) },
-			{ on = "RightArm", shape = "Ball", size = v3(0.5, 0.5, 0.5), color = GOLD, at = grip(55) * CFrame.new(0, -0.35, 0) },
-			{ on = "LeftArm", shape = "Cylinder", size = v3(0.3, 1.9, 1.9), color = BLUE, at = at(-0.2, -0.4, -0.7, 0, 90, 0) },
-			{ on = "LeftArm", shape = "Ball", size = v3(0.65, 0.65, 0.65), color = GOLD, at = at(-0.2, -0.4, -0.85) }
-		),
+	Bladesworn = { -- faction blue, dark navy legs, flat steel cap, broad sword
+		colors = colors(rgb(43, 94, 168), rgb(24, 44, 84)),
+		hat = cap(0.4, STEEL, 0.6),
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.24, 2.6, 0.45), color = STEEL, at = grip(90) * CFrame.new(0, 1.6, 0) },
+			{ on = "RightArm", size = v3(0.3, 0.26, 1), color = GOLD, at = grip(90) * CFrame.new(0, 0.25, 0) },
+		},
 	},
-	Longbow = { -- deep pointed blue hood and mantle, long cloak, gold bow, quiver
-		gear = gear(
-			{ on = "Head", size = v3(1.45, 1.4, 1.4), color = BLUE, at = at(0, 0.1, 0.12) },
-			{ on = "Head", shape = "Wedge", size = v3(1.45, 0.8, 1.4), color = BLUE, at = at(0, 1.2, 0.12) },
-			{ on = "Torso", size = v3(3, 0.45, 1.4), color = BLUE, at = at(0, 0.9, 0) }, -- mantle over the shoulders
-			{ on = "Torso", size = v3(1.9, 2.9, 0.25), color = BLUE, at = at(0, -0.6, 0.78, -10) },
-			{ on = "Torso", size = v3(0.55, 1.8, 0.55), color = GOLD, at = at(0.45, 0.45, 1.1, 0, 0, -25) }, -- quiver
-			belt(GOLD),
-			gauntlets(GOLD),
-			boots(BLUE),
-			bow(GOLD, 4.6)
-		),
+	Longbow = { -- lighter blue, slate legs, pointed blue cap, tall wooden bow
+		colors = colors(rgb(74, 124, 190), rgb(44, 54, 68)),
+		hat = hat(v3(0.9, 0.7, 0.9), rgb(43, 94, 168), 0.88, "Wedge"),
+		stance = BOW_HOLD,
+		held = bow(WOOD, 4.6),
 	},
-	Bulwark = { -- tall steel tower helm with gold crest and lit visor, blue cape, spear + shield
-		gear = gear(
-			{ on = "Head", size = v3(1.45, 1.55, 1.45), color = STEEL, at = at(0, 0.18, 0) },
-			{ on = "Head", size = v3(0.3, 0.8, 1.4), color = GOLD, at = at(0, 1.3, 0) },
-			visor(SKY, 0.74, 1, 0.24, 0.22),
-			{ on = "Torso", size = v3(1.9, 2.7, 0.25), color = BLUE, at = at(0, -0.5, 0.78, -10) },
-			belt(GOLD),
-			spear(STEEL, GOLD),
-			shield(BLUE, GOLD)
-		),
+	Bulwark = { -- deep blue, steel-grey legs, gold crest, spear + shield
+		colors = colors(rgb(30, 68, 132), rgb(112, 120, 130)),
+		hat = hat(v3(0.3, 0.7, 1), GOLD, 0.88),
+		held = join(spear(STEEL, GOLD), shield(rgb(43, 94, 168), GOLD)),
 	},
 
-	-- The Gravemark (crooked and lopsided on purpose) ------------------------------------------
-	Thrall = { -- crooked crimson head-wrap with a tail, green ore basket, rags, crimson mattock
-		carryAt = onPack,
-		gear = gear(
-			{ on = "Head", size = v3(1.48, 0.65, 1.48), color = CRIMSON, at = at(0, 0.42, 0, 0, 0, 10) },
-			{ on = "Head", size = v3(0.35, 1.1, 0.25), color = CRIMSON, at = at(0.45, -0.15, 0.75, -15, 0, 12) }, -- wrap tail
-			visor(EYE, 0.64, 0.8, 0.22, 0),
-			{ on = "Torso", size = v3(1.4, 1.3, 0.8), color = GREEN, at = pack },
-			{ on = "Torso", size = v3(2.5, 0.36, 1.12), color = CRIMSON, at = at(0, 0.2, 0, 0, 0, 38) }, -- basket strap
-			{ on = "Torso", size = v3(1.3, 1.3, 0.22), color = CRIMSON, at = at(0.15, -1.25, -0.6, 0, 0, 6) }, -- loincloth
-			{ on = "LeftArm", size = v3(1.12, 0.42, 1.12), color = GREEN, at = at(0, -0.7, 0) }, -- one shackle
-			{ on = "RightArm", size = v3(0.3, 2.4, 0.3), color = BLACK, at = grip(40) * CFrame.new(0, 0.9, 0) },
-			{ on = "RightArm", size = v3(0.36, 0.55, 1.7), color = CRIMSON, at = grip(40) * CFrame.new(0, 2.1, -0.25) }
-		),
+	-- The Gravemark: crimson torsos ------------------------------------------------------------
+	Thrall = { -- dull crimson rags, brown legs, crooked black head-wrap, crude mattock
+		colors = colors(rgb(122, 44, 44), rgb(80, 56, 42)),
+		hat = cap(0.32, BLACK, 0.58, 10),
+		carryAt = inHand,
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.28, 2.2, 0.28), color = BLACK, at = grip(90) * CFrame.new(0, 0.8, 0) },
+			{ on = "RightArm", size = v3(0.32, 0.5, 1.4), color = STEEL, at = grip(90) * CFrame.new(0, 1.9, -0.2) },
+		},
 	},
-	Reaver = { -- crimson cap with two uneven bent horns, one spiked pauldron, sash, hooked green cleaver
-		gear = gear(
-			{ on = "Head", size = v3(1.42, 0.65, 1.42), color = CRIMSON, at = at(0, 0.42, 0) },
-			{ on = "Head", size = v3(0.45, 1, 0.45), color = CRIMSON, at = at(0.7, 0.95, 0.08, 10, 0, -35) },
-			{ on = "Head", size = v3(0.34, 1, 0.34), color = CRIMSON, at = at(1, 1.7, 0.32, 35, 0, -5) },
-			{ on = "Head", size = v3(0.45, 0.75, 0.45), color = CRIMSON, at = at(-0.7, 0.88, 0.08, 10, 0, 35) },
-			{ on = "Head", size = v3(0.34, 0.65, 0.34), color = CRIMSON, at = at(-0.92, 1.38, 0.25, 35, 0, 5) },
-			visor(EYE, 0.64, 0.9, 0.22, 0),
-			{ on = "RightArm", size = v3(1.25, 0.6, 1.25), color = CRIMSON, at = at(0.05, 0.8, 0) },
-			{ on = "RightArm", size = v3(0.36, 0.9, 0.36), color = GREEN, at = at(0.4, 1.4, 0, 0, 0, -25) }, -- pauldron spike
-			{ on = "Torso", size = v3(2.12, 0.48, 1.12), color = CRIMSON, at = at(0, -0.72, 0, 0, 0, 8) }, -- sash
-			boots(CRIMSON),
-			{ on = "RightArm", size = v3(0.32, 1.1, 0.36), color = BLACK, at = grip(50) * CFrame.new(0, 0.2, 0) },
-			{ on = "RightArm", size = v3(0.32, 2.1, 1.1), color = GREEN, at = grip(50) * CFrame.new(0, 1.75, -0.2) },
-			{ on = "RightArm", size = v3(0.32, 0.55, 0.65), color = GREEN, at = grip(50) * CFrame.new(0, 2.75, -0.9) } -- hook
-		),
+	Reaver = { -- faction crimson, near-black maroon legs, green crest fin, wide green cleaver
+		colors = colors(rgb(150, 34, 40), rgb(58, 18, 22)),
+		hat = hat(v3(0.3, 0.6, 1), GREEN, 0.85),
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.28, 0.9, 0.3), color = BLACK, at = grip(90) * CFrame.new(0, 0.2, 0) },
+			{ on = "RightArm", size = v3(0.26, 1.7, 0.8), color = GREEN, at = grip(90) * CFrame.new(0, 1.45, -0.15) },
+		},
 	},
-	Bonebow = { -- crimson cowl with a ridge fin and green eyes, lopsided shroud, green bow, quiver
-		gear = gear(
-			{ on = "Head", size = v3(1.45, 1.1, 1.45), color = CRIMSON, at = at(0, 0.28, 0.1) },
-			{ on = "Head", shape = "Wedge", size = v3(0.5, 0.95, 1.45), color = CRIMSON, at = at(0, 1.25, 0.1) },
-			visor(EYE, 0.66, 0.85, 0.22, -0.08),
-			{ on = "Torso", size = v3(1.7, 1.8, 0.25), color = CRIMSON, at = at(0.2, 0.1, 0.75, -8, 0, 12) },
-			{ on = "Torso", size = v3(0.55, 1.6, 0.55), color = GREEN, at = at(-0.55, 0.55, 1.05, 0, 0, 25) }, -- quiver
-			{ on = "LeftArm", size = v3(1.25, 0.55, 1.25), color = CRIMSON, at = at(-0.05, 0.8, 0) }, -- one pauldron
-			belt(CRIMSON),
-			{ on = "RightArm", size = v3(1.12, 0.45, 1.12), color = GREEN, at = at(0, -0.7, 0) }, -- one bracer
-			boots(CRIMSON),
-			bow(GREEN, 4)
-		),
+	Bonebow = { -- lighter crimson, dark olive legs, black pointed cowl tip, green bow
+		colors = colors(rgb(178, 58, 58), rgb(50, 56, 46)),
+		hat = hat(v3(0.9, 0.7, 0.9), BLACK, 0.88, "Wedge"),
+		stance = BOW_HOLD,
+		held = bow(GREEN, 4),
 	},
-	Dreadguard = { -- wide crimson box helm with a lit grate, green shoulder spike, torn half-cape, spear + shield
-		gear = gear(
-			{ on = "Head", size = v3(1.65, 1.5, 1.65), color = CRIMSON, at = at(0, 0.15, 0) },
-			visor(EYE, 0.84, 0.26, 0.95, 0.15), -- upright slit
-			{ on = "Torso", size = v3(0.5, 1.5, 0.5), color = GREEN, at = at(1, 1.45, 0, 0, 0, -20) },
-			{ on = "Torso", size = v3(1.3, 2.5, 0.25), color = CRIMSON, at = at(-0.35, -0.4, 0.78, -10, 0, -6) },
-			belt(CRIMSON),
-			spear(BLACK, GREEN),
-			shield(CRIMSON, GREEN, rgb(225, 120, 120))
-		),
+	Dreadguard = { -- deep crimson, black-iron legs, flat black helm top, spear + shield
+		colors = colors(rgb(118, 22, 30), rgb(34, 32, 38)),
+		hat = cap(0.5, BLACK, 0.65),
+		held = join(spear(BLACK, GREEN), shield(CRIMSON, GREEN, rgb(225, 120, 120))),
 	},
 }
 Looks.Units = units
