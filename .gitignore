@@ -1,0 +1,16 @@
+# Project place file
+/defend-the-fort.rbxlx
+
+# Roblox Studio lock files
+/*.rbxlx.lock
+/*.rbxl.lock
+
+sourcemap.json
+
+# Local tooling (see docs/CONTRACTS.md)
+/tools/bin/
+/tools/globalTypes.d.luau
+
+# Blender scratch
+*.blend1
+__pycache__/
