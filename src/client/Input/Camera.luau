@@ -8,7 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Game = require(ReplicatedStorage.Shared.Config.Game)
 
 local PITCH = math.rad(55)
-local ZOOM_MIN, ZOOM_MAX, ZOOM_START = 35, 150, 80
+local ZOOM_MIN, ZOOM_MAX, ZOOM_START = 16, 130, 42 -- start close enough to read half-player-size units
 local EDGE = 10 -- px from the screen edge that pushes the view
 local SMOOTH = 12 -- higher = snappier
 

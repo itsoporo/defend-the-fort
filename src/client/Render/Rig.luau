@@ -132,6 +132,83 @@ local function loadAsset(name: string, fit: number): { { part: BasePart, offset:
 	return out
 end
 
+-- Prefab rigs: a Model in ReplicatedStorage.Assets.Models.Units named after the unit type, split
+-- into child Models (head, torso, left/right arm, left/right leg, plus gear such as sword, shield,
+-- bow, quiver). When present it replaces the code-built body and gear and is animated by the same
+-- six joints. Attribute FrontYaw (degrees, default 180) turns it to face the root's -Z.
+local HIPS = CFrame.new(0, HIP_Y, 0)
+local REST = {
+	Torso = HIPS * TORSO_C,
+	Head = HIPS * NECK * HEAD_C,
+	RightArm = HIPS * R_SHOULDER * ARM_C,
+	LeftArm = HIPS * L_SHOULDER * ARM_C,
+	RightLeg = HIPS * R_HIP * LEG_C,
+	LeftLeg = HIPS * L_HIP * LEG_C,
+}
+local BODY_HEIGHT = 2.9
+
+local function loadPrefab(typeId: string): { { part: BasePart, on: string, rel: CFrame } }?
+	local src: Instance? = ReplicatedStorage
+	for _, step in { "Assets", "Models", "Units", typeId } do
+		src = src and src:FindFirstChild(step)
+	end
+	if not (src and src:IsA("Model")) then
+		return nil
+	end
+	local model = src:Clone()
+
+	-- Scale by the body (feet to top of head), not by a tall spear or plume.
+	local function bodySpan(): (number, number)
+		local lo, hi = math.huge, -math.huge
+		for _, group in model:GetChildren() do
+			local name = string.lower(group.Name)
+			if group:IsA("Model") and (name == "head" or string.find(name, "leg")) then
+				local cf, size = group:GetBoundingBox()
+				lo, hi = math.min(lo, cf.Position.Y - size.Y / 2), math.max(hi, cf.Position.Y + size.Y / 2)
+			end
+		end
+		if hi <= lo then
+			local cf, size = model:GetBoundingBox()
+			lo, hi = cf.Position.Y - size.Y / 2, cf.Position.Y + size.Y / 2
+		end
+		return lo, hi
+	end
+	local lo, hi = bodySpan()
+	model:ScaleTo(model:GetScale() * BODY_HEIGHT / (hi - lo))
+	lo, hi = bodySpan()
+	local centre = model:GetBoundingBox().Position
+	local yaw = math.rad((src:GetAttribute("FrontYaw") :: number?) or 180)
+	local toRoot = CFrame.new(0, -1.5, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-centre.X, -lo, -centre.Z)
+
+	local out = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local group: Instance = d
+			while group.Parent and group.Parent ~= model do
+				group = group.Parent
+			end
+			local name = string.lower(group.Name)
+			local cf = toRoot * d.CFrame
+			local right = cf.Position.X > 0 -- the root faces -Z, so +X is the unit's right
+			local on
+			if name == "head" then
+				on = "Head"
+			elseif string.find(name, "arm") then
+				on = if right then "RightArm" else "LeftArm"
+			elseif string.find(name, "leg") then
+				on = if right then "RightLeg" else "LeftLeg"
+			elseif name == "torso" or name == "quiver" or name == "backpack" then
+				on = "Torso"
+			else -- held gear follows the nearer hand
+				on = if right then "RightArm" else "LeftArm"
+			end
+			inert(d)
+			table.insert(out, { part = d, on = on, rel = REST[on]:ToObjectSpace(cf) })
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
 local templates = {}
 
 local function template(typeId: string)
@@ -180,13 +257,20 @@ local function template(typeId: string)
 		add(newPart(piece), piece.on, piece.at)
 	end
 
-	for _, b in BODY do
-		local part = newPart({ on = b[1], at = CFrame.identity, size = b[2] })
-		part.CastShadow = b[1] == "Torso" and Looks.TorsoShadow
-		add(part, b[1], nil)
-	end
-	for _, piece in look.gear do
-		addPiece(piece)
+	local prefab = loadPrefab(typeId)
+	if prefab then
+		for _, e in prefab do
+			add(e.part, e.on, e.rel)
+		end
+	else
+		for _, b in BODY do
+			local part = newPart({ on = b[1], at = CFrame.identity, size = b[2] })
+			part.CastShadow = b[1] == "Torso" and Looks.TorsoShadow
+			add(part, b[1], nil)
+		end
+		for _, piece in look.gear do
+			addPiece(piece)
+		end
 	end
 	if look.carryAt then
 		local crystal = newPart({ on = "Torso", at = look.carryAt, size = Looks.Carry.size, neon = true })
