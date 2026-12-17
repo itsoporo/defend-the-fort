@@ -24,6 +24,16 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   (`git tag stage-<name>-v<n>`) and push tags. `save_place` after every Studio change ("publish" = a saved place version).
 - Treat the owner's name, email and project as private.
 
+## ElevenLabs facts (checked 17 Dec): account is the FREE tier
+- 10,000 credits per month, ~1,900 used at that time (19 %, not 5 %). A short sound costs roughly 40 credits per second
+  of requested duration (auto duration costs more), so the budget is about 100-150 one-second sounds per month. Keep
+  every sound 0.3-1.5 s, set `duration_seconds`, one call per sound, never retry, stop at 7,000 used (`account_get_usage`).
+- Free-tier outputs come with a NON-COMMERCIAL licence + attribution requirement. The game will be monetised, so treat
+  everything generated now as PROTOTYPE audio: log prompt + settings in `docs/SFX_MANIFEST.md` so it can be regenerated
+  mechanically after the owner upgrades (log it under "needs owner: ElevenLabs plan / commercial licence"). Free
+  generation can answer "busy": that is not an error to retry; wait for the next run.
+- Prefer free/licensed alternatives where they fit (Roblox toolbox `search_asset` audio from ProSoundEffects / APMOfficial).
+
 ## Sound upload (works: owner gave an Open Cloud key, Assets read+write)
 - Key lives in `~/.claude/roblox_cloud_key.txt` (outside the repo; never print, commit or send it anywhere but
   apis.roblox.com). If it expires (HTTP 401/403), log "needs owner: new Assets key" and continue; the owner replaces it.
