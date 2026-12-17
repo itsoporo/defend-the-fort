@@ -49,6 +49,9 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   run one after another, not together. No Blender runs while Studio plus an agent is active; render/export one thing at
   a time, low sample counts. No busy-wait loops (use waits of 20-60 s), no repeated full-project searches, no file watchers.
 - One Studio playtest at a time, stopped as soon as the check is done. Never leave Play running between steps.
+- The match no longer starts on its own: a playtest boots to the Menu. Start it by clicking `LocalPlayer.PlayerGui.Menu.Main.Setup.Start`
+  with `user_mouse_input` (`moveTo` instance_path, then `mouseButtonClick`), or run `game.ServerStorage:SetAttribute("SkipMenu", true)`
+  in Edit before Play to auto-start (remove it afterwards: place content). Bake the menu with `tools/studio/bake_menu.luau`.
 - Prefer small incremental analyzer runs; stop background processes you started (keep only `rojo serve`).
 
 ## Worktrees (scheduled runs may start in a separate checkout on a branch)
