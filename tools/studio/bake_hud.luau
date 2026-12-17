@@ -1081,7 +1081,7 @@ local hud = new("ScreenGui", {
 -- Same scale the runtime will pick for this viewport (Theme.scale), so Edit mode matches play.
 local camera = Workspace.CurrentCamera
 local viewport = if camera then camera.ViewportSize else Vector2.new(1920, 1080)
-local scale = math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080), 0.5, 1.5)
+local scale = math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080) * 1.2, 0.5, 1.8) -- 1.2 = Theme.Size
 local main = new("Frame", { Name = "MainFrame", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / scale, 1 / scale) }, hud)
 new("UIScale", { Name = "Scale", Scale = scale }, main)
 
@@ -1091,16 +1091,27 @@ for _, name in { "SelectionBox", "TopBar", "HeartBar", "Groups", "QueueBar", "Ba
 end
 -- Defend / Advance / Retreat / Select all: a row of their own under the top bar and the Heart (the runtime re-places it for the real
 -- screen size; this is where it stands in Studio).
+-- Defend is a round button in the middle; Retreat and Advance tuck in behind it and extrude out to each side. Select all stands
+-- just right of the bottom dock.
 local dockTray = main.Dock
-local rowW = 3 * 100 + 120 + 3 * 8
-local rowX = -rowW / 2
+local DISC, WING_W, WING_H, TUCK = 92, 100, 80, 14
+local rowY = TOP_H + 2 * MARGIN + HEART_H + 10
 for _, name in { "DefendButton", "AdvanceButton", "RetreatButton", "SelectArmyButton" } do
-	local b = dockTray[name]
-	b.Parent = main
-	b.AnchorPoint = Vector2.new(0, 0)
-	b.Position = UDim2.new(0.5, rowX, 0, TOP_H + 2 * MARGIN + HEART_H + 6 - 6)
-	rowX += b.Size.X.Offset + 8
+	dockTray[name].Parent = main
 end
+local defend, advance, retreat, selectAll = main.DefendButton, main.AdvanceButton, main.RetreatButton, main.SelectArmyButton
+for _, b in { defend, advance, retreat } do
+	b.AnchorPoint = Vector2.zero
+end
+defend.Size, defend.ZIndex = UDim2.fromOffset(DISC, DISC), 2
+defend.Position = UDim2.new(0.5, -DISC / 2, 0, rowY)
+new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, defend)
+new("UIStroke", { Color = T.Title, Thickness = 2, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, defend)
+retreat.Size, advance.Size = UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H)
+retreat.Position = UDim2.new(0.5, -DISC / 2 - WING_W + TUCK, 0, rowY + (DISC - WING_H) / 2)
+advance.Position = UDim2.new(0.5, DISC / 2 - TUCK, 0, rowY + (DISC - WING_H) / 2)
+selectAll.AnchorPoint = Vector2.new(0, 1)
+selectAll.Position = UDim2.new(0.5, 181 + MARGIN, 1, -(MARGIN + (BOT_H - 88) / 2))
 dockTray.Divider:Destroy()
 builders.Templates().Parent = hud
 

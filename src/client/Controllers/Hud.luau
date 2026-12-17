@@ -193,7 +193,7 @@ function Hud.start()
 	end
 	local defendButton, advanceButton, retreatButton, selectArmyButton = control("DefendButton"), control("AdvanceButton"), control("RetreatButton"), control("SelectArmyButton")
 	local stanceButtons: { [string]: KeyButton } = { Defend = defendButton, Advance = advanceButton, Retreat = retreatButton }
-	local stanceRow: { GuiObject } = { defendButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: a row under the top bar, not in the bottom dock
+	local stanceRow: { GuiObject } = { defendButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: stances under the top bar, Select all beside the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
@@ -1392,22 +1392,30 @@ function Hud.start()
 		if heartBar then -- the Heart has its own row under the top bar
 			heartBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
 			heartBar.Position = if compact then UDim2.fromOffset(MARGIN, under) else UDim2.new(0.5, 0, 0, under)
-			under += HEART_H + 6
+			under += HEART_H + 10
 		end
-		-- Defend / Advance / Retreat / Select all sit in a row under the top bar (a control thing, close to the eye).
-		local rowX = (if compact then MARGIN + TOP_W * topScale / 2 else width / 2) - (3 * 100 + 120 + 3 * 8) / 2
+		-- Defend is a round button in the middle with Retreat and Advance tucked behind it and extruding out; Select all
+		-- stands just right of the bottom dock. (Sizes mirror tools/studio/bake_hud.)
+		local midX = if compact then MARGIN + TOP_W * topScale / 2 else width / 2
+		local DISC, WING_W, WING_H, TUCK = 92, 100, 80, 14
+		local wingY = under + (DISC - WING_H) / 2
 		local divider = dock:FindFirstChild("Divider")
 		if divider then
 			(divider :: GuiObject).Visible = false
 		end
 		for _, b in stanceRow do
 			b.Parent = main
-			b.AnchorPoint = Vector2.zero
-			b.Position = UDim2.fromOffset(rowX, under - 6)
 			b.Visible = not spectator
-			rowX += b.Size.X.Offset + 8
 		end
-		under += 88 + 2
+		for _, b in { defendButton, advanceButton, retreatButton } do
+			b.AnchorPoint = Vector2.zero
+		end
+		defendButton.Position = UDim2.fromOffset(midX - DISC / 2, under)
+		retreatButton.Position = UDim2.fromOffset(midX - DISC / 2 - WING_W + TUCK, wingY)
+		advanceButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK, wingY)
+		selectArmyButton.AnchorPoint = Vector2.new(0, 1)
+		selectArmyButton.Position = UDim2.new(0, cx + 181 * k + MARGIN, 1, -(MARGIN + (BOT_H - 88) / 2 * k))
+		under += DISC + 4
 		hintRow.Position = UDim2.new(0.5, 0, 0, under)
 		toastFrame.Position = UDim2.new(0.5, 0, 0, under + 44 + MARGIN)
 		-- Above the left column: the "?" pill with the queue beside it, then the controls card.
