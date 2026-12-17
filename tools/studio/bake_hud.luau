@@ -113,7 +113,8 @@ local PANEL_SLOTS = 8 -- the bigger roster (8 units per faction)
 local UP_SLOTS = 6 -- castle upgrades per panel
 local BOT_H = 104 -- dock and control-group strip height
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
-local TOP_W, TOP_H = 1428, 66
+local TOP_W, TOP_H = 1126, 66
+local HEART_W, HEART_H = 340, 60 -- the Heart's own row under the top bar
 local SEL_W, MAP_W = 408, 440 -- selection / info panel width; minimap width (Hud.luau sets the live size)
 local MAP_H = math.min(math.round((MAP_W - 24) * Game.Map.halfWidth / Game.Map.halfLength) + 24, 220) -- the map keeps the lane's proportions (Hud.luau mapHeight)
 local SAMPLE = Units.Roster[Game.Teams[1].faction]
@@ -756,8 +757,19 @@ function builders.TopBar()
 		local b = bar(statues, item[1], item[3], { Position = UDim2.fromOffset(50, y), Size = UDim2.fromOffset(214, 22) }, 1)
 		label(b, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 14, TextStrokeTransparency = 0, ZIndex = 2 })
 	end
-	-- The Heart: a ring that fills as the leading team holds the centre, then its bonus.
-	local heart = new("Frame", { Name = "Heart", BackgroundTransparency = 1, Position = UDim2.fromOffset(782, 0), Size = UDim2.new(0, 300, 1, 0) }, top)
+	label(top, "Clock", { Position = UDim2.fromOffset(782, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
+	local idle = button(top, "IdleButton", "IDLE MINERS", 22, { Position = UDim2.fromOffset(892, 10), Size = UDim2.fromOffset(220, 46) })
+	local badge = label(idle, "Badge", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 0, BackgroundColor3 = T.Gold, FontFace = NUM, TextSize = 20, TextColor3 = T.Shade, TextStrokeTransparency = 1, Text = "0", ZIndex = 6 })
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, badge)
+	new("UIStroke", { Color = T.Shade, Thickness = 2 }, badge)
+	new("UIScale", { Name = "Beat" }, badge)
+	return top
+end
+
+-- The Heart gets a row of its own under the top bar: a ring that fills as the leading team holds the centre, then its bonus.
+function builders.HeartBar()
+	local row = framed("card", "HeartBar", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 2 * MARGIN), Size = UDim2.fromOffset(HEART_W, HEART_H), Active = true })
+	local heart = new("Frame", { Name = "Heart", BackgroundTransparency = 1, Position = UDim2.fromOffset(12, -3), Size = UDim2.new(0, 310, 1, 0) }, row)
 	local ring = new("Frame", { Name = "Ring", Position = UDim2.fromOffset(4, 7), Size = UDim2.fromOffset(52, 52), BackgroundColor3 = T.Shade, ClipsDescendants = true }, heart)
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
 	local edge = new("UIStroke", { Name = "Edge", Color = Color3.new(1, 1, 1), Thickness = 3, Transparency = 0.1 }, ring)
@@ -769,13 +781,7 @@ function builders.TopBar()
 	label(heart, "Title", { Position = UDim2.fromOffset(66, 7), Size = UDim2.fromOffset(230, 20), Text = spaced("The Heart"), TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT })
 	local state = label(heart, "State", { Position = UDim2.fromOffset(66, 27), Size = UDim2.fromOffset(230, 34), TextScaled = true, TextWrapped = true, TextXAlignment = LEFT, Text = "Unclaimed" })
 	new("UITextSizeConstraint", { MaxTextSize = 21, MinTextSize = 11 }, state)
-	label(top, "Clock", { Position = UDim2.fromOffset(1090, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
-	local idle = button(top, "IdleButton", "IDLE MINERS", 22, { Position = UDim2.fromOffset(1196, 10), Size = UDim2.fromOffset(220, 46) })
-	local badge = label(idle, "Badge", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 0, BackgroundColor3 = T.Gold, FontFace = NUM, TextSize = 20, TextColor3 = T.Shade, TextStrokeTransparency = 1, Text = "0", ZIndex = 6 })
-	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, badge)
-	new("UIStroke", { Color = T.Shade, Thickness = 2 }, badge)
-	new("UIScale", { Name = "Beat" }, badge)
-	return top
+	return row
 end
 
 -- One row of buttons along the bottom centre: the three panel tabs (Z / X / C), then the army stances.
@@ -1076,7 +1082,7 @@ local scale = math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080), 0.5, 1.
 local main = new("Frame", { Name = "MainFrame", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / scale, 1 / scale) }, hud)
 new("UIScale", { Name = "Scale", Scale = scale }, main)
 
-for _, name in { "SelectionBox", "TopBar", "Groups", "QueueBar", "BarracksQueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
+for _, name in { "SelectionBox", "TopBar", "HeartBar", "Groups", "QueueBar", "BarracksQueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
 	builders[name]().Parent = main
 	task.wait()
 end

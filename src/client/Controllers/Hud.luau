@@ -68,7 +68,6 @@ type Main = Frame & {
 	TopBar: ImageLabel & {
 		Scale: UIScale, Gold: Stat, Mana: Stat, Pop: Stat,
 		Statues: Frame & { Own: StatueBar, Enemy: StatueBar },
-		Heart: Frame & { Ring: Frame & { Progress: Radial.Wipe, Edge: UIStroke & { Shimmer: UIGradient } }, State: TextLabel },
 		Clock: TextLabel,
 		IdleButton: Button & { Badge: TextLabel & { Beat: UIScale } },
 	},
@@ -128,7 +127,8 @@ local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
 local GROUPS_W, DOCK_W = 536, 844 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
-local TOP_W, TOP_H = 1428, 66
+local TOP_W, TOP_H = 1126, 66
+local HEART_H = 60 -- the Heart's row under the top bar
 local SEL_W, MAP_W = 408, 440 -- selection / info panel width; minimap width (bake_hud.luau MAP_W)
 local RIGHT_W = math.max(SEL_W, MAP_W) -- the right-hand column: the minimap with the selection / info card standing on it
 -- Minimap panel height for a width: the map inside its 12 px rim keeps the lane's proportions (Game.Map).
@@ -185,7 +185,8 @@ function Hud.start()
 	local map, viewRect, body, commands = minimap.Map, minimap.Map.ViewRect, selection.Body, selection.Body.Commands
 	local panelCard = panelGroup.Card
 	local stats: { [string]: Stat } = { Gold = topBar.Gold, Mana = topBar.Mana, Pop = topBar.Pop }
-	local heart = topBar.Heart
+	local heartBar = main:FindFirstChild("HeartBar") :: GuiObject? -- baked by bake_hud (older places keep the Heart inside the top bar)
+	local heart: any = if heartBar then heartBar:FindFirstChild("Heart") else (topBar :: any).Heart
 	local stanceButtons: { [string]: KeyButton } = { Defend = dock.DefendButton, Advance = dock.AdvanceButton, Retreat = dock.RetreatButton }
 	local stanceRow: { GuiObject } = { dock.DefendButton, dock.AdvanceButton, dock.RetreatButton, dock.SelectArmyButton } -- control buttons: a row under the top bar, not in the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
@@ -1383,6 +1384,11 @@ function Hud.start()
 		topBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
 		topBar.Position = if compact then UDim2.fromOffset(MARGIN, MARGIN) else UDim2.new(0.5, 0, 0, MARGIN)
 		local under = 2 * MARGIN + TOP_H * topScale
+		if heartBar then -- the Heart has its own row under the top bar
+			heartBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
+			heartBar.Position = if compact then UDim2.fromOffset(MARGIN, under) else UDim2.new(0.5, 0, 0, under)
+			under += HEART_H + 6
+		end
 		-- Defend / Advance / Retreat / Select all sit in a row under the top bar (a control thing, close to the eye).
 		local rowX = (if compact then MARGIN + TOP_W * topScale / 2 else width / 2) - (3 * 100 + 120 + 3 * 8) / 2
 		(dock :: any).Divider.Visible = false
