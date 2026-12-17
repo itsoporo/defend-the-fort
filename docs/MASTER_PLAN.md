@@ -113,7 +113,7 @@ tackle next" after each big feature; fold the good ideas into this plan.
 |---|---|---|
 | P0.1 camera | merged; desktop pan/rotate/zoom/minimap verified in play; possession round trip, touch, council pending | |
 | P0.2 saving | server done, verified in play (ProfileStore, 3 slots, remote `Data`); UI comes with P1.1/P2.1; Studio uses a mock store until API access is enabled | |
-| P0.3 menu architecture | not started | |
+| P0.3 menu architecture | match config + deferred start in code (Config/Match, server/Match, docs/MATCH_FLOW.md), verified boots in play; menu UI is P1.1 | |
 | P0.4 audio pipeline | route works (key upload, test asset made); sounds not generated yet | |
 | P1.x menu and modes | not started | |
 | P2.x campaign | not started | |

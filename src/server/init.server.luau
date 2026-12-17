@@ -4,13 +4,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
-local MapBuilder = require(script.MapBuilder)
+local Match = require(script.Match)
 local Sim = require(script.Sim)
 
 Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
 require(script.Data.Profiles).start()
-Sim.start(MapBuilder.build())
+Match.start() -- default config until the menu exists (P1.1)
 
 local owner: { [number]: Player | boolean } = {} -- [teamId] = Player, or true for the AI
 local budget: { [Player]: number } = {} -- [Player] = commands left this second
@@ -60,7 +60,7 @@ task.delay(4, function()
 	for teamId = 1, 2 do
 		if not owner[teamId] then
 			owner[teamId] = true
-			OpponentAI.start(Sim, teamId, "Normal")
+			OpponentAI.start(Sim, teamId, Match.aiDifficulty())
 		end
 	end
 end)

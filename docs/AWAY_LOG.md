@@ -21,3 +21,5 @@
   round-tripped in play. Studio has no DataStore API access, so ProfileStore ran on its mock store (not persisted): the owner must
   enable Game Settings > Security > Enable Studio Access to API Services to test real persistence. Next: P0.3 menu architecture
   (match config object, menu scene), then P1.1 main menu UI. Needs owner: nothing new.
+
+- 2026-12-17 (main session, P0.3): Config/Match.luau (validated match config), server/Match.luau (start once, AI difficulty + start gold from config), docs/MATCH_FLOW.md (one server = one match, teleport for play again). Verified in play (match boots, AI plays). Next: P0.4 sound generation + Sounds module, then P1.1 menu UI.
