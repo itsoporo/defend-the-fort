@@ -1,7 +1,7 @@
 --!strict
 -- Castle yard research as the HUD sees it: what the next tier of an upgrade costs and why it cannot be bought now,
 -- the tooltip, and buy / cancel on a click. Shared by the second row of the Z / X panel (Controllers/Hud) and the
--- yard building's own billboard (UI/EntityMenus), so the rules live in one place. The server (Sim) is the authority.
+-- yard building's card (UI/YardPanel), so the rules live in one place. The server (Sim) is the authority.
 
 local Upgrades = require(game:GetService("ReplicatedStorage").Shared.Config.Upgrades)
 local Descriptions = require(script.Parent.Descriptions)

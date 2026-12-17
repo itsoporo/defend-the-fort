@@ -8,7 +8,7 @@
 -- MainFrame.Scale (Theme.scale) sizes the whole HUD for the screen; applyLayout() moves the same
 -- frames between the desktop arrangement and the compact one for phones. Keys come from Config/Keys.
 -- Depth and motion (hover, press, open, shine, count-up) live in UI/Fx; wipes in UI/Radial; the
--- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/BarracksBoard, UI/Info and UI/Resource; open popups
+-- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/BarracksBoard, UI/Info, UI/Resource and UI/YardPanel; open popups
 -- (the Z / X / C panel, the controls card) are tracked in UI/Popups: Q or a click outside closes them.
 -- The tooltip follows the mouse.
 
@@ -43,6 +43,7 @@ local Info = require(script.Parent.Parent.UI.Info)
 local Popups = require(script.Parent.Parent.UI.Popups)
 local Research = require(script.Parent.Parent.UI.Research)
 local Resource = require(script.Parent.Parent.UI.Resource)
+local YardPanel = require(script.Parent.Parent.UI.YardPanel)
 local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
 
@@ -90,6 +91,7 @@ type Main = Frame & {
 	},
 	InfoPanel: ImageLabel,
 	ResourcePanel: ImageLabel,
+	YardPanel: ImageLabel,
 	ControlsButton: KeyButton,
 	ControlsCard: ImageLabel & { Rows: Frame, Note: TextLabel },
 	HintRow: Note,
@@ -263,6 +265,7 @@ function Hud.start()
 	local beatTween: Tween? = nil
 	local info: Info.Api
 	local resource: Resource.Api
+	local yard: YardPanel.Api
 	local ctx: Ctx.Ctx
 	local refreshTeam: () -> ()
 	local placeQueue: () -> () -- QueueBar (and the Barracks row stacked on it): home in the left column, or on top of the open panel
@@ -861,6 +864,7 @@ function Hud.start()
 		end
 		tickUpgrades()
 		info.tick()
+		yard.tick()
 	end
 
 	local function setPanel(kind: string?)
@@ -1028,17 +1032,22 @@ function Hud.start()
 		end
 		local first = parts[1]
 		local single = if first and #parts == 1 then str(first, "Kind") else ""
-		local isYard = single == "Structure" and (first :: BasePart):GetAttribute("Team") == teamId and Upgrades.Buildings[str(first :: BasePart, "TypeId")] ~= nil
+		local isYard = single == "Structure" and Upgrades.Buildings[str(first :: BasePart, "TypeId")] ~= nil -- both teams: the enemy's is read-only
 		-- hide the side panels that do not apply (never the one about to show again: hide fades and would win over show)
 		if not (single == "Structure" and not isYard) then
 			info.hide()
+		end
+		if not isYard then
+			yard.hide()
 		end
 		if single ~= "Resource" then
 			resource.hide()
 		end
 		if single == "Structure" then
 			selection.Visible = false
-			if not isYard then -- your yard buildings show everything on their own billboard (UI/EntityMenus)
+			if isYard then
+				yard.show(first :: BasePart)
+			else
 				info.show(first :: BasePart)
 			end
 			return
@@ -1198,6 +1207,7 @@ function Hud.start()
 			return
 		end
 		refreshSlots()
+		yard.refresh()
 		queueBar.Visible = #queued > 0
 		for i, slot in queueSlots do
 			local id = queued[i]
@@ -1340,7 +1350,7 @@ function Hud.start()
 	-- tabs + stances) with the Z / X / C panel standing on it. Bottom-right: the minimap with the
 	-- selection / info panel standing on it. Compact (phones): the minimap goes top-right with the
 	-- selection panel under it, the top bar slides left, and the dock shrinks to fit beside the groups.
-	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel } -- they share the slot above the minimap
+	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel, main.YardPanel } -- they share the slot above the minimap
 	-- The open Z / X / C panel is as wide as the middle of the screen and covers the queue's home at the left: while it is
 	-- open the queue rows stand centred right on top of it (the Barracks row follows, UI/BarracksBoard), never under it.
 	function placeQueue()
@@ -1527,6 +1537,7 @@ function Hud.start()
 	}
 	info = Info.start(ctx)
 	resource = Resource.start(ctx)
+	yard = YardPanel.start(ctx)
 
 	for key, stat in stats do
 		tip(stat, function()

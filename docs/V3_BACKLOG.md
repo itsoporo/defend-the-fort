@@ -91,17 +91,10 @@ UI intent are captured as decisions below.)
    particle/world side only).
 4. Structures shake on every hit (~0.2 s damped wobble scaled by damage share), not only when destroyed. (done)
 
-## Yard billboards (UI; replaces the bottom-right YardPanel)
-- The Forge / Fletcher / Armory / Mason's Yard have no side panel any more: `UI/YardPanel.luau`, `Hud.MainFrame.YardPanel` and its
-  bake are gone. Selecting your own yard building shows nothing bottom-right; its billboard does everything (UI/EntityMenus).
-- `YardBillboard` (tools/studio/bake_hud.luau `yardBillboard`): no plate fill. A floating emblem with its own silhouette and accent
-  (Forge: anvil + flame, round, orange. Fletcher: bow + arrow, diamond, green. Armory: helm on a shield, blue-steel. Mason's Yard:
-  trowel on bricks, sand), name under it with a drop shadow, tier pips, a triangle pointing down at the building (team colour), and
-  the research bar (+N queued). Centred on the building. Enemy buildings show just that (clicking the emblem selects them).
-- Own + selected: the upgrade list opens above the emblem: level badge (radial wipe while active), next effect, price, padlock; the
-  active upgrade has a progress bar, queued ones are greyed with a QUEUED tag; clicking buys / queues / cancels (UI/Research).
-- Distance: `Stage.Zoom` = clamp(62 / camera distance, 0.55, 1.1) (min 0.85 while open); the whole thing is nudged inside the
-  screen (8 px sides, 84 px under the top bar, 110 px above the bottom) with `BillboardGui.StudsOffset`. Hover sets `HudHover`.
-- To bake: re-run `tools/studio/bake_hud.luau` in Edit mode (it rebuilds StarterGui.Hud; the old YardPanel is dropped), then save.
-- Not verified in a playtest: billboards do not render in screenshots; zoom pivot (UIScale on a zero-size Stage) and the
-  StudsOffset screen clamp need an eyeball pass once baked.
+## Yard panel (UI; the billboards were dropped, the panel is back as an icon row)
+- Selecting a Forge / Fletcher / Armory / Mason's Yard shows `Hud.MainFrame.YardPanel` (UI/YardPanel) in the lower-right slot: the
+  building's name over one row of upgrade buttons (picture, short name, tier pips, price; radial wipe + bar while researching, QUEUED
+  tag, padlock). No description text on the card: it is the hover tooltip (`Research.tip`). Enemy yard buildings show the row read-only.
+- There is no upgrade art in `assets/ui/manifest.json` yet: the picture is a monogram until `upgrade_<id>` keys (Config.Upgrades `icon`)
+  land; the bake copies those keys into `Hud.Templates.Icons`, so adding them to the manifest and re-baking is all it takes.
+- To bake: re-run `tools/studio/bake_hud.luau` in Edit mode (it rebuilds StarterGui.Hud), then save.
