@@ -1724,7 +1724,7 @@ function Hud.start()
 		refreshEntityMenus = EntityMenus.start(ctx)
 		BarracksBoard.start(ctx) -- the Barracks queue: strip above QueueBar + the billboard over each Barracks
 		StanceWheel.start(ctx, function() -- hold V / the middle button: the six army commands around the pointer
-			return possessing or banner.Visible
+			return banner.Visible
 		end)
 	end
 	Fx.wireAll(gui)

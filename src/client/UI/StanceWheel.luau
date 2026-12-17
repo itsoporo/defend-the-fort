@@ -131,7 +131,7 @@ function StanceWheel.start(ctx: Ctx.Ctx, blocked: () -> boolean)
 
 	local function tryOpen(by: Enum.KeyCode | Enum.UserInputType)
 		if open or blocked() or ctx.touch() or UserInputService:GetFocusedTextBox()
-			or not table.find(Keys.Bindings.StanceWheel.contexts, InputContext.get()) then -- never while possessing, building, casting...
+			or not table.find(Keys.Bindings.StanceWheel.contexts, InputContext.get()) then -- not while building or casting; possessing is fine
 			return
 		end
 		open, opener = true, by
@@ -196,7 +196,7 @@ function StanceWheel.start(ctx: Ctx.Ctx, blocked: () -> boolean)
 	end)
 	UserInputService.InputChanged:Connect(function(input)
 		if open and input.UserInputType == Enum.UserInputType.MouseMovement then
-			if blocked() or InputContext.get() == "possess" then
+			if blocked() then
 				close(false)
 			else
 				track()

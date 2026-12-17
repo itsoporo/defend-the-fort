@@ -29,6 +29,7 @@ local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
 local UnitRenderer = require(script.Parent.UnitRenderer)
 local BillboardKit = require(script.Parent.Parent.UI.BillboardKit)
+local StanceWheel = require(script.Parent.Parent.UI.StanceWheel)
 
 local CAM_DIST, CAM_PITCH, CAM_FOV, CAM_HEIGHT = 17, math.rad(30), 68, 2.6 -- studs behind, degrees down, field of view, studs above the feet
 local TWEEN = 0.8 -- s: camera hand-over, in and out
@@ -632,7 +633,7 @@ function Possession.start()
 
 	UserInputService.InputBegan:Connect(function(input: InputObject)
 		local t = input.UserInputType
-		if matchState:GetAttribute("Winner") ~= nil or UserInputService:GetFocusedTextBox() then
+		if matchState:GetAttribute("Winner") ~= nil or UserInputService:GetFocusedTextBox() or StanceWheel.busy() then -- the wheel owns Q and clicks while it is open
 			return
 		end
 		local ctx = InputContext.get()
