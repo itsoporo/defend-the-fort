@@ -8,6 +8,9 @@ local Match = require(script.Match)
 local Sim = require(script.Sim)
 local Campaign = require(ReplicatedStorage.Shared.Config.Campaign)
 local Save = require(ReplicatedStorage.Shared.Config.Save)
+local Tutorial = require(script.Tutorial)
+
+local passiveEnemy = false -- the tutorial stage: team 2 gets no AI
 
 Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
@@ -36,7 +39,9 @@ local function fillWithAI()
 	for teamId = 1, 2 do
 		if not owner[teamId] then
 			owner[teamId] = true
-			OpponentAI.start(Sim, teamId, Match.aiDifficulty())
+			if not (passiveEnemy and teamId == 2) then
+				OpponentAI.start(Sim, teamId, Match.aiDifficulty())
+			end
 		end
 	end
 end
@@ -53,6 +58,7 @@ local function begin(starter: Player?, raw: any): boolean
 		local stage = Campaign.Stages[index]
 		raw = { mode = "Campaign", map = raw.map, fog = raw.fog, stageId = stage.id, startGold = stage.startGold, difficulty = Campaign.difficulty(slot.difficulty, stage) }
 		campaignSlot, stageId = slot, stage.id
+		passiveEnemy = stage.tutorial == true
 	end
 	Match.start(raw)
 	local won, id = campaignSlot, stageId
@@ -62,13 +68,16 @@ local function begin(starter: Player?, raw: any): boolean
 				local unit = Campaign.recordWin(won, id, Sim.time)
 				local stage = Campaign.Stages[Campaign.index(id) or 1]
 				if starter then
-					Net.Event:FireClient(starter, "Reward", { stage = `STAGE {Campaign.index(id)}  -  {stage.name}`, seconds = math.floor(Sim.time), stars = Campaign.stars(Sim.time), unit = unit })
+					Net.Event:FireClient(starter, "Reward", { stage = if stage.tutorial then `TRAINING  -  {stage.name}` else `STAGE {(Campaign.index(id) or 1) - 1}  -  {stage.name}`, seconds = math.floor(Sim.time), stars = Campaign.stars(Sim.time), unit = unit })
 				end
 			end
 		end)
 	end
 	if starter then
 		assign(starter)
+		if passiveEnemy then
+			Tutorial.run(Sim, starter)
+		end
 	end
 	for _, p in Players:GetPlayers() do
 		if p ~= starter then
