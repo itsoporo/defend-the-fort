@@ -148,7 +148,7 @@ Units.Roster = {
 Units.Counters = {
 	Sword = { Archer = 1.5, Miner = 1.5, Mage = 1.5, Healer = 1.5 },
 	Spear = { Sword = 1.5 },
-	Archer = { Spear = 0.5, Mage = 1.25, Flyer = 1.5 },
+	Archer = { Spear = 0.5, Giant = 0.5, Mage = 1.25, Flyer = 1.5 }, -- arrows barely scratch a Giant (x0.5, then Stonehide on top)
 	Flyer = { Miner = 1.5, Healer = 1.5, Mage = 1.25 }, -- harass the back line; the Giant is slow and cannot swat them
 	Mage = { Spear = 1.5 },
 } :: { [string]: { [string]: number } }
