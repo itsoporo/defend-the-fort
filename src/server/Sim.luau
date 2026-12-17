@@ -1891,6 +1891,26 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 	return true
 end
 
+-- One-shot retreat of one group (cmd.who = "Army" or "Miners"): they garrison the keep, the others carry on. Not a stance:
+-- units trained later are unaffected.
+function handlers.FallBack(teamId: number, cmd: any): (boolean, any)
+	local team = Sim.teams[teamId]
+	if cmd.who ~= "Army" and cmd.who ~= "Miners" then
+		return false, "bad group"
+	end
+	local miners = cmd.who == "Miners"
+	if not Sim.entities[team.keepId] then
+		return false, "your keep has fallen"
+	end
+	for _, u in Sim.unitsOf(teamId) do
+		if (u.def.role == "Miner") == miners and not u.garrisonedIn then
+			u.hold = false
+			u.order = { type = "Garrison", structure = team.keepId }
+		end
+	end
+	return true
+end
+
 -- Raise an unfinished structure from its prefab (Assets.Models.Structures.<TypeId>: a root part
 -- with its looks inside). cf = ground position and heading. length = a wall's span: the prefab's
 -- "Segment" child is repeated along it.

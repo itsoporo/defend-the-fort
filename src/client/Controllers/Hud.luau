@@ -75,7 +75,7 @@ type Main = Frame & {
 	},
 	Dock: ImageLabel & {
 		Scale: UIScale, TabUnit: KeyButton, TabBuilding: KeyButton, TabSpell: KeyButton,
-		DefendButton: KeyButton, CenterButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton,
+		DefendButton: KeyButton, CenterButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, FallBackButton: KeyButton, MinersHomeButton: KeyButton, SelectArmyButton: KeyButton,
 	},
 	ActionPanel: CanvasGroup & { Open: UIScale, Card: ImageLabel & { Header: TextLabel, Slots: Frame, Upgrades: Frame } },
 	Groups: ImageLabel & { Scale: UIScale },
@@ -198,7 +198,8 @@ function Hud.start()
 	end
 	local defendButton, centerButton, advanceButton, retreatButton, selectArmyButton = control("DefendButton"), control("CenterButton"), control("AdvanceButton"), control("RetreatButton"), control("SelectArmyButton")
 	local stanceButtons: { [string]: KeyButton } = { Defend = defendButton, Center = centerButton, Advance = advanceButton, Retreat = retreatButton }
-	local stanceRow: { GuiObject } = { defendButton, centerButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: stances under the top bar, Select all beside the bottom dock
+	local fallBackButton, minersHomeButton = control("FallBackButton"), control("MinersHomeButton")
+	local stanceRow: { GuiObject } = { defendButton, centerButton, advanceButton, retreatButton, fallBackButton, minersHomeButton, selectArmyButton } -- control buttons: stances under the top bar, Select all beside the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
@@ -1432,11 +1433,13 @@ function Hud.start()
 			b.Parent = main
 			b.Visible = not spectator
 		end
-		for _, b in { defendButton, centerButton, advanceButton, retreatButton } do
+		for _, b in { defendButton, centerButton, advanceButton, retreatButton, fallBackButton, minersHomeButton } do
 			b.AnchorPoint = Vector2.zero
 		end
 		defendButton.Position = UDim2.fromOffset(midX - DISC / 2, under)
 		retreatButton.Position = UDim2.fromOffset(midX - DISC / 2 - WING_W + TUCK, wingY)
+		fallBackButton.Position = UDim2.fromOffset(midX - DISC / 2 - 2 * WING_W + 2 * TUCK, wingY)
+		minersHomeButton.Position = UDim2.fromOffset(midX - DISC / 2 - 3 * WING_W + 3 * TUCK, wingY)
 		centerButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK, wingY)
 		advanceButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK + WING_W - TUCK, wingY)
 		selectArmyButton.AnchorPoint = Vector2.new(0, 1)
@@ -1641,6 +1644,17 @@ function Hud.start()
 				return Descriptions.Stances[stance]
 			end)
 		end
+		local groupButtons: { { key: string, button: KeyButton, who: string } } = {
+			{ key = "FallBack", button = fallBackButton, who = "Army" }, { key = "MinersHome", button = minersHomeButton, who = "Miners" },
+		}
+		for _, g in groupButtons do
+			click(g.button, function()
+				send({ type = "FallBack", who = g.who })
+			end)
+			tip(g.button, function()
+				return Descriptions.Groups[g.key]
+			end)
+		end
 		for name, button in commandButtons do
 			click(button, function()
 				send({ type = name, unitIds = Selection.ids, structureId = if name == "Garrison" then team:GetAttribute("KeepId") else nil })
@@ -1785,6 +1799,10 @@ function Hud.start()
 			setStance("Advance")
 		elseif hit("Retreat") then
 			setStance("Retreat")
+		elseif hit("FallBack") then
+			send({ type = "FallBack", who = "Army" })
+		elseif hit("MinersHome") then
+			send({ type = "FallBack", who = "Miners" })
 		elseif context == "panel" and DIGITS[input.KeyCode] then
 			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
 				local i = DIGITS[input.KeyCode]

@@ -33,7 +33,9 @@ Keys.Bindings = {
 	Defend = { key = "J", contexts = { "world", "panel" }, label = "Defend stance" },
 	Center = { key = "M", contexts = { "world", "panel" }, label = "Center stance (march to the Heart)" },
 	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance (assault the enemy base)" },
-	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance" },
+	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance (everyone)" },
+	FallBack = { key = "N", contexts = { "world", "panel" }, label = "Fall back: fighters garrison the keep" },
+	MinersHome = { key = "I", contexts = { "world", "panel" }, label = "Miners garrison the keep" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },
 	PanelBuilding = { key = "X", contexts = { "world", "panel", "build" }, label = "Building panel" },

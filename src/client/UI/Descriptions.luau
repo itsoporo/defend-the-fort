@@ -268,6 +268,11 @@ Descriptions.Stances = {
 	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep (it holds {Game.Keep.capacity}); the rest wait before it. Units heal inside and archers shoot from it.\nHotkey {K("Retreat")}` },
 } :: { [string]: Entry }
 
+Descriptions.Groups = {
+	FallBack = { title = "Fall back", text = `Every fighter garrisons inside the keep; miners keep working. Units trained later are not affected.\nHotkey {K("FallBack")}` },
+	MinersHome = { title = "Miners home", text = `Every miner drops what it is doing and shelters in the keep; the army stays where it is.\nHotkey {K("MinersHome")}` },
+} :: { [string]: Entry }
+
 Descriptions.Commands = {
 	Stop = { title = "Stop", text = `Selected units drop their orders and stand where they are.\nHotkey {K("Stop")}` },
 	Hold = { title = "Hold ground", text = `Selected units stay put: they attack anything in range but never chase.\nHotkey {K("Hold")}` },
