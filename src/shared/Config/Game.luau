@@ -45,7 +45,7 @@ Game.Keep = {
 	range = 45,
 	cooldown = 1.2,
 	baseArrows = 2, -- built-in garrison archers
-	garrisonDamageMult = 3, -- anti-rush: x archer damage
+	garrisonDamageMult = 2, -- anti-rush: x archer damage (was 3: castle archers were too strong)
 	capacity = 10,
 }
 
