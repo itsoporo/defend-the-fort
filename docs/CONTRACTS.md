@@ -101,7 +101,7 @@ what the minimap reads. Map clamp only: no fog-of-war on the camera (fog is a se
 | `Projectile` | `from`, `to` (entity ids), `fromPos`, `toPos` (ground positions), `kind` = "Arrow" or a mage's `bolt` ("Bolt" Lumen, "Hex" Hexer: one orb that bursts at `toPos`, radius = the def's `splash`), `time` (s of flight), `count` |
 | `Heal` | `from` (healer id, or the previous ally in a chain heal), `to` (healed unit id), `amount` (HP actually restored, may be 0), `team`, `drain` (Leech only: id of the enemy drained, on the first jump) |
 | `Death` | `id`, `kind`, `typeId`, `team`, `position` |
-| `MatchEnd` | `winner` |
+| `MatchEnd` | `winner`, `stats` = `{ times = {seconds}, teams = { [1|2] = { gold, pop, army, structures : {number} } } }` sampled every 5 s (server/Stats.luau) |
 | `Built` | `id`, `typeId`, `team`, `position` |
 | `Deposit` | `id` (miner), `team`, `amount`, `resType` ("Gold"/"Mana"), `position` |
 | `Upgraded` | `from` (old id), `to` (new id), `typeId`, `team`, `position` |

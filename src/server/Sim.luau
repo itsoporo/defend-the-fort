@@ -16,6 +16,7 @@ local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
 local Upgrades = require(Shared.Config.Upgrades)
 local Net = require(Shared.Net)
+local Stats = require(script.Parent.Stats)
 local Formations = require(Shared.Formations)
 local Possession = require(script.Parent.Possession) -- direct control of one unit (P): docs/CONTRACTS.md "Possession"
 
@@ -312,7 +313,8 @@ local function finish(winner: number)
 	Sim.running = false
 	Sim.winner = winner
 	stateFolder:SetAttribute("Winner", winner)
-	Net.Event:FireAllClients("MatchEnd", { winner = winner })
+	Stats.sample(Sim, true) -- one last point so the graph ends at the finish
+	Net.Event:FireAllClients("MatchEnd", { winner = winner, stats = Stats.export() })
 	for _, listener in Sim.finishListeners do
 		task.spawn(listener, winner) -- Match.onFinish: campaign progress, rewards, stats
 	end
@@ -1647,6 +1649,7 @@ local function step(dt: number)
 	end
 	stepHeart(dt)
 	Sim.time += dt
+	Stats.sample(Sim)
 	for _, camp in Sim.camps do
 		stepCamp(camp)
 	end
