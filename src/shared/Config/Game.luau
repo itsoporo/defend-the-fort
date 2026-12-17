@@ -177,4 +177,23 @@ Game.Structures = {
 Game.BuildOrder = { "Stakes", "Post", "Wall", "Outpost", "Barracks" }
 Game.BuildExclusion = 55 -- no building this close to the enemy keep
 
+-- Fog of war (client only: the server and the AI see everything). Controllers/Fog.luau reveals a grid of `cell`-stud squares
+-- around the local team's units and structures (radii in Game.Vision); a square is clear while seen, `alphaExplored` gray once
+-- seen before, `alphaUnexplored` gray before that. Enemy / Wildkin units are hidden outside vision, enemy structures only while
+-- unexplored. Set `enabled = false` to turn it all off (spectators and the post-match view always see everything).
+Game.Fog = {
+	enabled = true,
+	cell = 4, -- studs per grid square
+	rate = 8, -- grid updates per second
+	alphaUnexplored = 0.55, alphaExplored = 0.3, -- opacity of the gray, 0..1
+	color = Color3.fromRGB(86, 90, 100),
+	height = 0.6, -- Y of the world plane (above the ground, under the overlays)
+}
+-- Sight radius in studs of the local team's things. A unit uses `ranged` (archers), `flyer` (flying) or `unit`; a structure uses
+-- `byType[TypeId]` or `structure`; an unfinished site uses `site`.
+Game.Vision = {
+	unit = 28, ranged = 32, flyer = 38, structure = 30, site = 10,
+	byType = { Keep = 50, Statue = 40, Tower = 38, Outpost = 34, Post = 22, Wall = 12, Stakes = 14, Barracks = 26, Forge = 10, Fletcher = 10, Armory = 10, MasonYard = 10 } :: { [string]: number },
+}
+
 return Game

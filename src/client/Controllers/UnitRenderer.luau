@@ -79,7 +79,7 @@ local function num(inst: Instance, name: string, default: number): number
 end
 
 -- HP bar / disc colour relative to the local player: own, enemy or Wildkin.
-local function sideColor(team: number): Color3
+local function sideColor(team: number, role: string?): Color3
 	if team == Game.Wildkin.team then
 		return Looks.Side.wild
 	end
@@ -87,7 +87,11 @@ local function sideColor(team: number): Color3
 	if mine ~= 1 and mine ~= 2 then
 		mine = 1 -- spectator: read the field from team 1's side
 	end
-	return if team == mine then Looks.Side.own else Looks.Side.enemy
+	local miner = role == "Miner"
+	if team == mine then
+		return if role and not miner then Looks.Side.ownFight else Looks.Side.own
+	end
+	return if miner then Looks.Side.enemyMiner else Looks.Side.enemy
 end
 
 -- The rig's torso: the bar rides it, so it glides with the rig instead of stepping with the root.
@@ -154,7 +158,8 @@ local function refreshOverlays(u: Unit)
 		Overlays.freeDash(u.ring)
 		u.ring = nil
 	end
-	local color = sideColor(u.team)
+	local roleDef = Units.Defs[u.typeId]
+	local color = sideColor(u.team, if roleDef then roleDef.role else nil) -- the disc under a unit: fighters and miners differ
 	if alive and not u.disc then
 		u.disc = Overlays.ring(color, Looks.Disc.radius, Looks.Disc.radius, Looks.Disc.transparency)
 	elseif not alive and u.disc then
@@ -221,12 +226,13 @@ local function poll(u: Unit, now: number)
 		if state == "Dead" then
 			u.deadAt = now
 		end
-		local hidden = state == "Garrisoned"
-		if hidden ~= u.hidden then
-			u.hidden = hidden
-			parentRig(u)
-			u.cf = root.CFrame
-		end
+	end
+	-- Garrisoned inside a structure, or a foe out of sight (fog of war: Controllers/Fog sets the client-side `Fog` attribute)
+	local hidden = state == "Garrisoned" or root:GetAttribute("Fog") ~= nil
+	if hidden ~= u.hidden then
+		u.hidden = hidden
+		parentRig(u)
+		u.cf = root.CFrame
 	end
 
 	local tick = root:GetAttribute("AttackTick")
@@ -348,7 +354,7 @@ local function pollStructure(s: Structure)
 	local hovered = hoverPart == part
 	local teamColor = Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1)
 	Underplates.plate(part, if hp <= 0 then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
-	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and (building or hp < maxHp or sel or hovered or part:GetAttribute("TypeId") == "Statue") -- the Statue always shows its bar; castle yard buildings have none
+	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and part:GetAttribute("Fog") == nil and (building or hp < maxHp or sel or hovered or part:GetAttribute("TypeId") == "Statue") -- the Statue always shows its bar; castle yard buildings have none; no live state under fog
 	local bar = s.bar
 	if want and not bar then
 		local B = Looks.Bars.structure
@@ -442,7 +448,7 @@ local function pickStructure(cam: Camera, mouse: Vector2): BasePart?
 	while inst and inst.Parent ~= folder do
 		inst = inst.Parent
 	end
-	return if inst and inst:IsA("BasePart") then inst else nil
+	return if inst and inst:IsA("BasePart") and inst:GetAttribute("Fog") ~= 2 then inst else nil -- not one never seen
 end
 
 local function hoverKind(team: number): Highlights.Kind

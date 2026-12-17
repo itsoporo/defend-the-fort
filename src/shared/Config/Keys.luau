@@ -25,7 +25,7 @@ Keys.Bindings = {
 	Stop = { key = "R", contexts = { "world", "attack", "panel" }, label = "Stop" },
 	Hold = { key = "H", contexts = { "world", "attack", "panel" }, label = "Hold" },
 	Disperse = { key = "B", contexts = { "world", "attack", "panel" }, label = "Disperse" },
-	Formation = { key = "F", contexts = { "world", "attack", "panel" }, label = "Formation (hold)" },
+	Formation = { key = "F", contexts = { "world", "attack", "panel" }, label = "Formation helper (hold F, click to send)" },
 	FormationNext = { key = "E", contexts = { "formation" }, label = "Next formation" },
 	FormationPrev = { key = "Q", contexts = { "formation" }, label = "Previous formation" },
 	WaypointCommit = { key = "Return", contexts = { "waypoint" }, label = "Send the waypoint path (releasing Ctrl also sends it)" },

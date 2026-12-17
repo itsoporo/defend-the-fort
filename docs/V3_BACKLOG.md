@@ -42,6 +42,9 @@ UI intent are captured as decisions below.)
     cost, tier, research progress) and a research loading bar floats above the building (billboard). (done)
 12. UI feel: popups ease in/out, buttons have hover/press tweens; follow whatever the owner's Modules/Utils do
     (Selection, Formations) before inventing new patterns. (done)
+13. Minimap about 1.8x bigger (245 -> 440 design px wide; compact 34% of the width, 300..440) and FOG OF WAR in the world and the minimap
+    (`Controllers/Fog`, `Game.Fog` / `Game.Vision`, CONTRACTS "Fog of war"). Client only: the server / AI still see everything. (done; bake `tools/studio/bake_fog.luau` pending while the place is in Play)
+    Still open: server-side vision (AI and commands honouring fog), fogging VFX / audio / Death events and the Yard / Barracks billboards, Heart stones only seen in vision, soft fog edges.
 
 ## GAME (Sim, Config, AI; owner: GAME)
 1. Pacing: slower overall. Training times about 2x, mining slower (mineTime up, carry same), passive gold lower,

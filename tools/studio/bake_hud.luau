@@ -111,10 +111,10 @@ local SLOT_W, SLOT_H = 124, 176 -- a slot of the bottom panel (units, buildings,
 local UP_H = 112 -- an upgrade slot (the row under them: castle yard research)
 local PANEL_SLOTS = 8 -- the bigger roster (8 units per faction)
 local UP_SLOTS = 6 -- castle upgrades per panel
-local BOT_H = 92 -- dock and control-group strip height
+local BOT_H = 104 -- dock and control-group strip height
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1428, 66
-local SEL_W, MAP_W = 408, 245 -- selection / info panel width; minimap width (60% of the old 408)
+local SEL_W, MAP_W = 408, 440 -- selection / info panel width; minimap width (Hud.luau sets the live size)
 local MAP_H = math.min(math.round((MAP_W - 24) * Game.Map.halfWidth / Game.Map.halfLength) + 24, 220) -- the map keeps the lane's proportions (Hud.luau mapHeight)
 local SAMPLE = Units.Roster[Game.Teams[1].faction]
 local ACCENT = rgb(90, 150, 255)
@@ -279,9 +279,9 @@ local function button(parent: Instance?, name: string, text: string, maxText: nu
 	local caption = label(b, "Caption", { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 1, -6), Text = text, TextScaled = true })
 	new("UITextSizeConstraint", { MaxTextSize = maxText, MinTextSize = 9 }, caption)
 	if iconKey then
-		local _, drawn = icon(b, iconKey, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5), Size = UDim2.fromOffset(32, 32) })
+		local _, drawn = icon(b, iconKey, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(38, 38) })
 		if drawn then
-			caption.AnchorPoint, caption.Position, caption.Size = Vector2.new(0, 1), UDim2.new(0, 6, 1, -3), UDim2.new(1, -12, 0, 24)
+			caption.AnchorPoint, caption.Position, caption.Size = Vector2.new(0, 1), UDim2.new(0, 6, 1, -6), UDim2.new(1, -12, 0, 30)
 		end
 	end
 	if bind then
@@ -694,6 +694,7 @@ function builders.Templates()
 	marker("MinimapCrystal", 9, { Rotation = 45 }, templates)
 	marker("MinimapStructure", 6, nil, templates) -- stakes, posts, towers, outposts
 	marker("MinimapWall", 3, nil, templates) -- the runtime sets its length and rotation
+	new("Frame", { Name = "MinimapFog", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(86, 90, 100), BackgroundTransparency = 0.5 }, templates) -- fog of war square (Controllers/Fog sets position, size, alpha)
 
 	local control = new("Frame", { Name = "ControlRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26) }, templates)
 	label(control, "KeyLabel", { Size = UDim2.new(0, 124, 1, 0), Font = MONO, TextSize = 17, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "Key" })
@@ -784,13 +785,13 @@ function builders.Dock()
 	new("UIScale", { Name = "Scale" }, tray)
 	list(tray, true, 10, { VerticalAlignment = MIDDLE })
 	for i, item in { { "Unit", "PanelUnit", "icon_action_Train" }, { "Building", "PanelBuilding", "icon_action_Build" }, { "Spell", "PanelSpell", "icon_power_Strike" } } do
-		button(tray, "Tab" .. item[1], string.upper(item[1]), 18, { LayoutOrder = i, Size = UDim2.fromOffset(106, 72) }, item[2], item[3])
+		button(tray, "Tab" .. item[1], string.upper(item[1]), 18, { LayoutOrder = i, Size = UDim2.fromOffset(106, 88) }, item[2], item[3])
 	end
-	new("Frame", { Name = "Divider", LayoutOrder = 4, Size = UDim2.fromOffset(2, 54), BackgroundColor3 = T.Title, BackgroundTransparency = 0.6 }, tray)
+	new("Frame", { Name = "Divider", LayoutOrder = 4, Size = UDim2.fromOffset(2, 64), BackgroundColor3 = T.Title, BackgroundTransparency = 0.6 }, tray)
 	for i, item in { { "Defend", "Defend" }, { "Advance", "Advance" }, { "Retreat", "Retreat" } } do
-		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = 4 + i, Size = UDim2.fromOffset(100, 72) }, item[2], "icon_action_" .. item[1])
+		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = 4 + i, Size = UDim2.fromOffset(100, 88) }, item[2], "icon_action_" .. item[1])
 	end
-	button(tray, "SelectArmyButton", "SELECT ALL", 18, { LayoutOrder = 8, Size = UDim2.fromOffset(120, 72) }, "SelectAll", "icon_action_Garrison")
+	button(tray, "SelectArmyButton", "SELECT ALL", 18, { LayoutOrder = 8, Size = UDim2.fromOffset(120, 88) }, "SelectAll", "icon_action_Garrison")
 	return tray
 end
 
@@ -894,6 +895,7 @@ function builders.Minimap()
 	local heart = marker("Heart", 22, { Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 1 }, lane)
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, heart)
 	new("UIStroke", { Color = T.Title, Transparency = 0.5 }, heart)
+	new("Frame", { Name = "Fog", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2 }, map) -- fog of war squares go in here, under the live dots (also made by bake_fog.luau)
 	local view = new("Frame", { Name = "ViewRect", BackgroundTransparency = 1, Position = UDim2.fromScale(0.05, 0.2), Size = UDim2.fromScale(0.2, 0.6), ZIndex = 3 }, map)
 	new("UIStroke", { Color = T.Body, Thickness = 1.5, Transparency = 0.2 }, view)
 	return p

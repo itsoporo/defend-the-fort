@@ -265,6 +265,13 @@ function StructureArchers.place(moveParts: { BasePart }, moveCFs: { CFrame }, n:
 			continue
 		end
 		for i, a in e.archers do
+			if part:GetAttribute("Fog") == 2 then -- fog of war: a structure never seen shows no archers
+				if a.shown then
+					a.shown = false
+					a.rig.model.Parent = nil
+				end
+				continue
+			end
 			local firing = now - a.attackAt < 0.9
 			if a.shown and not firing and not e.dead and (frame + e.id + i) % PLACE_EVERY ~= 0 then
 				continue

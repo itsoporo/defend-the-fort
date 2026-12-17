@@ -180,8 +180,9 @@ Looks.Bars = {
 
 -- Colours relative to the local player (the owner's HealthTagger ally green / enemy red; Wildkin amber):
 -- HP bar fills and the soft disc under every unit.
-Looks.Side = { own = rgb(23, 255, 11), enemy = rgb(255, 0, 76), wild = rgb(255, 176, 40) }
-Looks.Disc = { radius = 0.6, transparency = 0.62 } -- soft side-coloured disc under every unit
+Looks.Side = { own = rgb(23, 255, 11), enemy = rgb(255, 0, 76), wild = rgb(255, 176, 40),
+	ownFight = rgb(70, 190, 255), enemyMiner = rgb(150, 55, 75) } -- fighters wear a different ring colour than miners: your fighters cyan, their miners dull red
+Looks.Disc = { radius = 0.78, transparency = 0.62 } -- soft side-coloured disc under every unit
 
 -- Dashed rings (selection, range, power circles) and order path lines: Beams with these textures
 -- (assets/overlays, made by tools/overlays/textures.py). Studs at overlay scale 1.

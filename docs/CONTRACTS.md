@@ -218,6 +218,22 @@ cleared when the leader dies; healers follow it too). The damage numbers (`Damag
 `MatchState.TeamN` attribute `Upgrade_<requires>` >= 1 (and `tier` <= `KeepTier`). New icon keys in `assets/ui/manifest.json`: `icon_unit_Angel|Demon|Colossus|Gravelord`, `icon_structure_Barracks`
 (run `tools/studio/manifest_to_luau.py` before baking). The Barracks queue row reads the `Barracks*` attributes above; its rally can be set with `SetRally`.
 
+## Fog of war (client only)
+
+`Config.Game.Fog` (`enabled`, `cell` 4 studs, `rate` 8 Hz, `alphaUnexplored` 0.55, `alphaExplored` 0.3, `color`, `height`) and `Config.Game.Vision` (sight radius in studs:
+`unit` 28, `ranged` 32 (archers, bolt mages), `flyer` 38, `structure` 30, `site` 10 for unfinished, `byType[TypeId]`: Keep 50, Statue 40, Tower 38, ...).
+`Game.Fog.enabled = false` turns it all off. Spectators (Team 0) and the post-match view (`MatchState.Winner` set) always see everything.
+**The server and the AI do NOT use it: they see the whole map; only what the local client draws and lets you pick is fogged.**
+`Controllers/Fog.luau` keeps a grid over `Game.Map`; own units (and any unit the team possesses) and own structures reveal discs of it. A square is visible (clear),
+explored (light gray, seen before) or unexplored (dense gray). It is drawn as merged rectangles twice: flat translucent Parts in `Workspace.FogOfWar`
+(CanQuery / CanCollide / CanTouch off, so clicks and raycasts pass through) and pooled clones of the baked `Hud.Templates.MinimapFog` inside the baked
+`Hud.MainFrame.Minimap.Map.Fog` (tools/studio/bake_fog.luau or bake_hud.luau).
+Contract for other client code: the controller sets the CLIENT-SIDE attribute `Fog` on enemy and Wildkin unit and structure parts (never on own, never replicated):
+nil = seen right now, 1 = in an explored square out of sight, 2 = in a square never explored. Units with a `Fog` are not drawn (UnitRenderer: rig, bar, plate, aura),
+not pickable (Input `visible()` / `pick`), no minimap dot (Hud), no damage numbers. Structures are hidden (parts' `LocalTransparencyModifier`, archers, not pickable,
+no minimap marker) only at 2; at 1 they stay as last seen but show no bar and no damage numbers. Known leaks (not fogged yet): VFX / sounds / Death events,
+the Yard / Barracks world billboards and the info panel's live numbers of a last-seen structure.
+
 ## File ownership (parallel work — stay inside your files)
 
 | Owner | Files |

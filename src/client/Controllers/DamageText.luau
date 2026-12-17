@@ -330,7 +330,7 @@ local function onHp(part: BasePart)
 		return
 	end
 	local state = part:GetAttribute("State")
-	if state == "Garrisoned" or (hp > prev and part:GetAttribute("Built") == false) then
+	if state == "Garrisoned" or part:GetAttribute("Fog") ~= nil or (hp > prev and part:GetAttribute("Built") == false) then
 		return -- healing out of sight, or a site going up (its HP grows with the build)
 	end
 	if hp < prev then

@@ -8,8 +8,8 @@
 -- it), 1-5 control groups (Ctrl+digit saves, digit recalls, double tap centres the camera).
 -- Ctrl + right click draws a waypoint path (Input/Waypoints): releasing Ctrl or Enter sends it as one Move with `path`, Q cancels.
 -- Hold F: formation preview at the mouse (discs under the slots); wheel or Q / E cycle Line / Column / Wedge /
--- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; release F commits, right click
--- cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
+-- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; a left click sends the order, releasing F
+-- or a right click just cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
 -- stances and U = upgrade live in the Hud / Powers controllers.
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
@@ -108,7 +108,7 @@ local function start()
 
 	local function visible(part: Instance): boolean
 		local state = part:GetAttribute("State")
-		return state ~= "Dead" and state ~= "Garrisoned"
+		return state ~= "Dead" and state ~= "Garrisoned" and part:GetAttribute("Fog") == nil -- Fog: a foe out of sight (Controllers/Fog)
 	end
 
 	local function isOwn(part: Instance): boolean
@@ -140,6 +140,9 @@ local function start()
 		local part = entityOn(ray, allParams)
 		if part and part.Parent == units and not visible(part) then
 			part = entityOn(ray, solidParams) -- garrisoned units sit inside the keep: click through them
+		end
+		if part and part.Parent == structures and part:GetAttribute("Fog") == 2 then
+			part = nil -- a structure in a square never explored is not there yet
 		end
 		if not part then
 			local best = slop
@@ -249,7 +252,7 @@ local function start()
 	local rmb: RightPress? -- right button is shared with camera rotation; panel = a HUD panel was open at the press (that click only closes it); path = Ctrl was held (a waypoint)
 	local mousePos: Vector3?
 	local shape: Shape = { kind = "Line", perRow = Game.FormationRow, gap = Game.FormationSpacing } -- the F formation (kept between uses)
-	local formation = { active = false, count = 0 } -- F held: preview shown, committed on release
+	local formation = { active = false, count = 0 } -- F held: preview shown, a left click commits
 	local attackArmed = false -- G pressed: the next left click attack-moves
 
 	local function refreshCursor()
@@ -447,8 +450,11 @@ local function start()
 			Waypoints.commit(team)
 		elseif hit("FightersOnly") then
 			Selection.setFightersOnly(not Selection.fightersOnly)
-		elseif left and (ctx == "formation" or ctx == "waypoint") then
-			return -- shaping a formation / drawing a path: clicks do nothing
+		elseif left and ctx == "formation" then
+			endFormation(true) -- F only shows the helper: the click sends it
+			return
+		elseif left and ctx == "waypoint" then
+			return -- drawing a path: clicks do nothing
 		elseif left and PowerMode.current then -- aiming a power: cast on release, no selection, no orders
 			if press then
 				press = nil -- a second finger cancels
@@ -556,7 +562,7 @@ local function start()
 
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode.Name == Keys.Bindings.Formation.key then
-			endFormation(true) -- release F: commit (right click already cancelled)
+			endFormation(false) -- letting go of F without a click just drops the helper
 		end
 		if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
 			Waypoints.commit(team) -- releasing Ctrl sends the path (nothing happens when none is being drawn)

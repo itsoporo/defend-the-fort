@@ -124,12 +124,13 @@ local SHINE_EVERY = 3 -- s between shine sweeps across affordable slots
 -- Baked metrics in design pixels (keep in step with bake_hud.luau).
 local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
-local BOT_H = 92
+local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
 local GROUPS_W, DOCK_W = 536, 844 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1428, 66
-local SEL_W, MAP_W = 408, 245
+local SEL_W, MAP_W = 408, 440 -- selection / info panel width; minimap width (bake_hud.luau MAP_W)
+local RIGHT_W = math.max(SEL_W, MAP_W) -- the right-hand column: the minimap with the selection / info card standing on it
 -- Minimap panel height for a width: the map inside its 12 px rim keeps the lane's proportions (Game.Map).
 -- shortcut: capped at 220, a lane squarer than about 2:1 is drawn squashed; give it a narrower panel then.
 local function mapHeight(width: number): number
@@ -605,7 +606,7 @@ function Hud.start()
 		elseif InputContext.get() == "attack" then
 			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
-			text = `Formation: {player:GetAttribute("FormationName") or "Line"} \u{B7} {perRank} per rank \u{B7} {keyText("FormationPrev")} / {keyText("FormationNext")} or wheel: shape \u{B7} Shift+wheel: per rank \u{B7} release {keyText("Formation")}`
+			text = `Formation: {player:GetAttribute("FormationName") or "Line"} \u{B7} {perRank} per rank \u{B7} {keyText("FormationPrev")} / {keyText("FormationNext")} or wheel: shape \u{B7} Shift+wheel: per rank \u{B7} click sends it \u{B7} release {keyText("Formation")} to drop it`
 		end
 		hintRow.Visible = text ~= nil and not spectator
 		hintRow.Label.Text = text or ""
@@ -1239,7 +1240,9 @@ function Hud.start()
 		end
 		for _, part in folders.Structure:GetChildren() do
 			local typeId, color = str(part, "TypeId"), C.Team[num(part, "Team")] or C.Team[0]
-			if typeId == "Wall" and part:IsA("BasePart") then -- a thin line along the part's X axis, Size.X long
+			if part:GetAttribute("Fog") == 2 then -- fog of war: never explored, not on the map yet
+				continue
+			elseif typeId == "Wall" and part:IsA("BasePart") then -- a thin line along the part's X axis, Size.X long
 				local line = put("MinimapWall", part, color)
 				if line then
 					local along = part.CFrame.RightVector
@@ -1252,7 +1255,7 @@ function Hud.start()
 		end
 		for _, part in folders.Unit:GetChildren() do
 			local state = part:GetAttribute("State")
-			if state ~= "Garrisoned" and state ~= "Dead" then
+			if state ~= "Garrisoned" and state ~= "Dead" and part:GetAttribute("Fog") == nil then
 				put("MinimapUnitDot", part, C.Team[num(part, "Team")] or C.Team[0])
 			end
 		end
@@ -1347,11 +1350,11 @@ function Hud.start()
 		main.Size = UDim2.fromScale(1 / g, 1 / g)
 		local width, height = screen.X / g, screen.Y / g
 
-		compact = width < GROUPS_W + DOCK_W + SEL_W + 6 * MARGIN
+		compact = width < GROUPS_W + DOCK_W + RIGHT_W + 6 * MARGIN
 		local kg = if compact then 0.8 else 1 -- groups strip scale
 		local groupsEnd = if spectator then 0 else MARGIN + GROUPS_W * kg
 		-- The dock shrinks until it clears the groups strip (and, on desktop, the right-hand column).
-		local rightRoom = if compact then 0 else SEL_W + 2 * MARGIN
+		local rightRoom = if compact then 0 else RIGHT_W + 2 * MARGIN
 		local k = if compact then math.clamp((width - groupsEnd - rightRoom - 2 * MARGIN) / DOCK_W, 0.55, 1) else 1
 		local dockW = DOCK_W * k
 		local cx = math.clamp(width / 2, groupsEnd + MARGIN + dockW / 2, math.max(groupsEnd + MARGIN + dockW / 2, width - rightRoom - dockW / 2))
@@ -1365,7 +1368,7 @@ function Hud.start()
 		end
 		groupsBar.Scale.Scale = kg
 		local columnH = 2 * MARGIN + BOT_H * kg -- groups strip and the gap above it
-		local mapW = if compact then 300 else MAP_W
+		local mapW = if compact then math.clamp(width * 0.34, 300, MAP_W) else MAP_W
 		local mapH = mapHeight(mapW)
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
@@ -1390,7 +1393,7 @@ function Hud.start()
 			b.Visible = not spectator
 			rowX += b.Size.X.Offset + 8
 		end
-		under += 72 + 2
+		under += 88 + 2
 		hintRow.Position = UDim2.new(0.5, 0, 0, under)
 		toastFrame.Position = UDim2.new(0.5, 0, 0, under + 44 + MARGIN)
 		-- Above the left column: the "?" pill with the queue beside it, then the controls card.
