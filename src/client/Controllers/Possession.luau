@@ -23,6 +23,7 @@ local Abilities = require(Shared.Config.Abilities)
 local Units = require(Shared.Config.Units)
 local Selection = require(script.Parent.Parent.Selection)
 local InputContext = require(script.Parent.Parent.InputContext)
+local Camera = require(script.Parent.Parent.Input.Camera)
 local Radial = require(script.Parent.Parent.UI.Radial)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
@@ -212,8 +213,8 @@ function Possession.start()
 	local phase = "off" -- "off" | "in" | "on" | "out"
 	local yaw = 0
 	local focus = Vector3.zero -- smoothed point the camera looks at
-	local restore: { look: Vector3, offset: Vector3, type: Enum.CameraType, fov: number, zoom: { number }? } =
-		{ look = -Vector3.zAxis, offset = Vector3.zero, type = Enum.CameraType.Custom, fov = 70, zoom = nil }
+	local restore: { cf: CFrame, type: Enum.CameraType, fov: number, zoom: { number }? } =
+		{ cf = CFrame.new(), type = Enum.CameraType.Scriptable, fov = 70, zoom = nil }
 	local blend = Instance.new("NumberValue") -- 0 = the RTS view, 1 = behind the unit; the tween drives it
 	local blendTween: Tween? = nil
 	local free = false -- true once the default (Custom) camera drives the view, like a humanoid's
@@ -296,12 +297,9 @@ function Possession.start()
 		return CFrame.lookAt(target - look * dist, target)
 	end
 
-	-- Where the RTS camera was, kept relative to the ghost so a ghost moved meanwhile (minimap) does not make it snap.
+	-- Where the RTS camera was (Input/Camera is on hold meanwhile and resumes from the same view).
 	local function restoreCFrame(): CFrame
-		local character = player.Character
-		local base = if character then character:GetPivot().Position else Vector3.zero
-		local pos = base + restore.offset
-		return CFrame.lookAt(pos, pos + restore.look)
+		return restore.cf
 	end
 
 	local function setBlend(to: number, done: (() -> ())?)
@@ -499,6 +497,7 @@ function Possession.start()
 		if controls then
 			controls:Enable(true)
 		end
+		Camera.hold(false) -- the RTS camera takes the lens back (and switches the walking controls off again)
 		InputContext.set("possess", false)
 		BillboardKit.over() -- drops any stale "pointer on a menu" claim left by the unit that just died
 		attackMouse, rmb = false, nil
@@ -543,9 +542,8 @@ function Possession.start()
 		subjectWas = cam.CameraSubject
 		free, outCF, gone = false, nil, 0
 		restore.zoom = {player.CameraMinZoomDistance, player.CameraMaxZoomDistance, (cam.CFrame.Position - cam.Focus.Position).Magnitude}
-		local character = player.Character
-		restore.offset = cam.CFrame.Position - (if character then character:GetPivot().Position else Vector3.zero)
-		restore.look = cam.CFrame.LookVector
+		restore.cf = cam.CFrame
+		Camera.hold(true)
 		yaw = math.atan2(-part.CFrame.LookVector.X, -part.CFrame.LookVector.Z)
 		focus = part.Position - Vector3.new(0, part.Size.Y / 2, 0)
 		aimPoint = focus + part.CFrame.LookVector * 10

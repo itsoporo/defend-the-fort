@@ -55,8 +55,12 @@ playing team: no MatchState folder, no keep, cannot win or lose. Hostile to ever
 killing one pays its def's `bounty` to the killer's team (`Bounty` event). Colour them with `Looks.TeamColor[3]` (amber).
 
 The local player's team: `Players.LocalPlayer:GetAttribute("Team")` (1, 2, or 0 = spectator; may
-be nil for a moment after join — wait for it). Each player has a normal Roblox character (a translucent
-"ghost" of their avatar, WalkSpeed 30, default Roblox camera and movement). Never script the camera.
+be nil for a moment after join — wait for it). There is no ghost: each player has an invisible, anchored Roblox
+character parked behind their keep (a host for GUIs and controls; `Server/Overseer.luau`). The camera is scripted on the client (`Client/Input/Camera`):
+an orbit camera around a ground focus point (zoom 20-140, fixed pitch). Desktop: W A S D pan, Left / Right arrows or right-drag rotate, wheel
+zoom. Touch: one-finger drag pans, pinch zooms, two-finger twist rotates. `Camera.focusOn(p)` / the `FocusRequest` attribute on the camera
+(minimap click, double-tapped control group) move it; `Camera.hold(true/false)` hands the lens to Possession and back; the `Focus` attribute is
+what the minimap reads. Map clamp only: no fog-of-war on the camera (fog is a separate option).
 
 ## Commands (client -> server)
 

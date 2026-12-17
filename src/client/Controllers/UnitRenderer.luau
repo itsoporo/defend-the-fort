@@ -61,7 +61,6 @@ local container: Folder
 local list: { Unit } = {} -- array of unit records, for the frame loop
 local byRoot: { [BasePart]: Unit } = {}
 local structures: { [BasePart]: Structure } = {}
-local myRing: Overlays.Ring? = nil -- ring under the local player's character
 local selected: { [number]: boolean } = {}
 local selectedCount = 0
 local hoverUnit: Unit? = nil -- under the mouse (never on touch)
@@ -420,28 +419,6 @@ local function removeStructure(part: Instance)
 	end
 end
 
--- Soft team-coloured ring on the ground (Y = 0) under the local player's ghost.
-local function movePlayerRing()
-	local me = Players.LocalPlayer
-	local char = me.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	local ring = myRing
-	if not ring then
-		local team = me:GetAttribute("Team")
-		if not hrp or type(team) ~= "number" then
-			return
-		end
-		local r = Looks.PlayerRing
-		ring = Overlays.ring(Looks.TeamColor[team] or Color3.new(1, 1, 1), r.radius, r.thickness, r.transparency)
-		myRing = ring
-	end
-	assert(ring)
-	ring.a.Visible = hrp ~= nil
-	if hrp and hrp:IsA("BasePart") then
-		Overlays.moveRing(ring, Vector3.new(hrp.Position.X, 0, hrp.Position.Z), 1)
-	end
-end
-
 -- What the mouse points at: the unit whose screen position is nearest (within its body), else the
 -- structure under the cursor. Touch has no hover.
 local hoverParams = RaycastParams.new()
@@ -613,7 +590,6 @@ local function step(dt: number)
 		setHover(nil, pickStructure(cam, mouse))
 	end
 
-	movePlayerRing()
 end
 
 local function watch(folder: Instance, added: (Instance) -> (), removed: (Instance) -> ())
