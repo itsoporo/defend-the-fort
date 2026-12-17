@@ -23,3 +23,8 @@
   (match config object, menu scene), then P1.1 main menu UI. Needs owner: nothing new.
 
 - 2026-12-17 (main session, P0.3): Config/Match.luau (validated match config), server/Match.luau (start once, AI difficulty + start gold from config), docs/MATCH_FLOW.md (one server = one match, teleport for play again). Verified in play (match boots, AI plays). Next: P0.4 sound generation + Sounds module, then P1.1 menu UI.
+
+## Main session 2026-12-17 (later)
+- Council planning round: Fable + Opus slice order merged into docs/NEXT_SLICES.md; Gemini scored menu v2 (6/4/6/5/5/6), see docs/SCORECARD.md.
+- Done: menu v2 (FredokaOne, gold START pulse, pips, SOON tiles, hover/press via Fx.wire), fog toggle wired (MatchState.Fog), Match.onFinish + DevSim win, Controllers/Preview registry, all src `--!strict`, SFX manifest (40 rows) + 7 sounds uploaded (3 approved + baked), docs/WELCOME_BACK.md.
+- Next: M2b+B1 (3D backdrop + Gemini list), then R1/S1/C1 per NEXT_SLICES.

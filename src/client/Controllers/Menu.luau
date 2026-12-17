@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local MatchConfig = require(ReplicatedStorage.Shared.Config.Match)
+local Fx = require(script.Parent.Parent.UI.Fx)
 
 local Menu = {}
 
@@ -90,6 +91,7 @@ function Menu.start()
 	fit()
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 
+	Fx.wireAll(gui) -- hover lift + press squash on every baked button
 	local pulse = TweenService:Create(setup.Start, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = GOLD_HI })
 
 	local function paint()
@@ -148,7 +150,8 @@ function Menu.start()
 			return
 		end
 		if not PLAYABLE[config.mode] then
-			setup.Status.Text = "That mode is locked for now."
+			setup.Status.Text = "That mode is coming soon."
+			Fx.shake(setup.Start)
 			return
 		end
 		starting = true

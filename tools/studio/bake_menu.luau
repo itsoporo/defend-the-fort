@@ -41,6 +41,7 @@ local function button(parent: Instance, name: string, text: string, props: { [st
 	local b = new("TextButton", p, parent)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
 	new("UIStroke", { Name = "Rim", Color = T.Gold, Thickness = 2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	new("UIScale", { Name = "Pop", Scale = 1 }, b) -- UI/Fx.wire tweens it on hover and press
 	return b
 end
 
