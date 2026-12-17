@@ -1883,7 +1883,7 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 		elseif stance == "Center" then
 			u.order = { type = "AttackMove", pos = heartSpot(i) }
 		elseif stance == "Defend" then
-			u.order = { type = "AttackMove", pos = defendSlot(team, i) }
+			u.order = { type = "Move", pos = defendSlot(team, i) } -- a plain move: it drops the fight and walks home, like Retreat
 		else
 			u.order = { type = "Garrison", structure = team.keepId }
 		end
