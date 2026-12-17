@@ -439,6 +439,8 @@ end
 -- Animation for Assets.Animations.<set>.<name>: an Animation, or a KeyframeSequence (its
 -- AnimationId attribute once published; registered on the fly in Studio until then).
 local animations: { [string]: Animation | false } = {}
+-- Published clips with no Assets.Animations instance yet (set/name -> asset id).
+local PUBLISHED: { [string]: string } = { ["Miner/Dig"] = "rbxassetid://77817053167154" }
 local function clipAnimation(set: string, name: string): Animation?
 	local id = set .. "/" .. name
 	local hit = animations[id]
@@ -447,7 +449,10 @@ local function clipAnimation(set: string, name: string): Animation?
 	end
 	local src = find({ "Assets", "Animations", set, name })
 	local anim: Animation? = nil
-	if src and src:IsA("Animation") then
+	if not src and PUBLISHED[id] then
+		anim = Instance.new("Animation")
+		assert(anim).AnimationId = PUBLISHED[id]
+	elseif src and src:IsA("Animation") then
 		anim = src
 	elseif src and src:IsA("KeyframeSequence") then
 		local assetId = src:GetAttribute("AnimationId") :: string?
@@ -485,6 +490,7 @@ function Rig.play(rig: RigT, name: string?, speed: number): boolean
 				track = loaded
 			end
 			if track then
+				track.Looped = true -- Walk and Dig run for as long as the state lasts
 				track:Play(0.15)
 			end
 		end

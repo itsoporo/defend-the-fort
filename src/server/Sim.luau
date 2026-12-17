@@ -726,7 +726,9 @@ local function stepGather(u: Entity, order: any, dt: number)
 		end
 		return
 	end
-	if not moveToward(u, res.pos, dt, res.radius + 1) then
+	-- stand right beside the node (its visual edge plus the miner's half-width), not at its far-flung hit radius
+	local size = res.part.Size
+	if not moveToward(u, res.pos, dt, math.max(size.X, size.Z) / 2 + 0.8) then
 		u.mineT = 0
 		setState(u, "Move")
 		return

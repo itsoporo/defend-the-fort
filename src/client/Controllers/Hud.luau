@@ -554,7 +554,7 @@ function Hud.start()
 		elseif InputContext.get() == "attack" then
 			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
-			text = `Formation: {perRank} per rank \u{B7} {keyText("FormationPrev")} fewer \u{B7} {keyText("FormationNext")} more \u{B7} release {keyText("Formation")}`
+			text = `Formation: {player:GetAttribute("FormationName") or "Line"} \u{B7} {perRank} per rank \u{B7} {keyText("FormationPrev")} / {keyText("FormationNext")} or wheel: shape \u{B7} Shift+wheel: per rank \u{B7} release {keyText("Formation")}`
 		end
 		hintRow.Visible = text ~= nil and not spectator
 		hintRow.Label.Text = text or ""
@@ -1637,6 +1637,7 @@ function Hud.start()
 
 	onWinner(matchState:GetAttribute("Winner"))
 	player:GetAttributeChangedSignal("FormationPerRow"):Connect(refreshHint)
+	player:GetAttributeChangedSignal("FormationName"):Connect(refreshHint)
 	matchState:GetAttributeChangedSignal("Winner"):Connect(function()
 		onWinner(matchState:GetAttribute("Winner"))
 	end)

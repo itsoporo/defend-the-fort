@@ -157,7 +157,7 @@ Looks.PlayerRing = { radius = 3, thickness = 0.14, transparency = 0.55 } -- unde
 -- the bar shrinks up close but never below `px` at RTS distance. bar / name = pixel heights of the
 -- bar and of the name line above it. y = studs above the top of the unit / part.
 Looks.Bars = {
-	unit = { studs = 0.7, px = 34, bar = 6, name = 14, y = 0.25 },
+	unit = { studs = 0.7, px = 52, bar = 8, name = 14, y = 0.25 },
 	-- structures: studs = footprint * widthPerStud, clamped; px = studs * pxPerStud. Keep / Tower: wider.
 	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 8, name = 16, y = 1 },
 	wide = { Keep = { studs = 9, px = 120, bar = 11 }, Tower = { studs = 5, px = 70, bar = 9 } },

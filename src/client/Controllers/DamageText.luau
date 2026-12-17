@@ -31,8 +31,8 @@ local LIFE = 0.85 -- 0.35 s of punch + tilt, then the 0.5 s drop and fade
 local PARKED = CFrame.new(0, -500, 0)
 -- Gui size: studs + pixels, aspect 4:1 like the template, so a number stays legible far away
 -- (~13 px text at 100 studs) without filling the screen up close.
-local SIZE = UDim2.new(2.4, 48, 0.6, 12)
-local SIZE_BIG = UDim2.new(3.4, 68, 0.85, 17)
+local SIZE = UDim2.new(2.4, 76, 0.6, 20)
+local SIZE_BIG = UDim2.new(3.4, 108, 0.85, 28)
 
 local rgb = Color3.fromRGB
 local COLOR = {
