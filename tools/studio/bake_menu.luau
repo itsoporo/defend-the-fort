@@ -53,7 +53,8 @@ end
 local gui = new("ScreenGui", { Name = "Menu", ResetOnSpawn = false, DisplayOrder = 50, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, StarterGui)
 
 local back = new("Frame", { Name = "Backdrop", BackgroundColor3 = rgb(255, 255, 255), Size = UDim2.fromScale(1, 1) }, gui)
-new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(44, 54, 88), rgb(12, 14, 22)) }, back)
+-- left-to-right scrim: dense under the menu, clear on the right so the orbiting map shows through
+new("UIGradient", { Rotation = 0, Color = ColorSequence.new(rgb(10, 12, 20)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.5, 0.45), NumberSequenceKeypoint.new(1, 0.8) }) }, back)
 
 local holder = new("Frame", { Name = "Main", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 -- Content is the design-space box (1280x720 desktop, 1000x380 compact phone: Controllers/Menu re-lays it out); centred, scaled by Scale.

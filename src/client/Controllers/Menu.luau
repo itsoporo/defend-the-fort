@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -167,8 +168,26 @@ function Menu.start()
 	end)
 	paint()
 
+	-- The in-match HUD is baked enabled: keep it hidden behind the menu.
+	local hud = gui.Parent:FindFirstChild("Hud")
+	if hud and hud:IsA("ScreenGui") then
+		hud.Enabled = false
+	end
+
+	-- Living backdrop: the camera drifts around the (already built) map while the menu is up; client-only.
+	local t0 = os.clock()
+	RunService:BindToRenderStep("MenuOrbit", Enum.RenderPriority.Camera.Value + 2, function()
+		local a = (os.clock() - t0) * 0.06
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = CFrame.lookAt(Vector3.new(math.cos(a) * 70, 34 + math.sin(a * 1.7) * 4, math.sin(a) * 40), Vector3.new(0, 4, 0))
+	end)
+
 	-- The match exists (we started it, someone else did, or Studio skipped the menu): get out of the way.
 	ReplicatedStorage:WaitForChild("MatchState")
+	RunService:UnbindFromRenderStep("MenuOrbit")
+	if hud and hud:IsA("ScreenGui") then
+		hud.Enabled = true
+	end
 	gui.Enabled = false
 end
 
