@@ -1,4 +1,5 @@
 --!native
+--!strict
 -- Procedural unit animation: pure math on joint angles, no Animation assets, no allocation.
 -- Classic R6 feel: straight limbs swinging from shoulder and hip, body upright over the feet.
 -- Angles are radians. Arms/legs: + = swing forward. lean/head: - = tip forward.
@@ -39,8 +40,8 @@ local SWING, THRUST, BOW_HOLD = 0.45, 0.5, 0.5 -- seconds
 function Animations.pose(out: Pose, state: string, style: string, t: number, moveAmt: number, walk: number,
 	attackT: number, deadT: number, stance: { ra: number?, la: number? }?)
 	local breath = math.sin(t * 2.2)
-	local ra = (stance and stance.ra or 0) + breath * 0.03
-	local la = (stance and stance.la or 0) - breath * 0.03
+	local ra: number = (stance and stance.ra or 0) + breath * 0.03
+	local la: number = (stance and stance.la or 0) - breath * 0.03
 	local raz, laz = 0.04, 0.04
 	local y, z, lean, twist, head = breath * 0.02, 0, 0, 0, 0
 	local rl, ll, fall = 0, 0, 0
@@ -101,7 +102,7 @@ function Animations.pose(out: Pose, state: string, style: string, t: number, mov
 	end
 
 	out.y, out.z, out.lean, out.twist, out.head = y, z, lean, twist, head
-	out.ra, out.raz, out.la, out.laz = ra, raz, la, laz
+	out.ra, out.raz, out.la, out.laz = ra, raz, la :: number, laz
 	out.rl, out.ll, out.fall = rl, ll, fall
 end
 

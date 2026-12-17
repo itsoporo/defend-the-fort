@@ -10,7 +10,6 @@ local Sim = require(script.Sim)
 Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
 require(script.Data.Profiles).start()
-Match.start() -- default config until the menu exists (P1.1)
 
 local owner: { [number]: Player | boolean } = {} -- [teamId] = Player, or true for the AI
 local budget: { [Player]: number } = {} -- [Player] = commands left this second
@@ -27,9 +26,45 @@ local function assign(player: Player)
 	player:SetAttribute("Team", 0) -- spectator
 end
 
-Players.PlayerAdded:Connect(assign)
-for _, p in Players:GetPlayers() do
-	assign(p)
+-- The match starts when the menu asks (Net.Match); until then nobody has a team. Studio can skip the menu by setting
+-- the ServerStorage attribute SkipMenu = true (for scripted playtests).
+local function fillWithAI()
+	local OpponentAI = require(script.AI.OpponentAI)
+	for teamId = 1, 2 do
+		if not owner[teamId] then
+			owner[teamId] = true
+			OpponentAI.start(Sim, teamId, Match.aiDifficulty())
+		end
+	end
+end
+
+local function begin(starter: Player?, raw: any)
+	Match.start(raw)
+	if starter then
+		assign(starter)
+	end
+	for _, p in Players:GetPlayers() do
+		if p ~= starter then
+			assign(p)
+		end
+	end
+	task.delay(4, fillWithAI) -- a team nobody joined within a short grace period is run by the AI
+end
+
+Net.Match.OnServerInvoke = function(player: Player, raw: any)
+	if Match.started then
+		return false
+	end
+	begin(player, raw)
+	return true
+end
+Players.PlayerAdded:Connect(function(p)
+	if Match.started then
+		assign(p)
+	end
+end)
+if RunService:IsStudio() and game:GetService("ServerStorage"):GetAttribute("SkipMenu") then
+	begin(nil, nil)
 end
 Players.PlayerRemoving:Connect(function(player)
 	budget[player] = nil
@@ -51,17 +86,6 @@ task.spawn(function()
 	while true do
 		task.wait(1)
 		table.clear(budget)
-	end
-end)
-
--- Any team without a player after a short grace period is run by the AI.
-task.delay(4, function()
-	local OpponentAI = require(script.AI.OpponentAI)
-	for teamId = 1, 2 do
-		if not owner[teamId] then
-			owner[teamId] = true
-			OpponentAI.start(Sim, teamId, Match.aiDifficulty())
-		end
 	end
 end)
 

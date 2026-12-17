@@ -1,3 +1,4 @@
+--!strict
 -- Pure decision helpers for OpponentAI: no services, no Sim access. Brain.selfTest() checks them.
 
 local Brain = {}
@@ -67,7 +68,7 @@ function Brain.planLine(rally: Vector3, forward: number, o: any)
 	local function at(ahead: number, z: number): Vector3
 		return Vector3.new(math.clamp(rally.X + forward * ahead, -o.halfLength, o.halfLength), 0, z)
 	end
-	local plan = { stakes = {}, posts = {}, towers = {}, hold = at(o.lineDist - 8, rally.Z) }
+	local plan: { stakes: { Vector3 }, posts: { Vector3 }, towers: { number }, hold: Vector3 } = { stakes = {}, posts = {}, towers = {}, hold = at(o.lineDist - 8, rally.Z) }
 
 	local stakeSpan = math.min(o.stakeSpan, edge)
 	for k = 0, math.floor(stakeSpan / o.stakeSpacing) do

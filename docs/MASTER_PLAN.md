@@ -115,7 +115,8 @@ tackle next" after each big feature; fold the good ideas into this plan.
 | P0.2 saving | server done, verified in play (ProfileStore, 3 slots, remote `Data`); UI comes with P1.1/P2.1; Studio uses a mock store until API access is enabled | |
 | P0.3 menu architecture | match config + deferred start in code (Config/Match, server/Match, docs/MATCH_FLOW.md), verified boots in play; menu UI is P1.1 | |
 | P0.4 audio pipeline | route works (key upload, test asset made); sounds not generated yet | |
-| P1.x menu and modes | not started | |
+| P1.1 main menu | v1 baked (StarterGui.Menu, Controllers/Menu): Skirmish + difficulty + fog start a match via Net.Match; other modes show SOON; placeholder flat backdrop. Needs council + 3D backdrop + sfx | |
+| P1.2-P1.4 modes, arenas, loadout | not started | |
 | P2.x campaign | not started | |
 | P3.x content | not started | |
 | P4.x look/feel/sound | ongoing (UI pass 1 done, scored by Fable only) | |

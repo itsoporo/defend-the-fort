@@ -1,3 +1,4 @@
+--!strict
 -- Puts the match pieces on the map. The battlefield itself (terrain, mountains, props, lighting)
 -- is authored in the place (tools/studio/build_terrain.luau); this only clones the keeps and
 -- crystal nodes from ReplicatedStorage.Assets.Models. Prefab = invisible root part (the footprint,
@@ -22,7 +23,7 @@ local function spawn(prefab: BasePart, cf: CFrame): BasePart
 end
 
 function MapBuilder.build()
-	local models = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Models")
+	local models: any = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Models") -- baked prefabs, found by name
 	local map = { keeps = {}, statues = {}, yard = {}, resources = {} }
 	for teamId, def in Game.Teams do
 		-- gate (-Z, the prefab's front) toward the enemy

@@ -28,4 +28,5 @@ return {
 	Command = get("Command"),
 	Event = get("Event"),
 	Data = getFunction("Data"), -- saves: client asks, server answers (src/server/Data/Profiles)
+	Match = getFunction("Match"), -- menu -> server: Match(config) starts the one match of this server (init.server)
 }

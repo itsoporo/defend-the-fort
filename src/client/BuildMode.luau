@@ -1,3 +1,4 @@
+--!strict
 -- Shared client build state: the HUD sets which structure is being placed, the input controller
 -- shows the ghost and sends the Build command, either side can cancel.
 
