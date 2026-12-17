@@ -1396,6 +1396,39 @@ local function defendSlot(team: Team, s: number): Vector3
 	return clampToMap(team.def.rally - fwd * (row * DEFEND_GAP) + Vector3.new(0, 0, (col - (DEFEND_COLS - 1) / 2) * DEFEND_GAP))
 end
 
+-- When a Move / AttackMove sends EVERY living fighter of a unit type somewhere, that spot becomes the type's rally: units of that
+-- type trained later walk there too (a 6-wide block behind the spot), so the formation does not end up split in two.
+-- Any stance command forgets the rally points.
+local TYPE_COLS, TYPE_GAP = 6, 2
+local function noteTypeRally(team: Team, sent: { Entity }, pos: Vector3)
+	local rallies: { [string]: Vector3 } = team.typeRally or {}
+	team.typeRally = rallies
+	local inCmd: { [string]: number } = {}
+	for _, u in sent do
+		if u.def.role ~= "Miner" then
+			inCmd[u.typeId] = (inCmd[u.typeId] or 0) + 1
+		end
+	end
+	local all: { [string]: number } = {}
+	for _, u in Sim.unitsOf(team.id) do
+		if inCmd[u.typeId] then
+			all[u.typeId] = (all[u.typeId] or 0) + 1
+		end
+	end
+	for typeId, n in inCmd do
+		if n == all[typeId] then
+			rallies[typeId] = pos
+		end
+	end
+end
+
+local function typeSlot(team: Team, center: Vector3, s: number): Vector3
+	local fwd = team.def.rally - team.def.keep
+	fwd = Vector3.new(fwd.X, 0, fwd.Z).Unit
+	local row, col = math.floor((s - 1) / TYPE_COLS), (s - 1) % TYPE_COLS
+	return clampToMap(center - fwd * (row * TYPE_GAP) + Vector3.new(0, 0, (col - (TYPE_COLS - 1) / 2) * TYPE_GAP))
+end
+
 -- Trains the head of `queue`; the finished unit appears at `spawn` and follows the team's stance (or walks to `rally`).
 -- `slots`: under Defend the unit takes the next place in the army block (the keep's queue) instead of a random spot at `rally`.
 local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vector3, dt: number, slots: boolean?)
@@ -1416,6 +1449,14 @@ local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vect
 		u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
 	elseif team.stance == "Retreat" then
 		u.order = { type = "Garrison", structure = team.keepId }
+	elseif team.typeRally and team.typeRally[u.typeId] then
+		local n = 0 -- its place in the block: how many of its type there are now (itself included)
+		for _, mate in Sim.unitsOf(team.id) do
+			if mate.typeId == u.typeId then
+				n += 1
+			end
+		end
+		u.order = { type = "Move", pos = typeSlot(team, team.typeRally[u.typeId], n) }
 	elseif slots and team.stance == "Defend" then
 		local n = 0
 		for _, mate in Sim.unitsOf(team.id) do
@@ -1641,6 +1682,7 @@ function handlers.Move(teamId: number, cmd: any): (boolean, any)
 		u.order = { type = "Move", pos = table.remove(legs, 1) or formation(pos, i, #units), path = legs }
 		u.hold = false
 	end
+	noteTypeRally(Sim.teams[teamId], units, pos)
 	return true
 end
 
@@ -1655,6 +1697,7 @@ function handlers.AttackMove(teamId: number, cmd: any): (boolean, any)
 		u.order = { type = u.def.role == "Miner" and "Move" or "AttackMove", pos = formation(pos, i, #units) }
 		u.hold = false
 	end
+	noteTypeRally(Sim.teams[teamId], units, pos)
 	return true
 end
 
@@ -1802,6 +1845,7 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 		return false, "bad stance"
 	end
 	team.stance = stance
+	team.typeRally = nil -- the army is re-sent as a whole: per-type rally points no longer apply
 	if stance ~= "Retreat" then
 		for _, s in Sim.entities do -- keep, towers, outposts: everyone comes out
 			if s.kind == "Structure" and s.team == teamId and s.garrison and #s.garrison > 0 then
