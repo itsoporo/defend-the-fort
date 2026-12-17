@@ -1,0 +1,19 @@
+# Welcome back (updated at the end of every run)
+
+Last update: 2026-12-17, main session.
+
+## What exists now
+- Main menu (boots first): Skirmish with Easy/Medium/Hard/Insane and a working fog toggle. Other modes show SOON. Studio `bake_menu.luau`.
+- Saves: ProfileStore, 3 slots, Data remote (Studio uses a mock store until API access is enabled).
+- Match config + deferred start (Net.Match), Match.onFinish hook, DevSim `win`.
+- Orbit camera replacing the ghost (WASD/arrows/wheel; touch drag/pinch).
+- Audio pipeline: ElevenLabs -> assets/audio -> upload.py -> bake.py; 7 sounds uploaded, 3 approved and baked. 40 planned in docs/SFX_MANIFEST.md.
+- All of `src` is `--!strict`.
+- Council plan and order: docs/NEXT_SLICES.md. Scores: docs/SCORECARD.md.
+
+## Needs you (owner)
+- ElevenLabs is the Free tier (non-commercial licence): sounds are PROTOTYPES, regenerate after upgrading.
+- Enable Studio Access to API Services to test real saving.
+- The Assets API key in ~/.claude/roblox_cloud_key.txt may expire; away runs will log "needs owner: new Assets key".
+- Live teleport (play again / next stage) cannot be tested in Studio.
+- Store items (game passes, products, ads), ranked servers, visibility: nothing was created; confirm first.
