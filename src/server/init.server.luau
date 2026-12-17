@@ -6,10 +6,13 @@ local RunService = game:GetService("RunService")
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local Match = require(script.Match)
 local Sim = require(script.Sim)
+local Campaign = require(ReplicatedStorage.Shared.Config.Campaign)
+local Save = require(ReplicatedStorage.Shared.Config.Save)
 
 Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
-require(script.Data.Profiles).start()
+local Profiles = require(script.Data.Profiles)
+Profiles.start()
 
 local owner: { [number]: Player | boolean } = {} -- [teamId] = Player, or true for the AI
 local budget: { [Player]: number } = {} -- [Player] = commands left this second
@@ -38,8 +41,28 @@ local function fillWithAI()
 	end
 end
 
-local function begin(starter: Player?, raw: any)
+local function begin(starter: Player?, raw: any): boolean
+	local campaignSlot: Save.Slot?, stageId: string?
+	if type(raw) == "table" and raw.mode == "Campaign" then
+		-- the save slot decides what is playable; the stage decides difficulty and gold (never the client)
+		local slot = starter and Profiles.slot(starter)
+		local index = if type(raw.stageId) == "string" then Campaign.index(raw.stageId) else nil
+		if not (slot and index and Campaign.playable(slot, raw.stageId)) then
+			return false
+		end
+		local stage = Campaign.Stages[index]
+		raw = { mode = "Campaign", map = raw.map, fog = raw.fog, stageId = stage.id, startGold = stage.startGold, difficulty = Campaign.difficulty(slot.difficulty, stage) }
+		campaignSlot, stageId = slot, stage.id
+	end
 	Match.start(raw)
+	local won, id = campaignSlot, stageId
+	if won and id then
+		Match.onFinish(function(winner)
+			if winner == 1 then
+				Campaign.recordWin(won, id, Sim.time)
+			end
+		end)
+	end
 	if starter then
 		assign(starter)
 	end
@@ -49,14 +72,14 @@ local function begin(starter: Player?, raw: any)
 		end
 	end
 	task.delay(4, fillWithAI) -- a team nobody joined within a short grace period is run by the AI
+	return true
 end
 
 Net.Match.OnServerInvoke = function(player: Player, raw: any)
 	if Match.started then
 		return false
 	end
-	begin(player, raw)
-	return true
+	return begin(player, raw)
 end
 Players.PlayerAdded:Connect(function(p)
 	if Match.started then

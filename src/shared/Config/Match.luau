@@ -52,7 +52,7 @@ function Match.validate(raw: any): Config
 		c.difficulty = raw.difficulty
 	end
 	if type(raw.stageId) == "string" and #raw.stageId <= 32 then
-		c.stageId = raw.stageId
+		c.stageId = raw.stageId -- the server checks it against the slot (Config/Campaign) before using it
 	end
 	if type(raw.fog) == "boolean" then
 		c.fog = raw.fog
