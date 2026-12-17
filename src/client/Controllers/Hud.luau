@@ -125,7 +125,7 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
-local GROUPS_W, DOCK_W = 536, 844 -- the groups strip includes the Fighters-only toggle
+local GROUPS_W, DOCK_W = 536, 400 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1126, 66
 local HEART_H = 60 -- the Heart's row under the top bar
@@ -187,8 +187,13 @@ function Hud.start()
 	local stats: { [string]: Stat } = { Gold = topBar.Gold, Mana = topBar.Mana, Pop = topBar.Pop }
 	local heartBar = main:FindFirstChild("HeartBar") :: GuiObject? -- baked by bake_hud (older places keep the Heart inside the top bar)
 	local heart: any = if heartBar then heartBar:FindFirstChild("Heart") else (topBar :: any).Heart
-	local stanceButtons: { [string]: KeyButton } = { Defend = dock.DefendButton, Advance = dock.AdvanceButton, Retreat = dock.RetreatButton }
-	local stanceRow: { GuiObject } = { dock.DefendButton, dock.AdvanceButton, dock.RetreatButton, dock.SelectArmyButton } -- control buttons: a row under the top bar, not in the bottom dock
+	-- Defend / Advance / Retreat / Select all are baked straight under the top bar (older places keep them in the dock)
+	local function control(name: string): any
+		return main:FindFirstChild(name) or (dock :: any)[name]
+	end
+	local defendButton, advanceButton, retreatButton, selectArmyButton = control("DefendButton"), control("AdvanceButton"), control("RetreatButton"), control("SelectArmyButton")
+	local stanceButtons: { [string]: KeyButton } = { Defend = defendButton, Advance = advanceButton, Retreat = retreatButton }
+	local stanceRow: { GuiObject } = { defendButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: a row under the top bar, not in the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
@@ -197,7 +202,7 @@ function Hud.start()
 	-- Buttons with a baked hotkey tab ("Key"): hidden on touch.
 	local keyed: { KeyButton } = {
 		commands.StopButton, commands.HoldButton, commands.FormationButton, commands.DisperseButton, controlsButton,
-		dock.TabUnit, dock.TabBuilding, dock.TabSpell, dock.DefendButton, dock.AdvanceButton, dock.RetreatButton, dock.SelectArmyButton,
+		dock.TabUnit, dock.TabBuilding, dock.TabSpell, defendButton, advanceButton, retreatButton, selectArmyButton,
 	}
 
 	while player:GetAttribute("Team") == nil do
@@ -1391,7 +1396,10 @@ function Hud.start()
 		end
 		-- Defend / Advance / Retreat / Select all sit in a row under the top bar (a control thing, close to the eye).
 		local rowX = (if compact then MARGIN + TOP_W * topScale / 2 else width / 2) - (3 * 100 + 120 + 3 * 8) / 2
-		(dock :: any).Divider.Visible = false
+		local divider = dock:FindFirstChild("Divider")
+		if divider then
+			(divider :: GuiObject).Visible = false
+		end
 		for _, b in stanceRow do
 			b.Parent = main
 			b.AnchorPoint = Vector2.zero
@@ -1602,8 +1610,8 @@ function Hud.start()
 		end)
 		controlsCard.Note.Text = Descriptions.KeysNote
 		task.delay(20, collapseControls)
-		click(dock.SelectArmyButton, selectArmy)
-		tip(dock.SelectArmyButton, function()
+		click(selectArmyButton, selectArmy)
+		tip(selectArmyButton, function()
 			return Descriptions.Commands.SelectArmy
 		end)
 		click(controlsButton, toggleControls)

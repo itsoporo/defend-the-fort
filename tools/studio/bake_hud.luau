@@ -1089,6 +1089,19 @@ for _, name in { "SelectionBox", "TopBar", "HeartBar", "Groups", "QueueBar", "Ba
 	builders[name]().Parent = main
 	task.wait()
 end
+-- Defend / Advance / Retreat / Select all: a row of their own under the top bar and the Heart (the runtime re-places it for the real
+-- screen size; this is where it stands in Studio).
+local dockTray = main.Dock
+local rowW = 3 * 100 + 120 + 3 * 8
+local rowX = -rowW / 2
+for _, name in { "DefendButton", "AdvanceButton", "RetreatButton", "SelectArmyButton" } do
+	local b = dockTray[name]
+	b.Parent = main
+	b.AnchorPoint = Vector2.new(0, 0)
+	b.Position = UDim2.new(0.5, rowX, 0, TOP_H + 2 * MARGIN + HEART_H + 6 - 6)
+	rowX += b.Size.X.Offset + 8
+end
+dockTray.Divider:Destroy()
 builders.Templates().Parent = hud
 
 if recording then
