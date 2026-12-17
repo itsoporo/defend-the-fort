@@ -49,9 +49,9 @@ function Yard.start()
 			if type(id) == "string" and id ~= "" and Upgrades.Buildings[part:GetAttribute("TypeId") :: string] then
 				local p = part :: BasePart
 				local jitter = Vector3.new(rng:NextNumber(-0.8, 0.8), 0, rng:NextNumber(-0.8, 0.8))
-				Fx.play("Dust", roof(p) + jitter, { scale = 0.5 })
+				Fx.play("Dust", roof(p) + jitter, { scale = 1, count = 1.5 })
 				if beat % 2 == 0 then
-					Fx.play("HitArrow", roof(p) - UP * 1.2 + jitter, { scale = 1.5 })
+					Fx.play("HitArrow", roof(p) - UP * 1.2 + jitter, { scale = 2.5, count = 1.5 })
 				end
 			end
 		end

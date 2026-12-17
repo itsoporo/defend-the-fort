@@ -40,7 +40,9 @@ Keys.Bindings = {
 	PossessAbility1 = { key = "Q", contexts = { "possess" }, label = "Ability 1" },
 	PossessAbility2 = { key = "E", contexts = { "possess" }, label = "Ability 2" },
 	PossessAbility3 = { key = "R", contexts = { "possess" }, label = "Ability 3" },
-	PossessBlock = { key = "F", contexts = { "possess" }, label = "Block / shield" },
+	PossessBlock = { key = "F", contexts = { "possess" }, label = "Block / shield (hold)" },
+	PossessAttack = { key = "Space", contexts = { "possess" }, label = "Attack (also left click)" },
+	PossessMove = { key = "W..D", contexts = { "possess" }, label = "Move, relative to the camera (right-drag turns it)" },
 	-- modes
 	Cancel = { key = "Escape", contexts = { "world", "panel", "formation", "possess", "build", "power", "attack" }, label = "Cancel (right click also cancels)" },
 	CancelLast = { key = "Backspace", contexts = { "world", "panel" }, label = "Cancel the last queued unit or unfinished build" },

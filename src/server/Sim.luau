@@ -16,6 +16,7 @@ local Units = require(Shared.Config.Units)
 local Upgrades = require(Shared.Config.Upgrades)
 local Net = require(Shared.Net)
 local Formations = require(Shared.Formations)
+local Possession = require(script.Parent.Possession) -- direct control of one unit (P): docs/CONTRACTS.md "Possession"
 
 -- A unit, structure or resource (docs/CONTRACTS.md "Server API"). The first line exists on every
 -- entity (team is nil on resources: every reader checks it or only sees units and structures). The
@@ -312,6 +313,9 @@ local kill
 -- by = the entity that dealt the killing blow, if known (pays Wildkin bounties).
 function kill(e: Entity, by: Entity?)
 	Sim.entities[e.id] = nil
+	if e.possessedBy then
+		Possession.died(Sim :: any, e)
+	end
 	Net.Event:FireAllClients("Death", { id = e.id, kind = e.kind, typeId = e.typeId, team = e.team, position = e.pos })
 	if e.kind == "Unit" then
 		local team = Sim.teams[e.team] -- nil for the Wildkin: they have no economy
@@ -417,6 +421,12 @@ local function damage(target: Entity, amount: number, attacker: Entity?)
 			end
 		end
 	end
+	if target.guardUntil and target.guardUntil > os.clock() then -- a possessed Brace, or a healer's Ward
+		amount *= target.guardMult
+	end
+	if target.blockMult and (not attacker or target.facing:Dot(attacker.pos - target.pos) >= 0) then -- F held: shield up, front only
+		amount *= target.blockMult
+	end
 	target.hp = math.max(0, target.hp - amount)
 	target.part:SetAttribute("HP", math.ceil(target.hp))
 	if target.hp == 0 then
@@ -432,30 +442,38 @@ local function fireProjectile(from: Entity, target: Entity, count: number, dmg: 
 	task.delay(t, damage, target, dmg, from)
 end
 
--- A mage's bolt: flies like a slow arrow, then bursts and hits every enemy within def.splash of where
--- it lands, never allies. Lumen bolts dazzle (the struck lose their next swing), Hexer bolts curse.
-local BOLT_SPEED = 36
-local function castBolt(u: Entity, target: Entity)
+-- Hits every enemy within `radius` of `at` for def.damage x mult, applying a mage's blind / curse. The bolt's
+-- burst, and the possessed mage's Nova and Meteor.
+local function burst(u: Entity, at: Vector3, radius: number, mult: number)
 	local def = u.def
-	local aim = closest(target, u.pos)
-	local t = math.max(0.1, dist(u.pos, aim) / BOLT_SPEED)
-	Net.Event:FireAllClients("Projectile", {
-		from = u.id, to = target.id, fromPos = u.pos, toPos = aim, kind = def.bolt, time = t, count = 1,
-	})
-	task.delay(t, function()
-		local at = if Sim.entities[target.id] == target then closest(target, u.pos) else aim
-		local now = os.clock()
-		for _, e in Sim.entities do
-			if e.team and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and edgeDist(at, e) <= (def.splash or 0) then
-				damage(e, def.damage, u)
-				if def.curse then -- from the next hit on
-					e.curseUntil, e.curseMult = now + (def.curseTime or 0) * (def.passive.curseTimeMult or 1), def.curse
-				end
-				if def.blind and e.def then
-					e.cooldown = math.max(e.cooldown, (def.blind :: number) * (def.passive.blindMult or 1))
-				end
+	local now = os.clock()
+	for _, e in Sim.entities do
+		if e.team and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and edgeDist(at, e) <= radius then
+			damage(e, def.damage * mult, u)
+			if def.curse then -- from the next hit on
+				e.curseUntil, e.curseMult = now + (def.curseTime or 0) * (def.passive.curseTimeMult or 1), def.curse
+			end
+			if def.blind and e.def then
+				e.cooldown = math.max(e.cooldown, (def.blind :: number) * (def.passive.blindMult or 1))
 			end
 		end
+	end
+end
+
+-- A mage's bolt: flies like a slow arrow, then bursts and hits every enemy within def.splash of where
+-- it lands, never allies. Lumen bolts dazzle (the struck lose their next swing), Hexer bolts curse.
+-- `target` homes on an entity; without it the bolt lands on `aimAt` (a possessed mage shooting along the mouse).
+local BOLT_SPEED = 36
+local function castBolt(u: Entity, target: Entity?, aimAt: Vector3?)
+	local def = u.def
+	local aim = if target then closest(target, u.pos) else aimAt :: Vector3
+	local t = math.max(0.1, dist(u.pos, aim) / BOLT_SPEED)
+	Net.Event:FireAllClients("Projectile", {
+		from = u.id, to = if target then target.id else 0, fromPos = u.pos, toPos = aim, kind = def.bolt, time = t, count = 1,
+	})
+	task.delay(t, function()
+		local at = if target and Sim.entities[target.id] == target then closest(target, u.pos) else aim
+		burst(u, at, def.splash or 0, 1)
 	end)
 end
 
@@ -488,7 +506,7 @@ local function moveToward(u: Entity, dest: Vector3, dt: number, stopDist: number
 		return true
 	end
 	local dir = d / m
-	local speed = u.def.speed * (u.def.passive.speed or 1) * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally
+	local speed = u.dashSpeed or u.def.speed * (u.def.passive.speed or 1) * (u.speedMult or 1) * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally; speedMult / dashSpeed: possession
 	local nextPos = clampToMap(u.pos + dir * math.min(speed * dt, m))
 	for _, w in blockers do -- enemy walls stop ground units; they have to break through
 		if w.team ~= u.team and edgeDist(nextPos, w) < 0.7 and edgeDist(nextPos, w) < edgeDist(u.pos, w) then
@@ -866,6 +884,15 @@ local function stepUnit(u: Entity, dt: number)
 				end
 			end
 		end
+	end
+
+	if u.stunUntil and u.stunUntil > os.clock() then -- Shield Bash, Quake...: cannot move or act
+		setState(u, "Idle")
+		return
+	end
+	if u.possessedBy then -- a player drives it directly
+		Possession.step(Sim :: any, u, dt)
+		return
 	end
 
 	local order = u.order
@@ -1293,7 +1320,7 @@ local function ownUnits(teamId: number, ids: any): { Entity }
 			break
 		end
 		local e = typeof(id) == "number" and Sim.entities[id]
-		if e and e.kind == "Unit" and e.team == teamId and not e.garrisonedIn then
+		if e and e.kind == "Unit" and e.team == teamId and not e.garrisonedIn and not e.possessedBy then -- a possessed unit takes no orders
 			table.insert(out, e)
 		end
 	end
@@ -1803,6 +1830,23 @@ function handlers.Cast(teamId: number, cmd: any): (boolean, any) -- overseer pow
 	return require(script.Parent.Powers).cast(Sim :: any, teamId, cmd) -- Powers types the slice of Sim it uses
 end
 
+-- Possession (P): src/server/Possession.luau. Any unit, own or enemy; one per team.
+function handlers.Possess(teamId: number, cmd: any): (boolean, any)
+	return Possession.possess(Sim :: any, teamId, cmd)
+end
+
+function handlers.Unpossess(teamId: number, _cmd: any): (boolean, any)
+	return Possession.release(Sim :: any, teamId)
+end
+
+function handlers.PossessMove(teamId: number, cmd: any): (boolean, any)
+	return Possession.input(Sim :: any, teamId, cmd)
+end
+
+function handlers.PossessAbility(teamId: number, cmd: any): (boolean, any)
+	return Possession.ability(Sim :: any, teamId, cmd)
+end
+
 -- The single entry point for players and AI. Returns ok, reason.
 function Sim.execute(teamId: number, cmd: any): (boolean, string?)
 	if not Sim.running or not Sim.teams[teamId] or typeof(cmd) ~= "table" then
@@ -1817,6 +1861,8 @@ end
 
 Sim.spawnUnit = spawnUnit
 Sim.damage, Sim.edgeDist, Sim.validPos = damage, edgeDist, validPos -- for Powers.luau
+Sim.closest, Sim.clampToMap, Sim.moveToward, Sim.restore, Sim.healCast, Sim.castBolt, Sim.burst, Sim.setState, Sim.mod = -- for Possession.luau
+	closest, clampToMap, moveToward, restore, healCast, castBolt, burst, setState, mod
 
 -- map = { keeps = { [teamId] = BasePart }, statues = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
 function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: BasePart }, yard: { [number]: { [string]: BasePart } }, resources: { { part: BasePart, def: Game.ResourceDef } } })
