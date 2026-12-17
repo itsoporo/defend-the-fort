@@ -44,6 +44,7 @@ local Popups = require(script.Parent.Parent.UI.Popups)
 local Research = require(script.Parent.Parent.UI.Research)
 local Resource = require(script.Parent.Parent.UI.Resource)
 local YardPanel = require(script.Parent.Parent.UI.YardPanel)
+local IconView = require(script.Parent.Parent.UI.IconView)
 local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
 
@@ -316,6 +317,10 @@ function Hud.start()
 
 	-- Copies the picture for manifest key `key` into `icon`; false while that art has not landed.
 	local function setIcon(icon: ImageLabel, key: string?): boolean
+		if IconView.set(icon, key) then -- units and structures show the real model
+			icon.Image, icon.Visible = "", true
+			return true
+		end
 		local art = if key then templates.Icons:FindFirstChild(key) else nil
 		icon.Image = if art and art:IsA("ImageLabel") then art.Image else ""
 		icon.Visible = icon.Image ~= ""
@@ -634,7 +639,7 @@ function Hud.start()
 		if BuildMode.current or PowerMode.current or ctx == "waypoint" or ctx == "attack" then
 			text = `{keyText("Cancel")} - cancel`
 		elseif ctx == "possess" then
-			text = `{keyText("Possess")} - release`
+			text = `{keyText("PossessRelease")} - release`
 		end
 		if text and (tipOwner == nil or (tipOwner == main and tooltip.Card.Top.Header.Text ~= string.upper(text))) then
 			showTip(main, { title = text, text = "" })

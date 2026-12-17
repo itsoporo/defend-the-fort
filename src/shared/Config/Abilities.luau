@@ -1,7 +1,7 @@
 --!strict
 -- Possession kits (P): what a directly controlled unit can do besides walking. Pure data: the server
 -- (src/server/Possession.luau) runs them, the client (Controllers/Possession) shows names and cooldowns.
--- A kit = the left-click / Space attack, an optional F block, and up to three slots (Q / E / R).
+-- A kit = the left-click / Space attack, an optional F block, and up to three slots (named Q / E / R; keys are Keys.PossessAbility1..3).
 -- Damage and heal numbers are multipliers of the unit's own def; times are seconds, distances studs.
 -- Add an ability: add a Slot with a `kind` the server knows (see Possession.kinds) and put it in a kit.
 

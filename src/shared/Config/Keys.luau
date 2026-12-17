@@ -41,11 +41,12 @@ Keys.Bindings = {
 	PanelSlots = { key = "One..Six", contexts = { "panel" }, label = "Panel slots" },
 	PanelUpgrades = { key = "Shift+One..Six", contexts = { "panel" }, label = "Castle upgrades (second row of the panel)" },
 	KeepUpgrade = { key = "U", contexts = { "world", "panel" }, label = "Upgrade keep" },
-	-- possession (abilities use Q / E / R / mouse buttons, so they only exist in this context)
+	-- possession (Q releases; abilities use E / R / T / mouse buttons, so they only exist in this context)
 	Possess = { key = "P", contexts = { "world", "possess" }, label = "Possess / release a unit" },
-	PossessAbility1 = { key = "Q", contexts = { "possess" }, label = "Ability 1" },
-	PossessAbility2 = { key = "E", contexts = { "possess" }, label = "Ability 2" },
-	PossessAbility3 = { key = "R", contexts = { "possess" }, label = "Ability 3" },
+	PossessRelease = { key = "Q", contexts = { "possess" }, label = "Release the unit" },
+	PossessAbility1 = { key = "E", contexts = { "possess" }, label = "Ability 1" },
+	PossessAbility2 = { key = "R", contexts = { "possess" }, label = "Ability 2" },
+	PossessAbility3 = { key = "T", contexts = { "possess" }, label = "Ability 3" },
 	PossessBlock = { key = "F", contexts = { "possess" }, label = "Block / shield (hold)" },
 	PossessAttack = { key = "Space", contexts = { "possess" }, label = "Attack (also left click)" },
 	PossessMove = { key = "W..D", contexts = { "possess" }, label = "Move, relative to the camera (right-drag turns it)" },

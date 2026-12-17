@@ -1,7 +1,7 @@
 --!strict
 -- Possession (P), client side. The server decides (Sim: Possess / Unpossess / PossessMove / PossessAbility,
 -- docs/CONTRACTS.md "Possession"); this controller
---   * sends P, the WASD / mouse input and Q E R, and shows the ability bar (baked StarterGui.Possession);
+--   * sends P (enter), Q (release), the WASD / mouse input and the ability keys, and shows the ability bar (baked StarterGui.Possession);
 --   * hands the camera over: the RTS camera tweens down behind the unit (TweenService, ~0.8 s), WASD moves the
 --     unit relative to the camera, the mouse aims on the ground plane, right-drag turns the camera; on release
 --     it tweens back and gives the default camera its view again;
@@ -83,7 +83,7 @@ function Possession.start()
 		end)
 	end
 	local K = {
-		Possess = keyCode("Possess"), Block = keyCode("PossessBlock"), Attack = keyCode("PossessAttack"),
+		Possess = keyCode("Possess"), Release = keyCode("PossessRelease"), Block = keyCode("PossessBlock"), Attack = keyCode("PossessAttack"),
 		W = Enum.KeyCode.W, A = Enum.KeyCode.A, S = Enum.KeyCode.S, D = Enum.KeyCode.D,
 	}
 	local SLOT_KEYS: { [string]: Enum.KeyCode } = { Q = keyCode("PossessAbility1"), E = keyCode("PossessAbility2"), R = keyCode("PossessAbility3") }
@@ -358,7 +358,7 @@ function Possession.start()
 			slot.Visible = ability ~= nil
 			if ability then
 				slot.NameLabel.Text = string.upper(ability.name)
-				slot.Key.Text = name
+				slot.Key.Text = Keys.Bindings["PossessAbility" .. (table.find(Abilities.Slots, name) :: number)].key
 				Radial.set(slot.Cooldown, 0)
 				slot.Seconds.Visible = false
 				lastReady[name] = true
@@ -367,7 +367,7 @@ function Possession.start()
 		bar.Slots.F.Visible = kit.block ~= nil
 		bar.Slots.F.Key.Text = Keys.Bindings.PossessBlock.key
 		bar.Slots.F.NameLabel.Text = "BLOCK"
-		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  scroll zooms  \u{B7}  Z X C still buy  \u{B7}  {Keys.Bindings.Possess.key} or Release lets go`
+		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  scroll zooms  \u{B7}  Z X C still buy  \u{B7}  {Keys.Bindings.PossessRelease.key} or X lets go`
 	end
 
 	local function updateBar()
@@ -639,11 +639,11 @@ function Possession.start()
 		if t == Enum.UserInputType.Keyboard then
 			local key = input.KeyCode
 			if phase ~= "off" then
-				if key == K.Possess then -- P releases (Q is an ability here, and Escape is never bound)
+				if key == K.Release then -- Q releases (P only enters, and Escape is never bound)
 					send({ type = "Unpossess" })
 				elseif phase ~= "out" then
 					for slot, code in SLOT_KEYS do
-						if key == code and (kit :: any)[slot] and InputContext.get() == "possess" then -- not while a placement owns Q
+						if key == code and (kit :: any)[slot] and InputContext.get() == "possess" then
 							send({ type = "PossessAbility", slot = slot })
 						end
 					end
