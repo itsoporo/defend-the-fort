@@ -1500,7 +1500,8 @@ end
 
 local function stepTeam(team: Team, dt: number)
 	local holdsHeart = heartOwner == team.id
-	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * (if holdsHeart then Game.Heart.goldMult else 1) * dt
+	local ramp = math.min(1 + Sim.time / Game.Start.passiveRamp, Game.Start.passiveMax)
+	team.gold += Game.Start.passiveGold * ramp * (team.incomeMult or 1) * (if holdsHeart then Game.Heart.goldMult else 1) * dt
 	if holdsHeart then
 		team.mana += Game.Heart.manaPerSec * dt
 	end

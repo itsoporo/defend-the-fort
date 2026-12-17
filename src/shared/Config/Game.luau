@@ -19,7 +19,8 @@ export type CampDef = { name: string, pos: Vector3, members: { { typeId: string,
 
 local Game = {}
 
-Game.Start = { gold = 400, mana = 0, popCap = 20, miners = 2, passiveGold = 0.5 } -- passiveGold per second (V3 pacing: slower)
+Game.Start = { gold = 400, mana = 0, popCap = 20, miners = 2, passiveGold = 0.5, passiveRamp = 300, passiveMax = 4 }
+-- passiveGold per second, x(1 + match seconds / passiveRamp) up to x passiveMax: income grows as the game goes on (V3 pacing: slower start)
 
 -- Miners fight back only in these cases (Sim minerFight): their node ran dry and an enemy stands within `aggro`; a melee
 -- unit hit them in the last `memory` s; or an enemy swordsman is within `sense`. A foe that gets `chase` studs away is dropped.
