@@ -401,6 +401,14 @@ function Hud.start()
 			showCost(card.Cost, entry.gold or 0, entry.mana or 0, entry.per)
 		end
 		card.Body.Text = entry.text
+		-- a bare tip (just a title, like "Q - cancel") is only as wide as its text, with no divider or empty body
+		local bare = entry.text == "" and inset == 0 and not entry.role and entry.gold == nil and entry.mana == nil
+		local divider = card:FindFirstChild("Divider")
+		if divider then
+			(divider :: GuiObject).Visible = not bare
+		end
+		card.Body.Visible = not bare
+		tooltip.Size = UDim2.fromOffset(if bare then math.ceil(top.Header.TextBounds.X) + 40 else 520, 0)
 		placeTip()
 		if not tooltip.Visible then
 			tooltip.GroupTransparency = 1
