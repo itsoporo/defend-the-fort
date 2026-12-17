@@ -192,7 +192,8 @@ Game.Fog = {
 	rate = 8, -- grid updates per second
 	alphaUnexplored = 0.55, alphaExplored = 0.3, -- opacity of the gray, 0..1
 	color = Color3.fromRGB(86, 90, 100),
-	height = 0.6, -- Y of the world plane (above the ground, under the overlays)
+	height = 0.6, -- Y of the bottom of the fog (just above the ground)
+	thickness = 16, -- studs tall: a wall of gray, so it hides what stands in it (props, structures) and reads from the angled camera
 }
 -- Sight radius in studs of the local team's things. A unit uses `ranged` (archers), `flyer` (flying) or `unit`; a structure uses
 -- `byType[TypeId]` or `structure`; an unfinished site uses `site`.

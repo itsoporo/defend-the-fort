@@ -359,11 +359,11 @@ local function pollStructure(s: Structure)
 	if want and not bar then
 		local B = Looks.Bars.structure
 		local typeId = part:GetAttribute("TypeId")
-		local wide = if type(typeId) == "string" then (Looks.Bars.wide :: { [string]: { studs: number, px: number, bar: number } })[typeId] else nil
+		local wide = if type(typeId) == "string" then (Looks.Bars.wide :: { [string]: { studs: number, px: number, bar: number, maxPx: number? } })[typeId] else nil
 		local studs = math.clamp(math.max(part.Size.X, part.Size.Z) * B.widthPerStud, B.minWidth, B.maxWidth)
 		local spec = {
 			studs = if wide then wide.studs else studs,
-			px = math.clamp(maxHp / Looks.Bars.hpPerSegment * Looks.Bars.segmentPx, if wide then wide.px else math.max(studs * B.pxPerStud, B.minPx), Looks.Bars.maxPx),
+			px = math.clamp(maxHp / Looks.Bars.hpPerSegment * Looks.Bars.segmentPx, if wide then wide.px else math.max(studs * B.pxPerStud, B.minPx), (wide and wide.maxPx) or Looks.Bars.maxPx),
 			bar = if wide then wide.bar else B.bar,
 			name = B.name,
 		}

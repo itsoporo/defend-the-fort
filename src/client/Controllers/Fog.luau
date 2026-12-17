@@ -161,8 +161,8 @@ function Fog.start()
 				parts[k] = p
 			end
 			local x0, z0 = -L + (r.i - 1) * cell, -Z + (r.j - 1) * cell
-			p.Size = Vector3.new(r.w * cell, 0.2, r.h * cell)
-			p.Position = Vector3.new(x0 + r.w * cell / 2, cfg.height, z0 + r.h * cell / 2)
+			p.Size = Vector3.new(r.w * cell, cfg.thickness, r.h * cell)
+			p.Position = Vector3.new(x0 + r.w * cell / 2, cfg.height + cfg.thickness / 2, z0 + r.h * cell / 2)
 			p.Transparency = 1 - alpha[r.s]
 			if p.Parent ~= folder then
 				p.Parent = folder

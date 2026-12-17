@@ -171,7 +171,8 @@ Looks.Bars = {
 	unit = { studs = 0.7, px = 52, bar = 12, name = 14, y = 0.25 },
 	-- structures: studs = footprint * widthPerStud, clamped; px = studs * pxPerStud. Keep / Tower: wider.
 	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 12, name = 16, y = 1 },
-	wide = { Keep = { studs = 9, px = 120, bar = 16 }, Tower = { studs = 5, px = 70, bar = 13 } },
+	-- maxPx caps the width whatever the HP: the Statue is a narrow, tall stack of thick ticks (about 9) instead of a 250 px strip.
+	wide = { Keep = { studs = 9, px = 120, bar = 16 }, Tower = { studs = 5, px = 70, bar = 13 }, Statue = { studs = 2, px = 100, maxPx = 100, bar = 32 } },
 	hpPerSegment = 100, segmentPx = 10, maxPx = 260, -- one thick segment per 100 HP at 10 px each, up to 260 px (the Statue: 2500 HP = 25 segments)
 	tickEvery = 100, -- HP per tick mark (as the owner's HealthTagger); 1000 when that would be > maxTicks
 	maxTicks = 24,
