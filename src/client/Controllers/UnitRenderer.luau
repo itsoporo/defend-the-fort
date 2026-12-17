@@ -49,7 +49,7 @@ type Unit = {
 	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
 	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?,
 	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
-	clips: string?, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
+	clips: string?, blocking: boolean, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
 	ring: Overlays.DashRing?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
 }
 type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
@@ -233,6 +233,8 @@ local function poll(u: Unit, now: number)
 		u.tick = tick
 	end
 
+	u.blocking = root:GetAttribute("Blocking") == true -- a possessed unit holding its shield up
+
 	local c = root:GetAttribute("Carry")
 	local carry = if type(c) == "string" then c else nil
 	if carry ~= u.carry then
@@ -260,7 +262,7 @@ local function addUnit(root: Instance)
 		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
 		state = "", hidden = false, tick = false, carry = nil, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
-		clips = nil, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
+		clips = nil, blocking = false, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
 		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
