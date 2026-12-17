@@ -157,7 +157,6 @@ Game.Wildkin = {
 	team = 3, -- Team attribute of Wildkin units; not a playing team (no MatchState folder, no keep)
 	leash = Game.Map.halfWidth * 0.43, -- 26 studs on a 60-wide half lane
 	respawn = 90,
-	regen = 0.08, -- share of max HP per second while not fighting
 	camps = camps,
 }
 

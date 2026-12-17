@@ -111,7 +111,7 @@ local function step()
 	table.clear(moveCFrames)
 	for i = n, 1, -1 do
 		local s = list[i]
-		if now >= s.dies or s.owner.Parent == nil or not s.target:IsDescendantOf(Workspace) then
+		if now >= s.dies or s.owner.Parent == nil or s.owner:GetAttribute("State") == "Dead" or not s.target:IsDescendantOf(Workspace) then
 			release(i)
 		else
 			table.insert(moveParts, s.part)

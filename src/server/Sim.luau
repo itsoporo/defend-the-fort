@@ -1145,8 +1145,6 @@ local function stepUnit(u: Entity, dt: number)
 		u.leashing, u.autoTarget = true, nil
 		if moveToward(u, u.home, dt) then
 			u.leashing = false
-			u.hp = u.maxHp -- back at the den, fully healed: dragging them out gains nothing
-			u.part:SetAttribute("HP", u.hp)
 			setState(u, "Idle")
 		else
 			setState(u, "Move")
@@ -1209,11 +1207,7 @@ local function stepUnit(u: Entity, dt: number)
 		end
 	elseif order and order.type == "Follow" then
 		setState(u, if moveToward(u, Sim.entities[order.target].pos, dt, 3) then "Idle" else "Move")
-	elseif camp then -- nothing to fight: back to its spot, licking its wounds
-		if u.hp < u.maxHp then
-			u.hp = math.min(u.maxHp, u.hp + u.maxHp * Game.Wildkin.regen * dt)
-			u.part:SetAttribute("HP", math.ceil(u.hp))
-		end
+	elseif camp then -- nothing to fight: back to its spot (no healing)
 		setState(u, if moveToward(u, u.home, dt) then "Idle" else "Move")
 	else
 		setState(u, "Idle")
