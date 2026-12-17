@@ -17,6 +17,7 @@ local Selection = require(script.Parent.Parent.Selection)
 local OrderLog = require(script.Parent.Parent.OrderLog)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
 local Overlays = require(script.Parent.Parent.Render.Overlays)
+local UnitRenderer = require(script.Parent.UnitRenderer)
 
 local GRACE = 0.6 -- s after an order before an Idle unit counts as done (the server needs a tick)
 local ARRIVED = 1.6 -- studs from a move point that count as there
@@ -35,6 +36,8 @@ local markAlpha: { number } = {}
 local range: Overlays.DashRing? = nil
 local rangeFor: BasePart? = nil
 local disc: CylinderHandleAdornment? = nil -- the faint fill under the dashed range ring
+local hoverRing: Overlays.DashRing? = nil -- hover only: the dashed circle alone, no fill
+local hoverFor: BasePart? = nil
 local RING_ROT = CFrame.Angles(math.pi / 2, 0, 0) -- cylinder adornment axis (Z) up
 local groups: { [Leg]: Group } = {}
 local order: { Group } = {}
@@ -156,7 +159,37 @@ local function hideRange()
 	end
 end
 
+-- Pointing at a tower, keep, archer... that is not the selection: just its dashed range circle.
+local function drawHoverRange(cam: Camera)
+	local part = UnitRenderer.hovered()
+	local ids = Selection.ids
+	if part and #ids == 1 and byId[ids[1]] == part then
+		part = nil -- selected already: the full circle shows
+	end
+	local radius, team = nil, 0
+	if part then
+		radius, team = rangeOf(part)
+	end
+	if not part or not radius then
+		if hoverRing then
+			Overlays.freeDash(hoverRing)
+			hoverRing, hoverFor = nil, nil
+		end
+		return
+	end
+	if hoverFor ~= part and hoverRing then
+		Overlays.freeDash(hoverRing)
+		hoverRing = nil
+	end
+	local ring = hoverRing or Overlays.dashRing(Looks.TeamColor[team] or Color3.new(1, 1, 1), radius, { width = Looks.Range.width, transparency = Looks.Range.transparency })
+	hoverRing, hoverFor = ring, part
+	Overlays.resizeDash(ring, radius)
+	local ground = flat(part.Position)
+	Overlays.placeDash(ring, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
+end
+
 local function drawRange(cam: Camera)
+	drawHoverRange(cam)
 	local ids = Selection.ids
 	local part = if #ids == 1 then byId[ids[1]] else nil
 	if not part then

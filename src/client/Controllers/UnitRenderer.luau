@@ -624,6 +624,11 @@ function UnitRenderer.rigParts(root: Instance): { BasePart }?
 	return u.rig.parts
 end
 
+-- The unit or structure part under the mouse right now (nil when none).
+function UnitRenderer.hovered(): BasePart?
+	return hoverPart or (if hoverUnit then hoverUnit.root else nil)
+end
+
 -- Where a unit root is DRAWN: the rig's smoothed position (the root itself steps at 15 Hz). Nil when it is not a unit.
 function UnitRenderer.smoothPosition(root: Instance): Vector3?
 	local u = if root:IsA("BasePart") then byRoot[root] else nil

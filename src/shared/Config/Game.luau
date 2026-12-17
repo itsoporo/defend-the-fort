@@ -103,8 +103,8 @@ local function team(faction: string, side: number): TeamDef
 		yard[building] = (frame * offset)
 	end
 	-- spawn: inside the courtyard, between the yard buildings; gate: the archway (front wall, 11 studs out; a Citadel's
-	-- gate scales out to 13 and the arch is 3 deep, so miners still unload in it); rally: past the Statue
-	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 11, rally = keep + fwd * 30, statue = keep + fwd * Game.Statue.dist, yard = yard }
+	-- gate scales out to 13 and the arch is 3 deep, so miners still unload in it); rally: forward line among the crystals
+	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 11, rally = keep + fwd * 44, statue = keep + fwd * Game.Statue.dist, yard = yard }
 end
 Game.Teams = { [1] = team("Oathbound", -1), [2] = team("Gravemark", 1) } :: { [number]: TeamDef }
 
