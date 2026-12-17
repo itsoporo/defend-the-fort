@@ -43,7 +43,7 @@ local Popups = require(script.Parent.Parent.UI.Popups)
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
 local LONG_PRESS = 0.4
-local MOUSE_SLOP, TOUCH_SLOP = 18, 36 -- px around the pointer that still picks a unit
+local MOUSE_SLOP, TOUCH_SLOP = 9, 36 -- px around the pointer that still picks a unit
 local SIMILAR_RADIUS = 40 -- studs: double click selects the same type this close to the clicked unit
 local GROUP_TAP = 0.4 -- s between two taps of a group digit that centre the camera
 local GROUP_KEYS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5 } -- Keys.SelectGroup
