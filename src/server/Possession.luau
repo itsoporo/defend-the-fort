@@ -481,8 +481,28 @@ local function stepDash(Sim: SimApi, u: E, d: Dash, dt: number)
 	end
 end
 
+-- Keeps a possessed unit out of the other teams' bases (Game.Base.noGo around their keeps). A unit already inside may
+-- only move outward.
+local function keepOutOfBases(Sim: SimApi, u: E, before: Vector3)
+	for id, team in Sim.teams do
+		if id ~= u.team then
+			local c: Vector3 = team.def.keep
+			local flatNew, flatOld = Vector3.new(u.pos.X - c.X, 0, u.pos.Z - c.Z), Vector3.new(before.X - c.X, 0, before.Z - c.Z)
+			local r = Game.Base.noGo
+			if flatNew.Magnitude < r and flatNew.Magnitude < flatOld.Magnitude then
+				local edge = if flatOld.Magnitude >= r and flatNew.Magnitude > 0.01 then c + flatNew.Unit * r else before
+				u.pos = Vector3.new(edge.X, before.Y, edge.Z)
+				if u.dash then
+					u.dash.left = 0 -- a dash that hits the boundary ends there
+				end
+			end
+		end
+	end
+end
+
 function Possession.step(Sim: SimApi, u: E, dt: number)
 	local kit = Abilities.of(u.typeId)
+	local before: Vector3 = u.pos
 	local inp: Input = u.pIn
 	local now = os.clock()
 	local live = now - inp.at < Abilities.Stale
@@ -507,6 +527,7 @@ function Possession.step(Sim: SimApi, u: E, dt: number)
 	else
 		Sim.setState(u, "Idle")
 	end
+	keepOutOfBases(Sim, u, before)
 	u.facing, u.moved = aimDir, true -- it looks where the mouse points, whatever way it walks
 
 	if live and inp.attack and not blocking and not u.dash and u.cooldown <= 0 then

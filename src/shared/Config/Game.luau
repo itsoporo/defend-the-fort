@@ -33,6 +33,11 @@ Game.FormationRow = 8
 Game.DisperseStep = 2 -- studs every unit moves out beyond doubling its distance from the group centre (B)
 Game.ProjectileSpeed = 60
 
+-- A possessed unit may not walk into another team's base (its garrisoned archers and keep would be farmed): the
+-- ground within this many studs of that team's keep is closed to it. The units are moved by script, not physics, so
+-- this is a server-side clamp in Possession.step rather than a CollisionGroup.
+Game.Base = { noGo = 46 }
+
 Game.Keep = {
 	hp = 3000,
 	radius = 14, -- footprint used for range checks (the courtyard keep is 30 x 26)
