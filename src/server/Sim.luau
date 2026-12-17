@@ -313,7 +313,12 @@ local function finish(winner: number)
 	Sim.winner = winner
 	stateFolder:SetAttribute("Winner", winner)
 	Net.Event:FireAllClients("MatchEnd", { winner = winner })
+	for _, listener in Sim.finishListeners do
+		task.spawn(listener, winner) -- Match.onFinish: campaign progress, rewards, stats
+	end
 end
+Sim.finishListeners = {} :: { (number) -> () }
+Sim.finish = finish -- DevSim win/lose
 
 local function ungarrison(structure: Entity)
 	local team = Sim.teams[structure.team]

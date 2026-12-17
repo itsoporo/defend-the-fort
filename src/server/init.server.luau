@@ -63,8 +63,14 @@ Players.PlayerAdded:Connect(function(p)
 		assign(p)
 	end
 end)
-if RunService:IsStudio() and game:GetService("ServerStorage"):GetAttribute("SkipMenu") then
-	begin(nil, nil)
+if RunService:IsStudio() then
+	local ServerStorage = game:GetService("ServerStorage")
+	local preview = ServerStorage:GetAttribute("Preview") -- a meta screen to open with fixture data (client Controllers/Preview)
+	if preview then
+		ReplicatedStorage:SetAttribute("Preview", preview)
+	elseif ServerStorage:GetAttribute("SkipMenu") then
+		begin(nil, nil)
+	end
 end
 Players.PlayerRemoving:Connect(function(player)
 	budget[player] = nil
@@ -111,6 +117,9 @@ if RunService:IsStudio() then
 					team.pop += u.def.pop
 				end
 			end
+		end,
+		win = function(teamId: number) -- end the match now with teamId as the winner
+			Sim.finish(teamId)
 		end,
 		command = function(teamId: number, cmd: any)
 			return Sim.execute(teamId, cmd)

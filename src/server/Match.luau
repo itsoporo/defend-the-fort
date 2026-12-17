@@ -26,6 +26,11 @@ function Match.start(raw: any?): MatchConfig.Config
 	return Match.config
 end
 
+-- Runs cb(winnerTeamId) once when the match ends (the player is the starter, team 1).
+function Match.onFinish(cb: (number) -> ())
+	table.insert(Sim.finishListeners, cb)
+end
+
 -- OpponentAI difficulty key for the current config.
 function Match.aiDifficulty(): string
 	return MatchConfig.AIDifficulty[Match.config.difficulty] or "Normal"

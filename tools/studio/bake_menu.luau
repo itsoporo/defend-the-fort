@@ -51,8 +51,8 @@ if old then
 end
 local gui = new("ScreenGui", { Name = "Menu", ResetOnSpawn = false, DisplayOrder = 50, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, StarterGui)
 
-local back = new("Frame", { Name = "Backdrop", BackgroundColor3 = rgb(14, 16, 26), Size = UDim2.fromScale(1, 1) }, gui)
-new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(38, 46, 74), rgb(10, 12, 18)) }, back)
+local back = new("Frame", { Name = "Backdrop", BackgroundColor3 = rgb(255, 255, 255), Size = UDim2.fromScale(1, 1) }, gui)
+new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(44, 54, 88), rgb(12, 14, 22)) }, back)
 
 local holder = new("Frame", { Name = "Main", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 -- Content is the design-space box (1280x720 desktop, 1000x380 compact phone: Controllers/Menu re-lays it out); centred, scaled by Scale.
@@ -64,7 +64,7 @@ label(main, "Tagline", { Position = UDim2.fromOffset(84, 148), Size = UDim2.from
 
 local modes = new("Frame", { Name = "Modes", BackgroundTransparency = 1, Position = UDim2.fromOffset(80, 214), Size = UDim2.fromOffset(400, 430) }, main)
 new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, modes)
-for i, m in { { "Campaign", "CAMPAIGN" }, { "Skirmish", "SKIRMISH" }, { "TwoVsTwo", "2 VS 2" }, { "Custom", "CUSTOM ARENA" }, { "Ranked", "RANKED" } } do
+for i, m in { { "Skirmish", "SKIRMISH" }, { "Campaign", "CAMPAIGN" }, { "TwoVsTwo", "2 VS 2" }, { "Custom", "CUSTOM ARENA" }, { "Ranked", "RANKED" } } do
 	local b = button(modes, m[1], m[2], { LayoutOrder = i, Size = UDim2.new(1, 0, 0, 76), TextXAlignment = Enum.TextXAlignment.Left })
 	new("UIPadding", { PaddingLeft = UDim.new(0, 24) }, b)
 	label(b, "Tag", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(90, 26), TextSize = 20, TextColor3 = T.Secondary, TextXAlignment = Enum.TextXAlignment.Right, Text = "" })
@@ -79,6 +79,7 @@ new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = U
 for i, d in { "Easy", "Medium", "Hard", "Insane" } do
 	local b = button(diff, d, string.upper(d), { LayoutOrder = i, Size = UDim2.new(0.25, -8, 1, 0), TextSize = 24 })
 	new("Frame", { Name = "Pip", BackgroundColor3 = ({ rgb(96, 200, 110), rgb(236, 206, 80), rgb(240, 150, 60), rgb(226, 72, 66) })[i], AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(0.2 * i, 0, 0, 6) }, b)
+	new("UICorner", { CornerRadius = UDim.new(0, 3) }, b.Pip)
 end
 button(setup, "Fog", "FOG OF WAR: ON", { Position = UDim2.fromOffset(36, 244), Size = UDim2.fromOffset(300, 56), TextSize = 22 })
 button(setup, "Start", "START BATTLE", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -32), Size = UDim2.fromOffset(588, 84), TextSize = 40, TextColor3 = T.Dark, BackgroundColor3 = rgb(255, 196, 64) }).Rim.Transparency = 0

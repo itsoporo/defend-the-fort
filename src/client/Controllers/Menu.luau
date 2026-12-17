@@ -24,7 +24,7 @@ local COMING: { [string]: string } = {
 	Custom = "Pick the arena, rules and starting gold.",
 	Ranked = "Climb the ladder against other players.",
 }
-local MODES = { "Campaign", "Skirmish", "TwoVsTwo", "Custom", "Ranked" }
+local MODES = { "Skirmish", "Campaign", "TwoVsTwo", "Custom", "Ranked" }
 local SLATE, SELECTED = Color3.fromRGB(36, 42, 60), Color3.fromRGB(64, 74, 104)
 local GOLD, GOLD_HI = Color3.fromRGB(255, 196, 64), Color3.fromRGB(255, 226, 140)
 
@@ -32,6 +32,10 @@ function Menu.start()
 	local gui: any = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("Menu", 10) -- baked: found by name, so untyped
 	if not gui then
 		warn("[Menu] StarterGui.Menu is not baked; the match will not start from a menu")
+		return
+	end
+	if ReplicatedStorage:GetAttribute("Preview") then
+		gui.Enabled = false -- previewing another screen (Controllers/Preview)
 		return
 	end
 	local main = gui.Main.Content
@@ -86,6 +90,8 @@ function Menu.start()
 	fit()
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 
+	local pulse = TweenService:Create(setup.Start, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = GOLD_HI })
+
 	local function paint()
 		for _, d in MatchConfig.Difficulties do
 			local b = setup.Diff[d]
@@ -101,12 +107,23 @@ function Menu.start()
 			b.BackgroundColor3 = if on then SELECTED else SLATE
 			b.Rim.Transparency = if on then 0 else 0.6
 			b.Rim.Thickness = if on then 3 else 2
-			b.Tag.Text = if PLAYABLE[mode] then "" else "LOCKED"
+			b.Tag.Text = if PLAYABLE[mode] then "" else "SOON"
 			b.TextTransparency = if PLAYABLE[mode] then 0 else 0.4
 		end
 		setup.Heading.Text = string.upper(config.mode)
 		setup.Blurb.Text = PLAYABLE[config.mode] or COMING[config.mode] or ""
-		setup.Start.TextTransparency = if PLAYABLE[config.mode] then 0 else 0.5
+		local ready = PLAYABLE[config.mode] ~= nil
+		if ready then
+			setup.Start.BackgroundColor3 = GOLD
+			pulse:Play()
+		else
+			pulse:Cancel()
+			setup.Start.BackgroundColor3 = Color3.fromRGB(52, 58, 76)
+		end
+		setup.Start.TextColor3 = if ready then Color3.fromRGB(40, 28, 8) else Color3.fromRGB(160, 166, 180)
+		if not starting then
+			setup.Start.Text = if ready then "START BATTLE" else "COMING SOON"
+		end
 	end
 
 	for _, mode in MODES do
@@ -146,10 +163,6 @@ function Menu.start()
 		end
 	end)
 	paint()
-
-	-- START breathes so the primary action is obvious.
-	setup.Start.BackgroundColor3 = GOLD
-	TweenService:Create(setup.Start, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = GOLD_HI }):Play()
 
 	-- The match exists (we started it, someone else did, or Studio skipped the menu): get out of the way.
 	ReplicatedStorage:WaitForChild("MatchState")
