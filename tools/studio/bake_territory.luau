@@ -37,16 +37,18 @@ local glowPiece = {}
 for _, p in manifest.pieces do
 	glowPiece[p.name] = p.glow
 end
-local DULL_VERSION = 2 -- bump to force a re-upload when the transform below changes
+local DULL_VERSION = 3 -- bump to force a re-upload when the transform below changes
 local function dull(hex: string): Color3
 	local h, s, v = Color3.fromHex(hex):ToHSV()
-	if h > 0.17 and h < 0.5 then -- greens drift to dry olive / straw
-		h = h + (0.115 - h) * 0.65
-		s *= 0.42
+	if h > 0.17 and h < 0.5 then -- greens drift to dark dry olive
+		h = h + (0.14 - h) * 0.6
+		s *= 0.5
+		v *= 0.62
 	else
 		s *= 0.4
+		v *= 0.82
 	end
-	return Color3.fromHSV(h, s, v * 0.82):Lerp(Color3.fromRGB(104, 98, 88), 0.14)
+	return Color3.fromHSV(h, s, v):Lerp(Color3.fromRGB(96, 90, 80), 0.12)
 end
 local function colorOf(name: string, hex: string): Color3
 	return if glowPiece[name] then Color3.fromHex(hex) else dull(hex)

@@ -70,14 +70,14 @@ UI intent are captured as decisions below.)
 ## WORLD (place art, Blender, Studio bake; owner: WORLD)
 1. Castle: the yard buildings (Forge, Fletcher, Armory, Mason's Yard) stand INSIDE the castle courtyard, not beside
    the keep. Enlarge the keep's courtyard in the Blender keep (or scale the keep prefab) so four 5x5 buildings fit
-   without blocking spawn/gate/rally; update Game.Yard offsets and the keep tiers scaling.
+   without blocking spawn/gate/rally; update Game.Yard offsets and the keep tiers scaling. (done)
 2. Battleground look: dull the whole map. Desaturated, muted earth tones (dust, ash, scorched grass), darker rocks, heavier
-   fog/atmosphere, less saturated Lighting/ColorCorrection, no bright picnic greens. Trees/props recoloured to match.
+   fog/atmosphere, less saturated Lighting/ColorCorrection, no bright picnic greens. Trees/props recoloured to match. (done)
 3. Shrubs: no Blender grass tufts on Roblox terrain. Replace with rectangle Parts (blocks of various sizes, slightly
-   rotated) using Material.Grass (muted colour) as bushes/hedges; terrain stays plain muted ground.
+   rotated) using Material.Grass (muted colour) as bushes/hedges; terrain stays plain muted ground. (done)
 4. The owner's loose test rigs are already moved to ServerStorage.UserOriginals; keep Workspace clean (only Map,
-   Alive, Debris, HitboxParts, Terrain, ...).
-5. Pickaxe Motor6D rename (see GAME 9) and make sure the rig animations still bind.
+   Alive, Debris, HitboxParts, Terrain, ...). (done)
+5. Pickaxe Motor6D rename (see GAME 9) and make sure the rig animations still bind. (done)
 
 ## VFX (client Vfx; owner: VFX)
 1. Arrows stick: an arrow that hits a unit/structure stays embedded (parented to the target part, welded in its hit

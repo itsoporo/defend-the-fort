@@ -19,9 +19,9 @@ WIN CONDITION. The match ends (`Winner`, `MatchEnd`) when a Statue falls; the ke
 training (`Train` fails "your keep has fallen") but does not end the match. Same attributes as other structures (`HP`, `MaxHP`,
 `Team`, `TypeId`, `EntityId`); no `Built`/`Progress`. Prefabs `Assets.Models.Structures.Statue1/2` (tools/studio/bake_statues.luau).
 
-**Castle yard** (`Config.Upgrades`, `Config.Game.Yard`): four mini buildings beside each keep, `TypeId` = `Forge` / `Fletcher` /
+**Castle yard** (`Config.Upgrades`, `Config.Game.Yard`): four mini buildings INSIDE each keep's courtyard, `TypeId` = `Forge` / `Fletcher` /
 `Armory` / `MasonYard` (prefabs `Assets.Models.Structures.<TypeId><team>`, tools/studio/bake_castle_yard.luau; position
-`Game.Teams[n].yard[TypeId]`, 17.5 studs to either side of the keep, facing the enemy). Structures like the rest (selectable,
+`Game.Teams[n].yard[TypeId]` = `Game.Yard.offsets` in the keep frame: x = +-9.6, z = -4.5 / +1.5, facing the enemy). The keep prefab is a 30 x 26 footprint (tools/studio/bake_keep_courtyard.luau; `Game.Keep.radius` 14, its root box has CanQuery off so clicks reach the yard buildings; gate point `keep + fwd*11`, rally `fwd*30`, Statue `fwd*21`). Structures like the rest (selectable,
 `EntityId` / `Team` / `TypeId`) but invulnerable and never targeted (`Invulnerable` = true, HP 1, no bar). Attributes:
 `Upgrades` ("MeleeDamage" or "ArcherDamage,ArcherRange", ... the upgrade ids sold there), `Level` 0..3 (highest tier
 researched there: banners, glow and trim appear), `Researching` (upgrade id under way, "" when idle).

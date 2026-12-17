@@ -295,7 +295,7 @@ Descriptions.Keys = {
 	{ "Ctrl+LMB", "Add / remove" },
 	{ K("SelectAll"), "Whole army" },
 	{ "RMB", "Order (drag: rotate camera)" },
-	{ "Ctrl+RMB", `Waypoint path: release Ctrl or Enter sends it, {K("Cancel")} cancels` },
+	{ "Ctrl+RMB", `Path: release Ctrl sends, {K("Cancel")} cancels` },
 	{ K("FightersOnly"), "Fighters only: box / double click skip miners" },
 	{ K("AttackMove"), "Attack-move (then click)" },
 	{ K("Stop"), "Stop" },

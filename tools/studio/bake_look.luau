@@ -26,10 +26,10 @@ local function effect(class: string, name: string): Instance
 	e.Parent = Lighting
 	return e
 end
-Lighting.Brightness = 1.8
+Lighting.Brightness = 2.4
 Lighting.ClockTime = 15.6
-Lighting.Ambient = Color3.fromRGB(62, 60, 58)
-Lighting.OutdoorAmbient = Color3.fromRGB(92, 89, 86) -- flat grey fill: shadows read dusty, not blue
+Lighting.Ambient = Color3.fromRGB(88, 86, 84)
+Lighting.OutdoorAmbient = Color3.fromRGB(126, 122, 118) -- flat grey fill: shadows read dusty, not blue
 Lighting.ColorShift_Top = Color3.fromRGB(232, 208, 176)
 Lighting.ColorShift_Bottom = Color3.fromRGB(88, 82, 72)
 Lighting.ShadowSoftness = 0.5
@@ -38,11 +38,11 @@ Lighting.EnvironmentSpecularScale = 0.15
 Lighting.GlobalShadows = true
 
 local a = effect("Atmosphere", "Atmosphere")
-a.Density, a.Offset, a.Glare, a.Haze = 0.43, 0.08, 0.1, 2.6
+a.Density, a.Offset, a.Glare, a.Haze = 0.4, 0.08, 0.1, 2.4
 a.Color, a.Decay = Color3.fromRGB(150, 144, 136), Color3.fromRGB(104, 92, 80)
 
 local cc = effect("ColorCorrectionEffect", "ColorCorrection")
-cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -0.3, 0.16, -0.02, Color3.fromRGB(240, 232, 222)
+cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -0.28, 0.1, 0.02, Color3.fromRGB(240, 232, 222)
 
 local bl = effect("BloomEffect", "Bloom")
 bl.Intensity, bl.Size, bl.Threshold = 0.32, 24, 0.98

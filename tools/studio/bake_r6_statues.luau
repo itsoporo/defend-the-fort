@@ -21,7 +21,7 @@ local STYLE = {
 		plinth = Color3.fromRGB(150, 150, 154), inlay = Color3.fromRGB(70, 104, 170),
 	},
 	[2] = { -- Gravemark: dark basalt, blood-red inlay
-		mat = Enum.Material.Basalt, stone = Color3.fromRGB(70, 68, 76), trim = Color3.fromRGB(46, 44, 52),
+		mat = Enum.Material.Basalt, stone = Color3.fromRGB(94, 92, 102), trim = Color3.fromRGB(62, 60, 70),
 		plinth = Color3.fromRGB(54, 52, 58), inlay = Color3.fromRGB(132, 36, 46),
 	},
 }
@@ -68,13 +68,13 @@ local function build(team: number): Part
 	part("InlayFrontSmall", Vector3.new(1.4, 0.16, 0.14), CFrame.new(0, 0.18, -3.02), st.inlay, Enum.Material.Slate)
 
 	-- stance: legs set a stride, hips low enough that the lower foot corner rests on the plinth
-	local legA = { L = 0.45, R = -0.32 } -- left leg steps forward (-Z), right leg trails
+	local legA = { L = 0.22, R = -0.16 } -- left leg steps forward (-Z), right leg trails
 	local hh = 0
 	for _, a in legA do
 		hh = math.max(hh, 2 * math.cos(a) + 0.5 * math.abs(math.sin(a)))
 	end
-	local twist = -0.32
-	local torsoCF = CFrame.new(0, PLINTH / S + hh + 1, 0) * CFrame.Angles(0.04, twist, 0) -- figure units, scaled below
+	local twist = 0
+	local torsoCF = CFrame.new(0, PLINTH / S + hh + 1, 0) * CFrame.Angles(0, twist, 0) -- figure units, scaled below
 
 	local function sc(cf: CFrame): CFrame -- figure units -> ground space (scale the translation, lift onto the plinth)
 		return CFrame.new(cf.Position * S) * cf.Rotation
@@ -87,7 +87,7 @@ local function build(team: number): Part
 	local hrp = part("HumanoidRootPart", v(2, 2, 1), sc(torsoCF), st.stone)
 	hrp.Transparency = 1
 
-	local headCF = torsoCF * CFrame.new(0, 1.5, 0) * CFrame.Angles(-0.08, 0.18, 0)
+	local headCF = torsoCF * CFrame.new(0, 1.5, 0) * CFrame.identity
 	local head = part("Head", v(2, 1, 1), sc(headCF), st.stone)
 	local mesh = Instance.new("SpecialMesh")
 	mesh.MeshType = Enum.MeshType.Head
@@ -102,8 +102,8 @@ local function build(team: number): Part
 	local rLeg = limb("Right Leg", torsoCF * CFrame.new(0.5, -1, 0), CFrame.Angles(legA.R, 0, -0.03))
 	local lShoulder = torsoCF * CFrame.new(-1.5, 1, 0)
 	local rShoulder = torsoCF * CFrame.new(1.5, 1, 0)
-	local lRot = CFrame.Angles(1.2, 0, -0.28) -- shield arm: forward, slightly out
-	local rRot = CFrame.Angles(2.1, 0, -0.12) -- spear arm: raised forward-up
+	local lRot = CFrame.Angles(1.35, 0, -0.12) -- shield arm: forward, slightly out
+	local rRot = CFrame.Angles(2.9, 0, -0.1) -- spear arm: raised high
 	local lArm, lArmCF = limb("Left Arm", lShoulder, lRot)
 	local rArm, rArmCF = limb("Right Arm", rShoulder, rRot)
 
@@ -146,7 +146,7 @@ local function build(team: number): Part
 
 	-- spear in the raised right hand
 	local hand = sc(rArmCF * CFrame.new(0, -1, 0)).Position
-	local spearCF = CFrame.new(hand + Vector3.new(0, 1.1 * S, 0)) * CFrame.Angles(-0.06, 0, 0.1)
+	local spearCF = CFrame.new(hand + Vector3.new(0, 1.1 * S, 0)) * CFrame.Angles(0, 0, 0.04)
 	part("SpearShaft", v(0.3, 5.6, 0.3), spearCF, st.trim, Enum.Material.Granite)
 	part("SpearHead", v(0.34, 1.7, 0.14), spearCF * CFrame.new(0, 3.5 * S, 0) * CFrame.Angles(0, 0, math.pi / 4), st.stone)
 	part("SpearHeadFlat", v(0.7, 0.7, 0.14), spearCF * CFrame.new(0, 2.95 * S, 0) * CFrame.Angles(0, 0, math.pi / 4), st.stone)
