@@ -28,6 +28,7 @@ local Theme = require(script.Parent.Parent.UI.Theme)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
 local UnitRenderer = require(script.Parent.UnitRenderer)
+local BillboardKit = require(script.Parent.Parent.UI.BillboardKit)
 
 local CAM_DIST, CAM_PITCH, CAM_FOV, CAM_HEIGHT = 17, math.rad(30), 68, 2.6 -- studs behind, degrees down, field of view, studs above the feet
 local TWEEN = 0.8 -- s: camera hand-over, in and out
@@ -467,6 +468,8 @@ function Possession.start()
 			controls:Enable(true)
 		end
 		InputContext.set("possess", false)
+		BillboardKit.over() -- drops any stale "pointer on a menu" claim left by the unit that just died
+		attackMouse, rmb = false, nil
 		local back = {}
 		for _, id in savedSelection do
 			local part = unitOf(id)

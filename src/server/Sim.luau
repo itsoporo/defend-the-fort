@@ -1294,8 +1294,19 @@ local function finishResearch(team: Team, building: string)
 	end
 end
 
+-- Defend stance: the army stands in one block in front of the keep, 8 wide, extra ranks stacked behind the first. Slot s (1-based)
+-- is a fixed spot, so a unit trained later takes the next free place instead of landing somewhere random.
+local DEFEND_COLS, DEFEND_GAP = 8, 2
+local function defendSlot(team: Team, s: number): Vector3
+	local fwd = team.def.rally - team.def.keep
+	fwd = Vector3.new(fwd.X, 0, fwd.Z).Unit
+	local row, col = math.floor((s - 1) / DEFEND_COLS), (s - 1) % DEFEND_COLS
+	return clampToMap(team.def.rally - fwd * (row * DEFEND_GAP) + Vector3.new(0, 0, (col - (DEFEND_COLS - 1) / 2) * DEFEND_GAP))
+end
+
 -- Trains the head of `queue`; the finished unit appears at `spawn` and follows the team's stance (or walks to `rally`).
-local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vector3, dt: number)
+-- `slots`: under Defend the unit takes the next place in the army block (the keep's queue) instead of a random spot at `rally`.
+local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vector3, dt: number, slots: boolean?)
 	local q = queue[1]
 	if not q then
 		return
@@ -1313,6 +1324,14 @@ local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vect
 		u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
 	elseif team.stance == "Retreat" then
 		u.order = { type = "Garrison", structure = team.keepId }
+	elseif slots and team.stance == "Defend" then
+		local n = 0
+		for _, mate in Sim.unitsOf(team.id) do
+			if mate.def.role ~= "Miner" then
+				n += 1
+			end
+		end
+		u.order = { type = "Move", pos = defendSlot(team, n) }
 	else
 		u.order = { type = "Move", pos = rally }
 	end
@@ -1327,7 +1346,7 @@ local function stepTeam(team: Team, dt: number)
 	-- Two production queues: the keep's (anything) and the Barracks' (infantry). No keep / barracks, no training there.
 	if Sim.entities[team.keepId] then
 		stepQueue(team, team.queue, team.def.spawn + Vector3.new(0, 0, math.random(-2, 2)), -- inside the courtyard, in line with the gate
-			team.def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)), dt)
+			team.def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)), dt, true)
 	end
 	local barracks = Sim.entities[team.barracksId]
 	if barracks then
@@ -1718,7 +1737,7 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 		elseif stance == "Advance" then
 			u.order = { type = "AttackMove", pos = target }
 		elseif stance == "Defend" then
-			u.order = { type = "AttackMove", pos = formation(team.def.rally, i, #army) }
+			u.order = { type = "AttackMove", pos = defendSlot(team, i) }
 		else
 			u.order = { type = "Garrison", structure = team.keepId }
 		end

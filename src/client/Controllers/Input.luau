@@ -25,6 +25,7 @@ local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 
 local Selection = require(script.Parent.Parent.Selection)
+local BillboardKit = require(script.Parent.Parent.UI.BillboardKit)
 local Camera = require(script.Parent.Parent.Input.Camera)
 local Orders = require(script.Parent.Parent.Input.Orders)
 local Build = require(script.Parent.Parent.Input.Build)
@@ -282,7 +283,7 @@ local function start()
 	-- Anything in Roblox's TouchGui (thumbstick area, jump button) counts as GUI too.
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	local function overGui(pos: Vector3): boolean
-		if player:GetAttribute("HudHover") then
+		if BillboardKit.over() then
 			return true -- the pointer is on the floating unit panel (UI/Billboard): a BillboardGui is not in GetGuiObjectsAtPosition
 		end
 		local touchGui = playerGui:FindFirstChild("TouchGui")

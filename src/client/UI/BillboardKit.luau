@@ -32,6 +32,22 @@ local function publish()
 	end
 end
 
+-- Is the pointer on a menu that is really up? A menu that was hidden or lost its adornee (its unit died) while the pointer was
+-- over it never gets its MouseLeave, so a stale count must not keep swallowing world clicks.
+function Kit.over(): boolean
+	for _, m in menus do
+		if m.hovering > 0 then
+			local on = m.gui.Enabled and m.gui.Adornee ~= nil and m.gui.Adornee.Parent ~= nil
+			if on then
+				return true
+			end
+			m.hovering = 0
+		end
+	end
+	publish()
+	return false
+end
+
 -- Clones `template` into PlayerGui, off until `open`.
 function Kit.new(localPlayer: Player, template: BillboardGui, name: string): Menu
 	player = localPlayer

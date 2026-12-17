@@ -37,7 +37,7 @@ Abilities.Stale = 0.8 -- s without a PossessMove before the unit stops (a lost h
 local Roles: { [string]: Kit } = {
 	Miner = { attack = "none" },
 	Sword = {
-		attack = "melee", block = 0.3,
+		attack = "melee",
 		Q = { name = "Shield Bash", kind = "bash", cooldown = 6, damage = 0.6, reach = 1.5, stun = 1.2,
 			text = "Smash the foe in front: a little damage and 1.2 s stunned." },
 		E = { name = "War Cry", kind = "warcry", cooldown = 14, radius = 12, duration = 5, speed = 1.25, damage = 1.2,
