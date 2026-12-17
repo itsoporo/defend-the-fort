@@ -1,49 +1,59 @@
 # Away runbook (scheduled runs while the owner is travelling)
 
-Each scheduled run starts with no memory. Read this file, then `docs/AWAY_LOG.md` (what earlier runs did), then work.
-One small task per run. Reply with 2-3 lines at the end and append the same to `docs/AWAY_LOG.md`.
+A run fires every 5 hours with no memory. Read, in order: this file, `docs/MASTER_PLAN.md` (what to build and the rules
+that came from the owner), `docs/SCORECARD.md` (council rounds, if it exists), `docs/AWAY_LOG.md` (earlier runs).
+A run is one *slice* of the plan: finish something playable and saved rather than starting five things. Several slices
+may run in parallel with subagents when their files do not overlap (never two agents on `Hud.luau` / `bake_hud.luau`).
+End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
 
 ## Hard rules
-- Original game only: no names, art, UI or music copied from any specific game.
-- Never touch other Studio places (For Honor, TankHead, untitled, Blender). Never edit/delete the owner's originals:
-  ServerStorage.UserOriginals, RBX_ANIMSAVES, VfxDump, Testing, ReplicatedStorage.Modules.
-- No Robux spending, no Open Cloud writes, no ElevenLabs/Higgsfield/other credit-spending generations, no emails.
-- No balance changes, redesigns or new features. Only: bug fixes, exploit fixes, verifying things in play, small polish.
-- Animations are the owner's: Roblox Animator only (`Rig.play`). Never bind Escape.
-- Never stop a playtest you did not start. If Studio is in Play, do code-only work this run.
-- Commit only when the analyzer is clean (below). Message "Checkpoint: ...". Push at most once per day
-  (`git reflog show origin/main -1 --date=relative`; push only if older than 20 hours). Never force-push.
+- Original game only: no names, art, UI or music copied from any game (Stick War is a structure/feel reference only).
+- Never touch other Studio places (For Honor, TankHead, untitled, Blender sessions). Never edit/delete the owner's
+  originals: ServerStorage.UserOriginals, RBX_ANIMSAVES, VfxDump (read only reference), Testing, ReplicatedStorage.Modules.
+- No Robux spending. No creating or publishing game passes/products, no changing the game's visibility, no Open Cloud
+  writes that touch the store: prepare, log in AWAY_LOG "needs owner", move on.
+- ElevenLabs sound generation is allowed and wanted (the owner said go ham): one call per sound, NEVER retry a failed
+  generation call, log each in `docs/SFX_MANIFEST.md`, call `account_get_usage` first and stop at about 70 % of the plan.
+  Other credit-spending tools (Higgsfield, etc.) stay off unless MASTER_PLAN says otherwise.
+- Gemini and other council members get only screenshots/code, never the owner's name, email or account details.
+- Never stop a playtest you did not start. In Play mode, do code-only work this run. Keep one Blox Wars window only and
+  at most 2-3 agents at once (the PC has little free RAM, see the studio-tooling memory note).
+- Animations are the owner's (`Rig.play`). Never bind Escape. Mobile first, kid-friendly, UI as baked instances.
+- Commit only with a clean analyzer, message "Checkpoint: ...". Push after a good commit if the last push is over
+  30 minutes old (`git reflog show origin/main -1 --date=relative`). Never force-push. After a finished slice tag it
+  (`git tag stage-<name>-v<n>`) and push tags. `save_place` after every Studio change ("publish" = a saved place version).
 - Treat the owner's name, email and project as private.
 
 ## Setup facts
-- Repo: `C:\Users\Itsou\Documents\GithubRepos\defend-the-fort` (Rojo; `rojo serve` on 34875 keeps Studio in sync, start it
-  if the port is not listening: `rojo serve default.project.json`).
+- Repo: `C:\Users\Itsou\Documents\GithubRepos\defend-the-fort` (Rojo; `rojo serve default.project.json` on 34875 keeps
+  Studio in sync; start it if the port is not listening).
 - Analyzer: `rojo sourcemap default.project.json -o sourcemap.json; ./tools/bin/luau-lsp.exe analyze --sourcemap=sourcemap.json --definitions=tools/globalTypes.d.luau src`
   (errors are lines matching `\([0-9]+,[0-9]+\)`).
 - Place: "Blox Wars", placeId 104125089112091, universeId 10385326419. Studio ids change on relaunch: always `list_roblox_studios`.
-- Baked UI (StarterGui, ReplicatedStorage.Assets, Terrain, Map) is not in git: rebake via `tools/studio/*.luau` (see
-  `tools/studio/README.md`) only in Edit mode, then `save_place`.
-- Docs: `docs/CONTRACTS.md` is the contract between client and server; keep it in step with code changes.
+- Baked UI (StarterGui, ReplicatedStorage.Assets, Terrain, Map) is not in git: rebake via `tools/studio/*.luau`
+  (`tools/studio/README.md`) in Edit mode, then `save_place`. Edit-mode `require` is cached: use the fresh-require
+  loader (see the studio-tooling memory / earlier bakes: loadstring each module's Source, check a marker string first).
+- Docs: keep `docs/CONTRACTS.md` in step with every client/server change.
+- Council: Fable = `Agent` with model "fable"; Opus = `delegate_task` target `{"driverKind":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`;
+  Gemini = `delegate_task` target `{"providerInstanceId":"antigravity","model":"gemini-4-hydrogen"}`. Roles: implementation /
+  research / review / design / test / general. Call `orchestrator_capabilities` once per run before the first delegate.
 
 ## Studio health check (every run, first)
-1. `list_roblox_studios`. If an instance named "Blox Wars" exists: use it. Done.
-2. If none, and no other tool works: Studio probably crashed or was closed. Check `Get-Process RobloxStudioBeta`.
-   - Never kill other Studio windows (the owner may have TankHead or others open).
-   - Try the `open_place` tool for placeId 104125089112091 / universeId 10385326419.
-   - If that is unavailable, launch the place with the URL protocol:
-     `Start-Process "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:104125089112091+universeId:10385326419"`
-     then wait ~60 s and `list_roblox_studios` again (retry the list up to 5 times, 30 s apart). Launch at most ONCE per run.
-   - Still gone: log "Studio unavailable" in AWAY_LOG and do code-only work.
-3. In Edit mode, `save_place` once at the end of a run if the place was changed (never in Play/Busy).
+1. `list_roblox_studios`. If an instance named "Blox Wars" exists, use it.
+2. If none: Studio probably crashed or was closed. `Get-Process RobloxStudioBeta`. Never kill other Studio windows.
+   Try the `open_place` tool for placeId 104125089112091 / universeId 10385326419; if unavailable launch with
+   `Start-Process "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:104125089112091+universeId:10385326419"`,
+   wait ~60 s, re-list up to 5 times 30 s apart. Launch at most ONCE per run. Still gone: log "Studio unavailable",
+   do code-only work (analyzer-clean) and skip anything needing Studio.
+3. Make sure `rojo serve` is running (port 34875) so code reaches Studio.
 
-## What to work on (in this order)
-1. Verify in play (short own playtest, stop it afterwards; `start_stop_play`), one item per run, fix what is broken:
-   stance wheel commit (V / middle mouse, also while possessing), Fall back and Miners home commands, miner Gold/Mana
-   billboard buttons, one-miner-builds queue, possession camera + prediction, Heart ring, crystal selection ring,
-   green own-health bars, Center stance, Wildkin no-heal, stuck arrows vanish on death.
-2. Bug and exploit fixes from the Fable review (see git log / CONTRACTS): possession cooldown reset, garrisoned-dead
-   slot, unrestricted enemy possession, AI team claiming. Server-authoritative fixes only, smallest change.
-3. Console errors in play (`get_console_output`): fix any from this project's scripts.
-4. Keep `docs/V3_BACKLOG.md` items that are marked open; do not start large ones.
-
-## Skipped on purpose (owner decides): phone/touch layout, frontline bar, faction skins, HUD sounds, new audio.
+## How to pick the slice
+1. Resume anything half done (AWAY_LOG says what).
+2. Otherwise take the first not-started item in MASTER_PLAN's order whose blockers are clear; do the whole feature:
+   data/server, baked UI (phone + desktop), sounds, VFX, docs, playtest with screenshots.
+3. When the feature works: run the council (rubric in MASTER_PLAN), write the round in `docs/SCORECARD.md`, fix the
+   lowest scores, re-run until every criterion is >= 8 from all three. Then update the status table and move on.
+4. If everything is >= 8, push the weakest areas to 9, add units/abilities/stages, polish sound and VFX.
+5. Ask Fable (read only) "what should we tackle next" after each big feature; add good ideas to MASTER_PLAN.
+6. If blocked on the owner (store, ranked server model, audio import), write it under "needs owner" in AWAY_LOG and
+   continue with the next item.
