@@ -51,7 +51,7 @@ type Unit = {
 	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
 	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?, carryLevel: number,
 	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
-	lift: number, clips: string?, blocking: boolean, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
+	pred: Vector3?, lift: number, clips: string?, blocking: boolean, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
 	ring: Overlays.DashRing?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
 }
 type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
@@ -283,7 +283,7 @@ local function addUnit(root: Instance)
 		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
 		state = "", hidden = false, tick = false, carry = nil, carryLevel = 0, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
-		lift = 0, clips = nil, blocking = false, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
+		pred = nil, lift = 0, clips = nil, blocking = false, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
 		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
@@ -514,7 +514,7 @@ local function step(dt: number)
 		-- glide toward the root; only its position and heading are used, so the rig always stands upright
 		local target: CFrame = u.root.CFrame
 		local cf: CFrame = u.cf
-		local to, look = target.Position, target.LookVector
+		local to, look = u.pred or target.Position, target.LookVector
 		if to.X ~= to.X or look.X ~= look.X then
 			continue -- NaN from the server: keep the last good pose
 		end
@@ -630,6 +630,14 @@ function UnitRenderer.hovered(): BasePart?
 end
 
 -- Where a unit root is DRAWN: the rig's smoothed position (the root itself steps at 15 Hz). Nil when it is not a unit.
+-- Client prediction: draw this unit at `pos` instead of its 15 Hz root (nil to stop). Used for the possessed unit.
+function UnitRenderer.setPredicted(root: Instance, pos: Vector3?)
+	local u = if root:IsA("BasePart") then byRoot[root] else nil
+	if u then
+		u.pred = pos
+	end
+end
+
 function UnitRenderer.smoothPosition(root: Instance): Vector3?
 	local u = if root:IsA("BasePart") then byRoot[root] else nil
 	return if u then u.cf.Position else nil

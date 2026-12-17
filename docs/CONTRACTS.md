@@ -37,7 +37,7 @@ Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points.
 `ReplicatedStorage.MatchState` (Folder): attribute `Winner` (teamId) when the match ends, `StartTime`
 (`Workspace:GetServerTimeNow()` at match start, for clocks).
 `MatchState.Team1` / `Team2` (Folders): `Faction`, `Gold`, `Mana`, `Pop`, `PopCap`, `Stance`
-("Defend"/"Advance"/"Retreat"), `KeepId`, `QueueCount`, `QueueType` (TypeId or ""), `QueueProgress` 0..1,
+("Defend"/"Center"/"Advance"/"Retreat"), `KeepId`, `QueueCount`, `QueueType` (TypeId or ""), `QueueProgress` 0..1,
 `Queue` (every queued TypeId in order, comma-separated; "" when empty),
 `KeepTier` 1..3 (`Config.Game.KeepTiers`), `KeepUpgradeProgress` 0..1 (0 = no upgrade under way). The keep part also carries `Tier`.
 `StatueId`, `StatueHP`, `StatueMaxHP` per team (the win-condition Statue; HP 0 once it has fallen).
@@ -71,7 +71,7 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Garrison` | `unitIds`, `structureId` | Enter own keep: heal inside, archers add arrows |
 | `Ungarrison` | `structureId` | Everyone out |
 | `Stop` / `Hold` | `unitIds` | Clear orders / hold ground (attack in range, never chase) |
-| `Stance` | `stance` = `Defend` / `Advance` / `Retreat` | The WHOLE army (every non-miner, whatever it is doing, also units garrisoned in towers/outposts and units trained later; miners keep mining except on Retreat): rally home / attack-move to the enemy Statue / garrison the keep (the rest wait at the rally point) |
+| `Stance` | `stance` = `Defend` / `Center` / `Advance` / `Retreat` | The WHOLE army (every non-miner, whatever it is doing, also units garrisoned in towers/outposts and units trained later; miners keep mining except on Retreat): rally home / attack-move to the Heart (spread over a 6x6 grid) / attack-move to the enemy Statue / garrison the keep (the rest wait at the rally point) |
 | `Formation` | `unitIds`, optional `position`, optional `formation` (one of `Shared/Formations.Types`: `Line` (default) / `Column` / `Wedge` / `Box` / `Circle` / `Staggered`; anything else = Line), `perRow` (1-30; only Line and Staggered read it), `gap` (studs, 1-8) | Put the units on the slots `Formations.world(...)` returns (slot 1 = front: shields and blades first, archers and casters last), facing the enemy, holding ground. The client hold-F preview uses the same module, so the discs it shows are where the units go. |
 | `Disperse` | `unitIds` (2+) | Spread the units out from their centre, keeping their arrangement; repeatable |
 | `Train` | `unitType` | Queue a unit (max 5 queued). Fails silently if unaffordable, or if the def's `tier` (default 1) is above `KeepTier` (reason "needs the <tier name> (keep tier N)"). |

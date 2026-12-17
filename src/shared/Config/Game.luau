@@ -207,7 +207,7 @@ Game.Fog = {
 	enabled = true,
 	cell = 4, -- studs per grid square
 	rate = 8, -- grid updates per second
-	alphaUnexplored = 0.7, alphaExplored = 0.3, -- opacity of the gray, 0..1
+	alphaUnexplored = 0.55, alphaExplored = 0.3, -- opacity of the gray, 0..1
 	color = Color3.fromRGB(86, 90, 100), -- explored-but-out-of-sight blocks (and the smoke)
 	colorDeep = Color3.fromRGB(38, 41, 50), -- never-explored blocks: darker, deeper in
 	smokeCells = 2, -- the first N squares of fog next to the clear area are smoke (particles) instead of blocks, so the edge has no hard line

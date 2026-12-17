@@ -74,7 +74,7 @@ type Main = Frame & {
 	},
 	Dock: ImageLabel & {
 		Scale: UIScale, TabUnit: KeyButton, TabBuilding: KeyButton, TabSpell: KeyButton,
-		DefendButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton,
+		DefendButton: KeyButton, CenterButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton,
 	},
 	ActionPanel: CanvasGroup & { Open: UIScale, Card: ImageLabel & { Header: TextLabel, Slots: Frame, Upgrades: Frame } },
 	Groups: ImageLabel & { Scale: UIScale },
@@ -195,9 +195,9 @@ function Hud.start()
 	local function control(name: string): any
 		return main:FindFirstChild(name) or (dock :: any)[name]
 	end
-	local defendButton, advanceButton, retreatButton, selectArmyButton = control("DefendButton"), control("AdvanceButton"), control("RetreatButton"), control("SelectArmyButton")
-	local stanceButtons: { [string]: KeyButton } = { Defend = defendButton, Advance = advanceButton, Retreat = retreatButton }
-	local stanceRow: { GuiObject } = { defendButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: stances under the top bar, Select all beside the bottom dock
+	local defendButton, centerButton, advanceButton, retreatButton, selectArmyButton = control("DefendButton"), control("CenterButton"), control("AdvanceButton"), control("RetreatButton"), control("SelectArmyButton")
+	local stanceButtons: { [string]: KeyButton } = { Defend = defendButton, Center = centerButton, Advance = advanceButton, Retreat = retreatButton }
+	local stanceRow: { GuiObject } = { defendButton, centerButton, advanceButton, retreatButton, selectArmyButton } -- control buttons: stances under the top bar, Select all beside the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
@@ -1427,12 +1427,13 @@ function Hud.start()
 			b.Parent = main
 			b.Visible = not spectator
 		end
-		for _, b in { defendButton, advanceButton, retreatButton } do
+		for _, b in { defendButton, centerButton, advanceButton, retreatButton } do
 			b.AnchorPoint = Vector2.zero
 		end
 		defendButton.Position = UDim2.fromOffset(midX - DISC / 2, under)
 		retreatButton.Position = UDim2.fromOffset(midX - DISC / 2 - WING_W + TUCK, wingY)
-		advanceButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK, wingY)
+		centerButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK, wingY)
+		advanceButton.Position = UDim2.fromOffset(midX + DISC / 2 - TUCK + WING_W - TUCK, wingY)
 		selectArmyButton.AnchorPoint = Vector2.new(0, 1)
 		selectArmyButton.Position = UDim2.new(0, cx + 181 * k + MARGIN, 1, -(MARGIN + (BOT_H - 88) / 2 * k))
 		under += DISC + 4
@@ -1773,6 +1774,8 @@ function Hud.start()
 			cancelLast()
 		elseif hit("Defend") then
 			setStance("Defend")
+		elseif hit("Center") then
+			setStance("Center")
 		elseif hit("Advance") then
 			setStance("Advance")
 		elseif hit("Retreat") then

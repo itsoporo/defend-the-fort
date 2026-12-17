@@ -787,10 +787,10 @@ function builders.Dock()
 		button(tray, "Tab" .. item[1], string.upper(item[1]), 18, { LayoutOrder = i, Size = UDim2.fromOffset(106, 88) }, item[2], item[3])
 	end
 	new("Frame", { Name = "Divider", LayoutOrder = 4, Size = UDim2.fromOffset(2, 64), BackgroundColor3 = T.Title, BackgroundTransparency = 0.6 }, tray)
-	for i, item in { { "Defend", "Defend" }, { "Advance", "Advance" }, { "Retreat", "Retreat" } } do
-		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = 4 + i, Size = UDim2.fromOffset(100, 88) }, item[2], "icon_action_" .. item[1])
+	for i, item in { { "Defend", "Defend", "Defend" }, { "Center", "Center", "AttackMove" }, { "Advance", "Advance", "Advance" }, { "Retreat", "Retreat", "Retreat" } } do
+		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = 4 + i, Size = UDim2.fromOffset(100, 88) }, item[2], "icon_action_" .. item[3])
 	end
-	button(tray, "SelectArmyButton", "SELECT ALL", 18, { LayoutOrder = 8, Size = UDim2.fromOffset(120, 88) }, "SelectAll", "icon_action_Garrison")
+	button(tray, "SelectArmyButton", "SELECT ALL", 18, { LayoutOrder = 9, Size = UDim2.fromOffset(120, 88) }, "SelectAll", "icon_action_Garrison")
 	return tray
 end
 
@@ -1084,6 +1084,8 @@ end
 function builders.Tooltip()
 	local group = new("CanvasGroup", { Name = "Tooltip", BackgroundTransparency = 1, Size = UDim2.fromOffset(520, 0), AutomaticSize = AUTO_Y, ZIndex = 20, Visible = false, GroupTransparency = 1 })
 	local p = framed("card", "Card", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, ZIndex = 20 }, 18, 14)
+	p.ImageTransparency = 1 -- text only: no card, the strokes keep it readable
+	p.Backdrop:Destroy()
 	p.Parent = group
 	list(p, false, 8)
 	local top = new("Frame", { Name = "Top", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 56) }, p)
@@ -1093,6 +1095,11 @@ function builders.Tooltip()
 	costChip(p, 26, false, { LayoutOrder = 2, Size = UDim2.fromOffset(0, 36), AutomaticSize = AUTO_X }, 220)
 	divider(p, 3)
 	label(p, "Body", { LayoutOrder = 4, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 22, LineHeight = 1.1, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top })
+	for _, d in group:GetDescendants() do
+		if d:IsA("TextLabel") then
+			d.TextStrokeTransparency = 0
+		end
+	end
 	return group
 end
 
@@ -1133,11 +1140,11 @@ end
 local dockTray = main.Dock
 local DISC, WING_W, WING_H, TUCK = 92, 100, 80, 14
 local rowY = TOP_H + 2 * MARGIN + HEART_H + 10
-for _, name in { "DefendButton", "AdvanceButton", "RetreatButton", "SelectArmyButton" } do
+for _, name in { "DefendButton", "CenterButton", "AdvanceButton", "RetreatButton", "SelectArmyButton" } do
 	dockTray[name].Parent = main
 end
-local defend, advance, retreat, selectAll = main.DefendButton, main.AdvanceButton, main.RetreatButton, main.SelectArmyButton
-for _, b in { defend, advance, retreat } do
+local defend, center, advance, retreat, selectAll = main.DefendButton, main.CenterButton, main.AdvanceButton, main.RetreatButton, main.SelectArmyButton
+for _, b in { defend, center, advance, retreat } do
 	b.AnchorPoint = Vector2.zero
 end
 defend.Size, defend.ZIndex = UDim2.fromOffset(DISC, DISC), 2
@@ -1150,9 +1157,10 @@ local disc = new("Frame", { Name = "Disc", Size = UDim2.fromScale(1, 1), Backgro
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)
 new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(96, 110, 152), Color3.fromRGB(44, 54, 86)) }, disc)
 new("UIStroke", { Color = T.Title, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, disc)
-retreat.Size, advance.Size = UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H)
+retreat.Size, center.Size, advance.Size = UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H)
 retreat.Position = UDim2.new(0.5, -DISC / 2 - WING_W + TUCK, 0, rowY + (DISC - WING_H) / 2)
-advance.Position = UDim2.new(0.5, DISC / 2 - TUCK, 0, rowY + (DISC - WING_H) / 2)
+center.Position = UDim2.new(0.5, DISC / 2 - TUCK, 0, rowY + (DISC - WING_H) / 2)
+advance.Position = UDim2.new(0.5, DISC / 2 - TUCK + WING_W - TUCK, 0, rowY + (DISC - WING_H) / 2)
 selectAll.AnchorPoint = Vector2.new(0, 1)
 selectAll.Position = UDim2.new(0.5, 181 + MARGIN, 1, -(MARGIN + (BOT_H - 88) / 2))
 dockTray.Divider:Destroy()

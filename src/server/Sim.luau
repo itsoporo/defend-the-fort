@@ -1429,6 +1429,11 @@ local function typeSlot(team: Team, center: Vector3, s: number): Vector3
 	return clampToMap(center - fwd * (row * TYPE_GAP) + Vector3.new(0, 0, (col - (TYPE_COLS - 1) / 2) * TYPE_GAP))
 end
 
+-- Center stance: the army gathers on the Heart, spread over a 6 x 6 grid so it does not stack on one point.
+local function heartSpot(s: number): Vector3
+	return Vector3.new(((s - 1) % 6 - 2.5) * 2.5, 0, (math.floor((s - 1) / 6) % 6 - 2.5) * 2.5)
+end
+
 -- Trains the head of `queue`; the finished unit appears at `spawn` and follows the team's stance (or walks to `rally`).
 -- `slots`: under Defend the unit takes the next place in the army block (the keep's queue) instead of a random spot at `rally`.
 local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vector3, dt: number, slots: boolean?)
@@ -1447,6 +1452,8 @@ local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vect
 		u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
 	elseif team.stance == "Advance" then
 		u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
+	elseif team.stance == "Center" then
+		u.order = { type = "AttackMove", pos = heartSpot(math.random(1, 36)) }
 	elseif team.stance == "Retreat" then
 		u.order = { type = "Garrison", structure = team.keepId }
 	elseif team.typeRally and team.typeRally[u.typeId] then
@@ -1835,13 +1842,13 @@ handlers.Guard = handlers.Hold -- the owner's state names (Modules.Utils.Unit.St
 handlers.GoTo = handlers.Move
 
 -- Army-wide stance, for one-tap control, applied to EVERY unit of the team whatever it is doing (moving,
--- holding, garrisoned): Defend (rally in front of the keep), Advance (attack-move to the enemy Statue),
+-- holding, garrisoned): Defend (rally in front of the keep), Center (attack-move to the Heart), Advance (attack-move to the enemy Statue),
 -- Retreat (garrison the keep; those that do not fit walk to the rally point). Miners keep mining except
 -- on Retreat. Trained units follow the stance too (stepTeam).
 function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
 	local stance = cmd.stance
-	if stance ~= "Defend" and stance ~= "Advance" and stance ~= "Retreat" then
+	if stance ~= "Defend" and stance ~= "Advance" and stance ~= "Retreat" and stance ~= "Center" then
 		return false, "bad stance"
 	end
 	team.stance = stance
@@ -1873,6 +1880,8 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 			continue
 		elseif stance == "Advance" then
 			u.order = { type = "AttackMove", pos = target }
+		elseif stance == "Center" then
+			u.order = { type = "AttackMove", pos = heartSpot(i) }
 		elseif stance == "Defend" then
 			u.order = { type = "AttackMove", pos = defendSlot(team, i) }
 		else

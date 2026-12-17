@@ -263,7 +263,8 @@ Descriptions.BarracksQueue = { title = "Barracks queue", text = "Click a unit to
 -- Defend / Advance / Retreat (and Hold) always command the WHOLE army, not the selection.
 Descriptions.Stances = {
 	Defend = { title = "Defend", text = `The army rallies in front of your keep and fights whatever comes to it.\nUse it to regroup and hold while your economy grows.\nHotkey {K("Defend")}` },
-	Advance = { title = "Advance", text = `The whole army attack-moves down the lane to the enemy Statue, fighting everything on the way.\nHotkey {K("Advance")}` },
+	Center = { title = "Center", text = `The whole army attack-moves to the Heart in the middle of the map and holds it. Holding the Heart pays extra gold and mana.\nHotkey {K("Center")}` },
+	Advance = { title = "Advance", text = `The whole army attack-moves all the way to the enemy Statue, fighting everything on the way.\nHotkey {K("Advance")}` },
 	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep (it holds {Game.Keep.capacity}); the rest wait before it. Units heal inside and archers shoot from it.\nHotkey {K("Retreat")}` },
 } :: { [string]: Entry }
 
@@ -309,7 +310,7 @@ Descriptions.Keys = {
 	{ "1-8", "Slot of the open panel" },
 	{ K("CancelLast"), "Cancel last queued" },
 	{ K("KeepUpgrade"), "Upgrade post / keep" },
-	{ `{K("Defend")} {K("Advance")} {K("Retreat")}`, "Defend / Advance / Retreat" },
+	{ `{K("Defend")} {K("Center")} {K("Advance")} {K("Retreat")}`, "Defend / Center / Advance / Retreat" },
 	{ K("Cancel"), "Close / cancel" },
 	{ K("Help"), "Hide this card" },
 }

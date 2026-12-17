@@ -31,7 +31,8 @@ Keys.Bindings = {
 	WaypointCommit = { key = "Return", contexts = { "waypoint" }, label = "Send the waypoint path (releasing Ctrl also sends it)" },
 	FightersOnly = { key = "V", contexts = { "world", "panel" }, label = "Fighters only: box / double click / Ctrl+A skip miners" },
 	Defend = { key = "J", contexts = { "world", "panel" }, label = "Defend stance" },
-	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance" },
+	Center = { key = "M", contexts = { "world", "panel" }, label = "Center stance (march to the Heart)" },
+	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance (assault the enemy base)" },
 	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },

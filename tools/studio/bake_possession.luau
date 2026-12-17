@@ -2,8 +2,8 @@
 -- bar in Edit mode, then save the place; see README.md). Replaces an existing StarterGui.Possession.
 --   Possession.Star            BillboardGui template (Glyph = the star): src/client/Controllers/Possession clones one over
 --                              every possessed unit, gold for your own, red-tinted for the enemy's.
---   Possession.Main.Bar        the ability bar shown while you possess a unit: Head.Title / Head.UnitName, HpBar,
---                              Slots.Q / E / R / F (Key, NameLabel, Cooldown radial, Seconds, Flash), Hint.
+--   Possession.Main.Bar        the transparent right-hand panel shown while you possess a unit: Head.Title / Head.UnitName, Release (round X),
+--                              HpBar, Slots.Q / E / R / F (round buttons: Key, NameLabel, Cooldown radial, Seconds, Flash), Hint.
 -- Style and recipes follow bake_hud.luau (1080p design pixels, one UIScale on Main); only the pieces used here are copied.
 -- The controller finds everything by name: rename here, rename there.
 
@@ -25,7 +25,7 @@ local SLICE_SCALE = { card = 0.9, slot = 0.9, bar = 0.5, bar_fill = 0.5 }
 local SERIF = Enum.Font.Antique
 local NUM = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
 local STEP = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4999, 0), NumberSequenceKeypoint.new(0.5001, 1), NumberSequenceKeypoint.new(1, 1) })
-local BAR_W, SLOT_W, SLOT_H = 624, 112, 92
+local BAR_W, SLOT = 330, 76 -- the panel hugs the right edge: a transparent column, round ability buttons
 
 local function apply(inst: any, props: { [string]: any }?, parent: Instance?)
 	for key, value in props or {} do
@@ -68,13 +68,16 @@ local function radial(parent: Instance?, name: string, props: { [string]: any }?
 end
 
 local function slot(parent: Instance, key: string, order: number, text: string)
-	local s = image("ImageLabel", key, "slot", { LayoutOrder = order, Size = UDim2.fromOffset(SLOT_W, SLOT_H) }, parent)
-	label(s, "Key", { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 44), FontFace = NUM, TextSize = 38, TextColor3 = T.Title, Text = key, ZIndex = 3 })
-	local name = label(s, "NameLabel", { Position = UDim2.fromOffset(6, 54), Size = UDim2.new(1, -12, 0, 30), TextScaled = true, Text = text, ZIndex = 3 })
-	new("UITextSizeConstraint", { MaxTextSize = 17, MinTextSize = 9 }, name)
-	new("UICorner", { CornerRadius = UDim.new(0, 8) }, radial(s, "Cooldown", { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10), Visible = false }))
-	label(s, "Seconds", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42), Size = UDim2.new(1, 0, 0, 40), FontFace = NUM, TextSize = 32, TextStrokeTransparency = 0, Visible = false, ZIndex = 4 })
-	new("UICorner", { CornerRadius = UDim.new(0, 8) }, new("Frame", { Name = "Flash", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5 }, s))
+	local round = UDim.new(0.5, 0)
+	local s = new("Frame", { Name = key, LayoutOrder = order, BackgroundColor3 = T.Shade, BackgroundTransparency = 0.45, Size = UDim2.fromOffset(SLOT, SLOT) })
+	new("UICorner", { CornerRadius = round }, s)
+	new("UIStroke", { Color = T.Gold, Thickness = 2, Transparency = 0.15 }, s)
+	label(s, "Key", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 34, TextColor3 = T.Title, Text = key, TextStrokeTransparency = 0, ZIndex = 3 })
+	label(s, "NameLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, -12, 0.5, 0), Size = UDim2.fromOffset(200, 30), TextSize = 20, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0, Text = text, ZIndex = 3 })
+	new("UICorner", { CornerRadius = round }, radial(s, "Cooldown", { Visible = false }))
+	label(s, "Seconds", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 0.5), FontFace = NUM, TextSize = 26, TextStrokeTransparency = 0, Visible = false, ZIndex = 4 })
+	new("UICorner", { CornerRadius = round }, new("Frame", { Name = "Flash", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5 }, s))
+	s.Parent = parent
 	return s
 end
 
@@ -93,20 +96,24 @@ new("UIStroke", { Name = "Edge", Color = T.Shade, Thickness = 3 }, glyph)
 local scale = math.clamp(math.min(Workspace.CurrentCamera.ViewportSize.X / 1920, Workspace.CurrentCamera.ViewportSize.Y / 1080), 0.5, 1.5)
 local main = new("Frame", { Name = "Main", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / scale, 1 / scale), Visible = false }, gui)
 new("UIScale", { Name = "Scale", Scale = scale }, main)
-local bar = image("ImageLabel", "Bar", "card", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -(2 * 12 + 92 + 8)), Size = UDim2.fromOffset(BAR_W, 232), Visible = false }, main)
-new("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24) }, bar)
-local head = new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, bar)
-label(head, "Title", { Size = UDim2.new(1, 0, 0, 20), TextSize = 17, TextColor3 = T.Secondary, Text = "P O S S E S S I N G" })
-label(head, "UnitName", { Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 32), TextSize = 28, TextColor3 = T.Title, Text = "B L A D E S W O R N" })
-local hp = image("ImageLabel", "HpBar", "bar", { Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 0, 20) }, bar)
+local RIGHT = Enum.TextXAlignment.Right
+local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -28, 0, 130), Size = UDim2.fromOffset(BAR_W, 520), Visible = false }, main)
+local head = new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, -56, 0, 52) }, bar)
+label(head, "Title", { Size = UDim2.new(1, 0, 0, 20), TextSize = 17, TextColor3 = T.Secondary, Text = "P O S S E S S I N G", TextXAlignment = RIGHT, TextStrokeTransparency = 0 })
+label(head, "UnitName", { Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 32), TextSize = 28, TextColor3 = T.Title, Text = "B L A D E S W O R N", TextXAlignment = RIGHT, TextStrokeTransparency = 0 })
+-- The way out: a round slate button with a gold rim (Controllers/Possession fires Unpossess on it).
+local exit = new("TextButton", { Name = "Release", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(46, 46), BackgroundColor3 = T.Shade, BackgroundTransparency = 0.45, AutoButtonColor = true, Font = Enum.Font.GothamBold, Text = "X", TextSize = 22, TextColor3 = T.Title, ZIndex = 5 }, bar)
+new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, exit)
+new("UIStroke", { Color = T.Gold, Thickness = 2, Transparency = 0.15 }, exit)
+local hp = image("ImageLabel", "HpBar", "bar", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BAR_W, 58), Size = UDim2.new(1, 0, 0, 20) }, bar)
 image("ImageLabel", "Fill", "bar_fill", { Size = UDim2.fromScale(1, 1), ImageColor3 = rgb(214, 72, 62) }, hp)
 label(hp, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 14, TextStrokeTransparency = 0, ZIndex = 2, Text = "100 / 100" })
-local row = new("Frame", { Name = "Slots", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 0, SLOT_H) }, bar)
-new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }, row)
+local row = new("Frame", { Name = "Slots", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 92), Size = UDim2.fromOffset(BAR_W, 4 * SLOT + 3 * 12) }, bar)
+new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Right }, row)
 for i, key in { "Q", "E", "R", "F" } do
 	slot(row, key, i, if key == "F" then "BLOCK" else "ABILITY")
 end
-label(bar, "Hint", { Position = UDim2.fromOffset(0, 182), Size = UDim2.new(1, 0, 0, 22), TextSize = 16, TextColor3 = T.Secondary, Text = "" })
+label(bar, "Hint", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BAR_W, 92 + 4 * SLOT + 3 * 12 + 12), Size = UDim2.fromOffset(BAR_W, 80), TextSize = 15, TextColor3 = T.Secondary, Text = "", TextWrapped = true, TextXAlignment = RIGHT, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 0 })
 
 if recording then
 	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)

@@ -76,7 +76,7 @@ function Possession.start()
 	end
 	local units = Workspace:WaitForChild("Units")
 	local bar = gui.Main.Bar
-	local release = bar:FindFirstChild("Release") -- baked by tools/studio/bake_possess_release.luau: the plain way out
+	local release = bar:FindFirstChild("Release") -- baked by tools/studio/bake_possession.luau: the round X
 	if release and release:IsA("GuiButton") then
 		release.Activated:Connect(function()
 			Net.Command:FireServer({ type = "Unpossess" })
@@ -337,8 +337,8 @@ function Possession.start()
 		local main = gui.Main
 		if on then
 			bar.Visible = true
-			bar.Position = UDim2.new(0.5, 0, 1, 130 - (2 * 12 + 92 + 8))
-			TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 1, -(2 * 12 + 92 + 8)) }):Play()
+			bar.Position = UDim2.new(1, 360, 0, 130)
+			TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(1, -28, 0, 130) }):Play()
 		else
 			bar.Visible = false
 		end
@@ -423,6 +423,33 @@ function Possession.start()
 		return from + flat(ray.Direction).Unit * 60
 	end
 
+	-- Client prediction: the unit is drawn where this player's own input puts it, nudged back to the server's
+	-- word only when the two disagree (walls, dashes, knockback). Rigs ease toward the prediction in UnitRenderer.
+	local pred: Vector3? = nil
+	local function predict(dt: number)
+		local part = mine
+		if not part or phase ~= "on" then
+			return
+		end
+		local server = part.Position
+		local p = pred or server
+		local dir = inputVector()
+		local def = Units.Defs[typeId]
+		local speed = def.speed * (def.passive.speed or 1) * (if UserInputService:IsKeyDown(K.Block) then Abilities.BlockSpeed else 1)
+		p += dir * speed * dt
+		local err = Vector3.new(server.X - p.X, 0, server.Z - p.Z)
+		local slack = math.max(4, speed * 0.4) -- latency alone keeps the prediction this far ahead
+		if err.Magnitude > 20 then
+			p = server
+		elseif dir.Magnitude < 0.01 then
+			p += err * math.min(dt * 10, 1)
+		elseif err.Magnitude > slack then
+			p += err.Unit * (err.Magnitude - slack) * math.min(dt * 6, 1)
+		end
+		pred = Vector3.new(p.X, server.Y, p.Z)
+		UnitRenderer.setPredicted(part, pred)
+	end
+
 	local function sendInput(force: boolean)
 		local part = mine
 		if not part or phase == "out" then
@@ -447,6 +474,10 @@ function Possession.start()
 		end
 		RunService:UnbindFromRenderStep("PossessionCamera")
 		RunService:UnbindFromRenderStep("PossessionSubject")
+		if mine then
+			UnitRenderer.setPredicted(mine, nil)
+		end
+		pred = nil
 		if subject then
 			subject:Destroy()
 			subject = nil
@@ -564,7 +595,8 @@ function Possession.start()
 			dummy.CFrame = (mine :: BasePart).CFrame
 			dummy.Parent = cam
 			subject = dummy
-			RunService:BindToRenderStep("PossessionSubject", Enum.RenderPriority.Camera.Value - 1, function()
+			RunService:BindToRenderStep("PossessionSubject", Enum.RenderPriority.Camera.Value - 1, function(dt)
+				predict(dt)
 				local at = if mine then UnitRenderer.smoothPosition(mine) else nil
 				if at and subject then
 					subject.CFrame = CFrame.new(at)
