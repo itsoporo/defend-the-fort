@@ -111,8 +111,8 @@ tackle next" after each big feature; fold the good ideas into this plan.
 ## Status
 | Item | State | Council (L/F/C/M/G/Co lowest) |
 |---|---|---|
-| P0.1 camera | code merged, untested (needs playtest + council) | |
-| P0.2 saving | not started | |
+| P0.1 camera | merged; desktop pan/rotate/zoom/minimap verified in play; possession round trip, touch, council pending | |
+| P0.2 saving | server done, verified in play (ProfileStore, 3 slots, remote `Data`); UI comes with P1.1/P2.1; Studio uses a mock store until API access is enabled | |
 | P0.3 menu architecture | not started | |
 | P0.4 audio pipeline | route works (key upload, test asset made); sounds not generated yet | |
 | P1.x menu and modes | not started | |
