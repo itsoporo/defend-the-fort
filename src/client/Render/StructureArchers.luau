@@ -26,8 +26,11 @@ local R = {
 	place = Rig.place :: (RigInst, CFrame, Animations.Pose, { BasePart }, { CFrame }, number, boolean?) -> number,
 }
 
+-- Where the archers' feet are, as a share of the root part's height (the prefab's deck: a Watchtower's roof sits above its platform).
+local DECK = { Tower = 0.45, Post = 0.93, Outpost = 0.95 } :: { [string]: number }
 local SENTRY = { Post = 1 } :: { [string]: number } -- structures that show lookouts without any garrison (set to {} to drop them)
 local MAX_SLOTS = 8 -- archers drawn on one structure
+local WALKWAY_INSET = 0.6 -- studs: the walkway sits this far below the top of a battlemented part (merlons stand higher)
 local POLL_EVERY = 8 -- frames between attribute reads
 local PLACE_EVERY = 3 -- frames between pose updates of an idle archer (shooting and falling ones update every frame)
 local AIM_HOLD = 1.2 -- s an archer keeps facing its last target
@@ -71,37 +74,69 @@ end
 local function slotsFor(part: BasePart, typeId: string, n: number): { Vector3 }
 	local out: { Vector3 } = {}
 	if typeId == "Keep" then
-		-- the corner towers of the model (gate side first), two archers each; reads the live parts so scale / re-art just work
-		local towers: { BasePart } = {}
-		for _, d in part:GetDescendants() do
-			if d:IsA("BasePart") and d.Name == "Tower" and d.Transparency < 1 then
-				table.insert(towers, d)
-			end
-		end
+		-- the battlements of the model, read from its live parts so tier scaling and re-art just work: the gatehouse roof
+		-- (4 spots) and the two side curtain walls (2 each). The corner towers have cone roofs, nobody can stand there.
+		local gate: BasePart? = nil
+		local walls: { BasePart } = {}
 		local base = part.CFrame
-		table.sort(towers, function(a: BasePart, b: BasePart)
-			local la, lb = base:PointToObjectSpace(a.Position), base:PointToObjectSpace(b.Position)
-			return la.Z < lb.Z or (la.Z == lb.Z and la.X < lb.X)
+		for _, d in part:GetDescendants() do
+			if d:IsA("BasePart") and d.Transparency < 1 then
+				if d.Name == "Gate" then
+					gate = d
+				elseif d.Name == "Wall" and math.abs(base:PointToObjectSpace(d.Position).X) > math.abs(base:PointToObjectSpace(d.Position).Z) then
+					table.insert(walls, d)
+				end
+			end
+		end
+		table.sort(walls, function(a: BasePart, b: BasePart)
+			return base:PointToObjectSpace(a.Position).X < base:PointToObjectSpace(b.Position).X
 		end)
-		for _, t in towers do
-			for side = -1, 1, 2 do
-				local topAt = t.CFrame * Vector3.new(side * t.Size.X * 0.2, t.Size.Y / 2, 0)
-				table.insert(out, topAt)
-			end
+		local function along(p: BasePart, k: number): Vector3 -- k = -0.5..0.5 of its long side, on the walkway
+			local axis = if p.Size.X > p.Size.Z then p.CFrame.RightVector else p.CFrame.LookVector
+			local len = math.max(p.Size.X, p.Size.Z)
+			return p.Position + axis * (k * len) + Vector3.yAxis * (p.Size.Y / 2 - WALKWAY_INSET)
 		end
-		if #out == 0 then -- no towers found: along the front edge of the footprint
+		local g = gate
+		local order: { Vector3 } = {}
+		if g then
+			table.insert(order, along(g, -0.3))
+			table.insert(order, along(g, 0.3))
+		end
+		if walls[1] then
+			table.insert(order, along(walls[1], 0.22))
+		end
+		if walls[2] then
+			table.insert(order, along(walls[2], 0.22))
+		end
+		if g then
+			table.insert(order, along(g, -0.1))
+			table.insert(order, along(g, 0.1))
+		end
+		if walls[1] then
+			table.insert(order, along(walls[1], -0.22))
+		end
+		if walls[2] then
+			table.insert(order, along(walls[2], -0.22))
+		end
+		if #order == 0 then -- unknown model: along the front edge of the footprint
 			for i = 1, 4 do
-				table.insert(out, part.CFrame * Vector3.new((i - 2.5) * part.Size.X / 5, part.Size.Y / 2, -part.Size.Z * 0.4))
+				table.insert(order, part.CFrame * Vector3.new((i - 2.5) * part.Size.X / 5, part.Size.Y / 2, -part.Size.Z * 0.4))
 			end
 		end
-		while #out > n do
-			table.remove(out)
+		for i = 1, math.min(n, #order) do
+			out[i] = order[i]
 		end
 		return out
 	end
-	local roof = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0)
+	local roof = part.CFrame * CFrame.new(0, part.Size.Y * ((DECK[typeId] or 1) - 0.5), 0)
 	if n <= 1 then
 		return { roof.Position }
+	end
+	if typeId == "Outpost" then -- a pitched thatch roof: stand in a row along the ridge (the long side)
+		for i = 1, n do
+			table.insert(out, (roof * CFrame.new((i - (n + 1) / 2) * 1.25, 0, 0)).Position)
+		end
+		return out
 	end
 	local r = math.clamp(math.min(part.Size.X, part.Size.Z) * 0.3, 0.9, 2.2)
 	for i = 1, n do
@@ -116,7 +151,7 @@ local function count(part: BasePart, typeId: string): number
 		return 0
 	end
 	local n = part:GetAttribute("Archers")
-	return math.min(MAX_SLOTS, if type(n) == "number" then n else (SENTRY[typeId] or 0))
+	return math.min(MAX_SLOTS, math.max(if type(n) == "number" then n else 0, SENTRY[typeId] or 0))
 end
 
 local function enemyDir(team: number): Vector3

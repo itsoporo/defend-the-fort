@@ -155,6 +155,9 @@ local function skinWall(part: BasePart, tier: number)
 		for _, d in part:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Material, d.Color = (Enum.Material :: any)[skin.material], skin.color
+				if d:IsA("MeshPart") then
+					d.TextureID = skin.texture or "" -- the baked wood texture would hide the material
+				end
 			end
 		end
 	end

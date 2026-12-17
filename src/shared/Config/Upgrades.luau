@@ -16,7 +16,7 @@ export type UpgradeDef = {
 	text: string, -- one line for the tooltip; each tier adds its own "+X%" line (Upgrades.tierText)
 	tiers: { Tier },
 }
-export type Skin = { name: string, material: string, color: Color3 }
+export type Skin = { name: string, material: string, color: Color3, texture: string? }
 
 local Upgrades = {}
 
@@ -74,7 +74,10 @@ Upgrades.Defs = {
 -- Display order (also the order the HUD lists them under their building).
 Upgrades.Order = { "MeleeDamage", "ArcherDamage", "ArcherRange", "UnitHp", "Armor", "StakesHp", "PostHp", "WallHp", "TowerHp", "OutpostHp", "WallTier" }
 
--- Wall look by material tier (index = tier + 1: 1 = Timber, as the prefab ships). Tier 0 is left untouched.
+-- Wall look by material tier (index = tier + 1: 1 = Timber, as the prefab ships). Tier 0 is left untouched. The
+-- prefab's mesh carries a baked wood texture (MeshPart.TextureID), which would hide Material and Color, so a tier
+-- above 0 swaps it for `texture` (a rbxassetid, e.g. a stone atlas for the same UVs) or clears it: then the plain
+-- mesh shows `material` tinted `color`.
 Upgrades.WallSkins = {
 	{ name = "Timber", material = "WoodPlanks", color = Color3.fromRGB(122, 92, 62) },
 	{ name = "Reinforced", material = "CorrodedMetal", color = Color3.fromRGB(116, 98, 84) },
