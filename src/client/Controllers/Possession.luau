@@ -367,7 +367,7 @@ function Possession.start()
 		bar.Slots.F.Visible = kit.block ~= nil
 		bar.Slots.F.Key.Text = Keys.Bindings.PossessBlock.key
 		bar.Slots.F.NameLabel.Text = "BLOCK"
-		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  scroll zooms  \u{B7}  Z X C still buy  \u{B7}  {Keys.Bindings.PossessRelease.key} or X lets go`
+		bar.Hint.Text = `WASD move \u{B7} mouse aims \u{B7} click attacks\nright-drag turns the camera\nZ X C still buy \u{B7} {Keys.Bindings.PossessRelease.key} or X lets go`
 	end
 
 	local function updateBar()

@@ -48,6 +48,7 @@ local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
 local ToastStack = require(script.Parent.Parent.UI.ToastStack)
 local Alerts = require(script.Parent.Parent.UI.Alerts)
+local StanceWheel = require(script.Parent.Parent.UI.StanceWheel)
 
 type Entry = Descriptions.Entry
 type Bar = ImageLabel & { Fill: ImageLabel }
@@ -129,8 +130,7 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
-local DISC_OFF = ColorSequence.new(Color3.fromRGB(96, 110, 152), Color3.fromRGB(44, 54, 86)) -- mirrors bake_hud
-local DISC_ON = ColorSequence.new(Color3.fromRGB(176, 132, 52), Color3.fromRGB(92, 64, 24)) -- gold = active; red is kept for enemy / danger
+local DISC_OFF, DISC_ON = Theme.DiscOff, Theme.DiscOn
 local GROUPS_W, DOCK_W = 536, 400 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1002, 66
@@ -1723,6 +1723,9 @@ function Hud.start()
 		refreshBillboard = Billboard.start(ctx)
 		refreshEntityMenus = EntityMenus.start(ctx)
 		BarracksBoard.start(ctx) -- the Barracks queue: strip above QueueBar + the billboard over each Barracks
+		StanceWheel.start(ctx, function() -- hold V / the middle button: the six army commands around the pointer
+			return possessing or banner.Visible
+		end)
 	end
 	Fx.wireAll(gui)
 
@@ -1793,14 +1796,16 @@ function Hud.start()
 	-- Ctrl+A / the groups belong to the input controller. The `processed` flag is ignored on
 	-- purpose: other scripts in this place mark keys processed.
 	UserInputService.InputBegan:Connect(function(input)
-		if spectator or UserInputService:GetFocusedTextBox() then
+		if spectator or UserInputService:GetFocusedTextBox() or StanceWheel.busy() then -- the wheel owns Q / clicks while open
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rmb = { time = os.clock(), moved = 0, open = panelKind ~= nil }
 			return
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			Popups.clickAt(Vector2.new(input.Position.X, input.Position.Y)) -- a click outside closes what is open
+			if not possessing then -- a click is an attack while you drive a unit: the open buy panel stays
+				Popups.clickAt(Vector2.new(input.Position.X, input.Position.Y)) -- a click outside closes what is open
+			end
 			return
 		elseif input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return

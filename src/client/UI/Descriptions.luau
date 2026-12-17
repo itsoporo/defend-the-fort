@@ -271,6 +271,8 @@ Descriptions.Groups = {
 	MinersHome = { title = "Miners home", text = `Every miner drops what it is doing and shelters in the keep; the army stays where it is.` },
 } :: { [string]: Entry }
 
+Descriptions.StanceWheel = { title = "Stance wheel", text = `Hold {K("StanceWheel")} or the middle mouse button, point at a command and let go. Let go in the centre, or press {K("Cancel")} / right click, to cancel.` } :: Entry
+
 Descriptions.Commands = {
 	Stop = { title = "Stop", text = `Selected units drop their orders and stand where they are.\nHotkey {K("Stop")}` },
 	Hold = { title = "Hold ground", text = `Selected units stay put: they attack anything in range but never chase.\nHotkey {K("Hold")}` },
@@ -311,6 +313,7 @@ Descriptions.Keys = {
 	{ "1-8", "Slot of the open panel" },
 	{ K("CancelLast"), "Cancel last queued" },
 	{ `{K("Retreat")}-{K("Advance")}`, "Retreat / Defend / Center / Advance" },
+	{ `{K("StanceWheel")} / MMB`, "Stance wheel (hold, release on a command)" },
 	{ K("Possess"), "Possess a unit (E R T abilities, F block)" },
 	{ K("Cancel"), "Close / cancel; possessing: release" },
 	{ K("Help"), "Hide this card" },

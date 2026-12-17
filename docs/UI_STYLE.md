@@ -45,6 +45,13 @@ target). Hotkey tabs (`Key`) hide on touch.
   the disc / their neighbour: left of it *Retreat*, *Fall back*, *Miners*; right of it *Center*, *Advance*. Captions stay
   one or two short words so no caption touches its neighbour. *Select all* stands just right of the bottom dock.
   bake_hud (Studio placement) and `applyLayout` (constants `DISC`, `WING_W`, `WING_H`, `TUCK`) must agree.
+- **Stance wheel** (`UI/StanceWheel`, baked as `MainFrame.StanceWheel`): hold **V** (`Keys.StanceWheel`) or the middle
+  mouse button and the six army commands open around the pointer (clamped on screen), clockwise from the top: Defend,
+  Center, Advance, Retreat, Fall back, Miners home. 84 px round discs on a 230 px ring, same slate gradient + gold stroke
+  as the Defend disc; the active stance is gold; the centre disc (`Hub.Title`) names the pointed command. Point and let go
+  to send it; let go within 40 px of the centre, Q or right click cancels. Fades / scales in and out over 0.15 s Quart Out,
+  the pointed disc swells (1.18) in 0.12 s. Never while possessing, placing / casting, spectating or after the match ends;
+  while open, Controllers/Input and the HUD ignore input (`StanceWheel.busy()`). The stance row stays as it is.
 - **Bottom left**: control groups (with the Fighters-only toggle), the CONTROLS pill with the training queue beside it.
   The controls card is closed at match start; the CONTROLS pill and the help key open it.
 - **Bottom centre**: the dock (Z / X / C tabs); the open panel stands on it as wide as the middle of the screen.

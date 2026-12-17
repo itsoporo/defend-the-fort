@@ -39,6 +39,7 @@ local InputContext = require(script.Parent.Parent.InputContext)
 local FormationPreview = require(script.Parent.Parent.Input.FormationPreview)
 local Waypoints = require(script.Parent.Parent.Input.Waypoints)
 local Popups = require(script.Parent.Parent.UI.Popups)
+local StanceWheel = require(script.Parent.Parent.UI.StanceWheel)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
@@ -432,7 +433,7 @@ local function start()
 		local key = input.KeyCode
 		local left = t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch
 		local pointer = left or t == Enum.UserInputType.MouseButton2
-		if not active() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then
+		if not active() or StanceWheel.busy() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then -- the stance wheel owns Q / clicks while open
 			return
 		end
 		local ctx = InputContext.get()

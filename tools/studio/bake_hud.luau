@@ -1113,6 +1113,40 @@ function builders.Tooltip()
 	return group
 end
 
+-- Stance wheel (UI/StanceWheel): hold V or the middle mouse button and the six army commands open around the pointer,
+-- clockwise from the top. Round discs like the Defend button (the 9-slice art does not stretch into circles), each named
+-- after its command; the runtime places the wheel, lights the pointed sector (Pop, stroke) and paints the active stance gold.
+-- A CanvasGroup so it fades as one; not Active: it never eats clicks.
+local WHEEL_R, WHEEL_DISC = 230, 84
+local function wheelDisc(parent: Instance, name: string, size: number, props: { [string]: any }?)
+	local holder = new("Frame", { Name = name, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), ZIndex = 2 }, parent)
+	local disc = new("Frame", { Name = "Disc", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1 }, holder)
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(96, 110, 152), rgb(44, 54, 86)) }, disc) -- Theme.DiscOff
+	new("UIStroke", { Color = T.Title, Thickness = 3, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, disc)
+	pop(holder)
+	return apply(holder, props)
+end
+
+function builders.StanceWheel()
+	local group = new("CanvasGroup", { Name = "StanceWheel", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(600, 600), ZIndex = 30, Visible = false, GroupTransparency = 1 })
+	new("UIScale", { Name = "Open" }, group)
+	local ring = new("Frame", { Name = "Ring", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(2 * WHEEL_R, 2 * WHEEL_R), BackgroundColor3 = T.Shade, BackgroundTransparency = 0.55, ZIndex = 1 }, group)
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
+	new("UIStroke", { Color = T.Title, Thickness = 2, Transparency = 0.6 }, ring)
+	local sectors = { { "Defend", "DEFEND", "Defend" }, { "Center", "CENTER", "AttackMove" }, { "Advance", "ADVANCE", "Advance" }, { "Retreat", "RETREAT", "Retreat" }, { "FallBack", "FALL BACK", "Retreat" }, { "MinersHome", "MINERS", "Garrison" } }
+	for i, item in sectors do -- the same icons as the stance-row buttons
+		local a = math.rad((i - 1) * 60)
+		local sector = wheelDisc(group, item[1], WHEEL_DISC, { Position = UDim2.new(0.5, WHEEL_R * math.sin(a), 0.5, -WHEEL_R * math.cos(a)) })
+		icon(sector, "icon_action_" .. item[3], { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(50, 50), ZIndex = 2 })
+		label(sector, "Caption", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.fromOffset(130, 22), TextSize = 19, TextStrokeTransparency = 0, Text = item[2], ZIndex = 2 })
+	end
+	local hub = wheelDisc(group, "Hub", 128, { Position = UDim2.fromScale(0.5, 0.5) })
+	local name = title(hub, "Title", spaced("Cancel"), 20, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -16, 0, 44), TextScaled = true, TextWrapped = true, TextColor3 = T.Secondary, TextStrokeTransparency = 0, ZIndex = 2 })
+	new("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 10 }, name)
+	return group
+end
+
 ---- Driver ----
 
 local recording = ChangeHistoryService:TryBeginRecording("Bake HUD")
@@ -1139,7 +1173,7 @@ local scale = math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080) * 1.2, 0
 local main = new("Frame", { Name = "MainFrame", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / scale, 1 / scale) }, hud)
 new("UIScale", { Name = "Scale", Scale = scale }, main)
 
-for _, name in { "SelectionBox", "TopBar", "HeartBar", "Groups", "QueueBar", "BarracksQueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "YardPanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
+for _, name in { "SelectionBox", "TopBar", "HeartBar", "Groups", "QueueBar", "BarracksQueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "YardPanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip", "StanceWheel" } do
 	builders[name]().Parent = main
 	task.wait()
 end

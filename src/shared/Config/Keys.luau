@@ -32,6 +32,7 @@ Keys.Bindings = {
 	Defend = { key = "F2", contexts = { "world", "panel" }, label = "Defend stance" },
 	Center = { key = "F3", contexts = { "world", "panel" }, label = "Center stance (march to the Heart)" },
 	Advance = { key = "F4", contexts = { "world", "panel" }, label = "Advance stance (assault the enemy base)" },
+	StanceWheel = { key = "V", contexts = { "world", "panel" }, label = "Stance wheel (hold V or the middle mouse button, release on a command)" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },
 	PanelBuilding = { key = "X", contexts = { "world", "panel", "build" }, label = "Building panel" },

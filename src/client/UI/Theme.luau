@@ -19,6 +19,10 @@ Theme.Color = {
 }
 local C = Theme.Color
 
+-- Round discs (the Defend button, the stance wheel): top-lit slate, gold while active. Mirrors bake_hud.
+Theme.DiscOff = ColorSequence.new(rgb(96, 110, 152), rgb(44, 54, 86))
+Theme.DiscOn = ColorSequence.new(rgb(176, 132, 52), rgb(92, 64, 24)) -- gold = active; red is kept for enemy / danger
+
 Theme.Font = { Serif = Enum.Font.Antique, Mono = Enum.Font.RobotoMono }
 
 -- 9-slice button art per state (same size and SliceCenter, so only the image changes).

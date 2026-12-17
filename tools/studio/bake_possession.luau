@@ -113,7 +113,7 @@ new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDi
 for i, key in { "Q", "E", "R", "F" } do
 	slot(row, key, i, if key == "F" then "BLOCK" else "ABILITY")
 end
-label(bar, "Hint", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BAR_W, 92 + 4 * SLOT + 3 * 12 + 12), Size = UDim2.fromOffset(BAR_W, 80), TextSize = 15, TextColor3 = T.Secondary, Text = "", TextWrapped = true, TextXAlignment = RIGHT, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 0 })
+label(bar, "Hint", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BAR_W, 92 + 4 * SLOT + 3 * 12 + 12), Size = UDim2.fromOffset(BAR_W, 90), TextSize = 20, TextColor3 = T.Secondary, Text = "", TextWrapped = true, TextXAlignment = RIGHT, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 0 })
 
 if recording then
 	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
