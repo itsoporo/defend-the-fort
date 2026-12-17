@@ -23,7 +23,11 @@ local SLATE = Color3.fromRGB(26, 32, 50)
 local LOCKED, TRAIL_OFF = Color3.fromRGB(34, 38, 52), Color3.fromRGB(40, 36, 30)
 local ON_SLOT = Color3.fromRGB(120, 92, 24)
 
-local open: (onClose: (() -> ())?) -> () = function() end
+local open: (onClose: (() -> ())?) -> () = function(onClose) -- not baked: hand the screen straight back
+	if onClose then
+		onClose()
+	end
+end
 
 -- Opens the map; onClose runs when the player goes Back.
 function CampaignMap.open(onClose: (() -> ())?)
