@@ -4,26 +4,31 @@ Away runs: take the first unchecked slice. Rule for every UI slice: commit code 
 A bake that cannot run (Studio not in Edit) is logged as `bake pending: <name>` in AWAY_LOG and done first next run.
 Controllers must not hang the client when their baked screen is missing: `WaitForChild(name, 5)` then skip.
 
-- [ ] M2 Menu restyle + phone layout (`bake_menu.luau`, `Menu.luau`): screenshots at 844x390 and 1280x720, every target >= 48 px, no empty band.
-- [ ] H1 Preview harness (`init.server.luau`, `init.client.luau`): DevSim `win`/`lose`; ServerStorage attribute `Preview=<Screen>` opens a meta screen with fixture data, so no match is needed (one server = one match).
-- [ ] A1 UI + meta sounds: 14 manifest rows, `Config/Sounds.luau`, `UI/Fx.luau`; only Approved asset ids play, nil is a no-op.
-- [ ] B1 Live 3D menu backdrop (`Menu.luau`): slow camera orbit of the baked Keep, 35% scrim.
-- [ ] S1 Stats sampler + match result (`Sim.luau`, `Net.luau`, `CONTRACTS.md`): 5 s series, winner, MVP.
-- [ ] S2 Stats graph page (`bake_results.luau`, `Controllers/Results.luau`): 4 lines, phone-readable.
-- [ ] R1 Reward screen (`bake_reward.luau`, `Controllers/Reward.luau`): glow, unlock tween, badge, sound, Continue.
-- [ ] C1 Campaign data (`Config/Campaign.luau`, 8 stages, one new system each; Match + Profiles): a win writes progress + unlock to the slot.
-- [ ] C2 Campaign map + 3 save slots UI (`bake_campaign.luau`, `Controllers/Campaign.luau`).
-- [ ] F1 Next stage / play again (`Match.luau`): TeleportService with TeleportData live; in Studio a "run again" card. Log "needs owner: live teleport test".
-- [ ] L1 Loadout (`bake_loadout.luau`, `Controllers/Loadout.luau`): Sim.execute rejects units outside the loadout.
-- [ ] K1 Campaign skill tree (`Config/SkillTree.luau`, Profiles, Sim stat modifiers, `bake_skilltree.luau`): spend/respec.
-- [ ] P1 Arenas as data (`Config/Maps.luau`): 3 variants of the baked terrain (lane length, gold nodes, start gold, lighting); no new terrain bakes.
-- [ ] P2 Custom arena picker (menu panel).
-- [ ] Q1 Ranked placeholder: rank badge, Season 0, placement vs Insane AI. No "SOON" tags left.
-- [ ] T1 2v2 with an AI ally (`MapBuilder.luau`, `OpponentAI.luau`): confirm first that a second keep per side fits Sim teams.
-- [ ] V1 Villain/boss stage: phases, telegraph rings, `boss_roar`; phase change at 50% HP.
-- [ ] A2 Combat + build sounds (rest of the manifest, `Controllers/Audio.luau`).
-- [ ] G1 Council rounds on menu, reward, results (one member at a time), logged in `docs/SCORECARD.md`; iterate to >= 8 then 9.
-- [ ] W1 Hardening + welcome-back: a `Tour` preview that cycles every screen, `docs/WELCOME_BACK.md` with screenshots + needs-owner list; fresh boot, zero console errors.
+Order = Fable's plan amended by Opus (both on 2026-12-17). Studio = needs a bake/playtest; code = code-only (alternate them on low RAM).
+Council: after every Studio slice run Fable alone (cheap); full Fable+Opus+Gemini every 4th slice. Update `docs/WELCOME_BACK.md` (what exists, screenshots, needs-owner list) at the END OF EVERY RUN, not only at the end.
+
+- [x] M2a Menu restyle (done: FredokaOne, gold START pulse, difficulty pips, locked tiles, Fog toggle now really drives Controllers/Fog via MatchState.Fog). Compact phone layout is coded but NOT yet screenshotted at 844x390.
+- [ ] H1 (code) Preview harness + `Match.onFinish` hook: DevSim `win`/`lose` (sets Winner, fires onFinish once); ServerStorage attribute `Preview=<Screen>` opens a meta screen with fixture data. Which team is "the player": the starter, team 1 (init.server assign).
+- [ ] M2b+B1 (Studio) Menu living backdrop: client-only diorama (slow camera orbit of the baked Keep at golden hour, posed R6 heroes of both factions with idle animations via `Rig.play`, banners, dust, 35% left scrim), Campaign as hero card, Settings + Collection tiles (music/sfx sliders exist in Save.Template), phone screenshot check at 844x390.
+- [ ] A1 (code) `Config/Sounds` + `UI/Fx`: every menu/HUD button gets press squash (0.92, 120 ms spring), hover lift, sparkle, click sound; locked = lower click + padlock wiggle. Only Approved ids play.
+- [ ] R1 (Studio) Reward screen: card flip, light rays, unlock tween, badge glow, stinger, Continue. Preview=Reward.
+- [ ] S1 (code) Stats sampler (5 s series: gold/pop/army/eco, MVP) + CONTRACTS entry.
+- [ ] S2 (Studio) Results graph page, 4 lines readable at 844x390 from the Preview fixture.
+- [ ] C1 (code) `Config/Campaign` (8 stages: 6 unit unlocks + 2 Wildkin mercenary unlocks, since each faction has 8 units and StartUnits is 2); `stageId` drives AI difficulty, gold, allowed units; a win writes progress + unlock to the slot through onFinish.
+- [ ] C2 (Studio) Campaign map + 3 save slot cards (big icon, stage, units), self-drawing dotted path to the next stage, locked stage shakes + buzz, villain banner over the last fort.
+- [ ] L1a (code) Loadout + faction in Match.Config (Gravemark playable); `Sim.execute` rejects units outside the loadout. `loadout`/`stageId` are validated today but nothing reads them: wire or remove.
+- [ ] V0 (Studio) VFX: asymmetric hits (directional sparks, anticipation, impact, settle) built from VfxDump (read-only reference). Capture side by side.
+- [ ] E1 (code) Elementals: 4 spirits + 2 merges (fire+water -> Steam, earth+fire -> Lava) when spirits touch; keep the merge logic in its own module with a small Sim hook (Sim.luau is 2.4k lines); pop accounting.
+- [ ] L1b (Studio) Loadout screen: 6 slots by tap, recommended preset, elemental cards, phone size.
+- [ ] K1 (code+Studio) Campaign skill tree (`Config/SkillTree`, Profiles, Sim stat modifiers, bake): spend/respec.
+- [ ] Z1 (code) Monetisation prep: `Config/Store` with placeholder ids, a flagged "double reward" rewarded-ad button, `docs/MONETISATION.md` listing what needs the owner. Create NOTHING in the store.
+- [ ] P1 (code) Arenas as data: `Config/Maps` + `MapBuilder.build(map)` (3 variants of the baked terrain: lane length, nodes, start gold, lighting); P2 custom arena picker panel (Studio).
+- [ ] V1 (code+Studio) Villain/boss stage: phases, telegraph rings, `boss_roar`; phase change at 50% HP.
+- [ ] A2 (code) Combat + build sounds (rest of the manifest).
+- [ ] T1 (late, code) 2v2 cheap version: `owner[teamId]` = two commanders sharing one economy (player + ally AI). A real second keep per side would need a Sim rewrite (Sim.enemyTeam is 1|2, facing by team id): do NOT attempt.
+- [ ] Q1 (late) Ranked placeholder honestly labelled (Season 0), no fake ladder; remove LOCKED tags as modes land.
+- [ ] F1 Next stage / play again via TeleportService + TeleportData: code only, cannot be tested in Studio: log "needs owner: live teleport test". In Studio the loop ends at Reward -> Campaign map.
+- [ ] W1 Hardening: a `Tour` preview cycling every screen, zero console errors on a fresh boot, final WELCOME_BACK.
 
 ## Risk rules (from the plan review)
 1. Start of a run: append `in progress: <slice>` to AWAY_LOG; if a `.away.lock` is under 4.5 h old, exit; run `git branch --no-merged main` and merge or log leftovers.

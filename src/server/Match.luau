@@ -17,6 +17,7 @@ function Match.start(raw: any?): MatchConfig.Config
 	Match.started = true
 	Match.config = MatchConfig.validate(raw)
 	Sim.start(MapBuilder.build())
+	ReplicatedStorage:WaitForChild("MatchState"):SetAttribute("Fog", Match.config.fog) -- read by client Controllers/Fog
 	if Match.config.startGold then
 		for _, team in Sim.teams do
 			team.gold = Match.config.startGold

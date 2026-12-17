@@ -37,6 +37,9 @@ function Fog.start()
 	end
 
 	local matchState = ReplicatedStorage:WaitForChild("MatchState")
+	if matchState:GetAttribute("Fog") == false then
+		return -- the menu switched fog of war off (Config/Match.fog); it is purely a client view
+	end
 	local unitsFolder, structuresFolder = Workspace:WaitForChild("Units"), Workspace:WaitForChild("Structures")
 
 	local L, Z, cell = Game.Map.halfLength, Game.Map.halfWidth, cfg.cell
