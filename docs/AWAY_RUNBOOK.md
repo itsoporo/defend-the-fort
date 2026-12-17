@@ -40,6 +40,16 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
 - One Studio playtest at a time, stopped as soon as the check is done. Never leave Play running between steps.
 - Prefer small incremental analyzer runs; stop background processes you started (keep only `rojo serve`).
 
+## Worktrees (scheduled runs may start in a separate checkout on a branch)
+- Main checkout: `C:\Users\Itsou\Documents\GithubRepos\defend-the-fort` (branch `main`). `rojo serve` and Studio read THIS folder.
+  A run that starts in another worktree (`git rev-parse --show-toplevel` differs) does its edits there.
+- Never leave work stranded: when a slice passes the analyzer, merge it into `main` in the main checkout
+  (`git -C <main> merge --no-edit <branch>`; resolve conflicts, never discard commits on main) and push main. Studio
+  playtests and baking only see merged code, so merge BEFORE a playtest that needs the new code (or run the playtest
+  after merging). Baked tools (`tools/studio/*.luau`) are served from the main checkout by `python -m http.server 80`
+  (start it from the main checkout if port 80 is not listening).
+- If the merge is risky or conflicts you cannot resolve, leave the branch, write the branch name under "needs owner".
+
 ## Setup facts
 - Repo: `C:\Users\Itsou\Documents\GithubRepos\defend-the-fort` (Rojo; `rojo serve default.project.json` on 34875 keeps
   Studio in sync; start it if the port is not listening).
