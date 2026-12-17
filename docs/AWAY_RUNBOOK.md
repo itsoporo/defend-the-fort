@@ -25,8 +25,9 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
 - Treat the owner's name, email and project as private.
 
 ## ElevenLabs facts (checked 17 Dec): account is the FREE tier
-- 10,000 credits per month, ~1,900 used at that time (19 %, not 5 %). A short sound costs roughly 40 credits per second
-  of requested duration (auto duration costs more), so the budget is about 100-150 one-second sounds per month. Keep
+- 10,000 credits per month, ~1,900 used at that time (19 %, not 5 %). A 0.6 s sound costs 6 credits (about 10 credits per second
+  of requested duration; use `estimate_only` to check), so the ~8,000 left is roughly 1,000 short sounds. The list to work
+  through is `docs/SFX_MANIFEST.md`. Keep
   every sound 0.3-1.5 s, set `duration_seconds`, one call per sound, never retry, stop at 7,000 used (`account_get_usage`).
 - Free-tier outputs come with a NON-COMMERCIAL licence + attribution requirement. The game will be monetised, so treat
   everything generated now as PROTOTYPE audio: log prompt + settings in `docs/SFX_MANIFEST.md` so it can be regenerated

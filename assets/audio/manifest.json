@@ -1,1 +1,38 @@
-{ "test_beep.wav": { "assetId": "127607937624943", "state": "Reviewing" } }
+{
+ "test_beep.wav": {
+  "assetId": "127607937624943",
+  "state": "Reviewing"
+ },
+ "army_advance.mp3": {
+  "assetId": "112575933147654",
+  "state": "Reviewing"
+ },
+ "arrow_impact.mp3": {
+  "assetId": "123572339497767",
+  "state": "Reviewing"
+ },
+ "bow_release.mp3": {
+  "assetId": "90887672775573",
+  "state": "Reviewing"
+ },
+ "deposit_chime.mp3": {
+  "assetId": "74502373727140",
+  "state": "Reviewing"
+ },
+ "pickaxe_crystal.mp3": {
+  "assetId": "132396354950767",
+  "state": "Reviewing"
+ },
+ "spear_hit.mp3": {
+  "assetId": "73046063580520",
+  "state": "Reviewing"
+ },
+ "ui_click.mp3": {
+  "assetId": "74809249631440",
+  "state": "Reviewing"
+ },
+ "ui_select.mp3": {
+  "assetId": "98736602978605",
+  "state": "Reviewing"
+ }
+}
