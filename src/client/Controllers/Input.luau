@@ -252,7 +252,7 @@ local function start()
 	local rmb: RightPress? -- right button is shared with camera rotation; panel = a HUD panel was open at the press (that click only closes it); path = Ctrl was held (a waypoint)
 	local mousePos: Vector3?
 	local shape: Shape = { kind = "Line", perRow = Game.FormationRow, gap = Game.FormationSpacing } -- the F formation (kept between uses)
-	local formation = { active = false, count = 0 } -- F held: preview shown, a left click commits
+	local formation = { active = false, count = 0, anchor = nil :: Vector3? } -- F held: preview shown; press = plant it, drag away = spread it, release = send
 	local attackArmed = false -- G pressed: the next left click attack-moves
 
 	local function refreshCursor()
@@ -336,11 +336,29 @@ local function start()
 		return Enum.ContextActionResult.Sink -- no camera zoom while shaping
 	end
 
+	-- Pressing plants the formation where the click landed; the farther the pointer is dragged from there the wider the
+	-- units spread (the preview keeps showing their spots); a plain click keeps the usual spacing.
+	local function dragGap(): number
+		local anchor = formation.anchor
+		if not anchor then
+			return shape.gap
+		end
+		local m = pointerPos()
+		local to = Camera.groundAt(m.X, m.Y)
+		local dist = if to then (to - anchor).Magnitude else 0
+		if dist < 2 then
+			return shape.gap
+		end
+		return math.clamp(dist / math.max(2, math.ceil(math.sqrt(formation.count))), GAP_MIN, GAP_MAX)
+	end
+
 	local function endFormation(commit: boolean)
 		if not formation.active then
 			return
 		end
+		local anchor, gap = formation.anchor, dragGap()
 		formation.active = false
+		formation.anchor = nil
 		ContextActionService:UnbindAction(WHEEL)
 		InputContext.set("formation", false)
 		FormationPreview.hide()
@@ -348,8 +366,8 @@ local function start()
 		player:SetAttribute("FormationPerRow", nil)
 		if commit then
 			local m = pointerPos()
-			local at = if overGui(m) then nil else Camera.groundAt(m.X, m.Y) -- over the HUD: form up where they stand
-			Orders.formation(team, at, perRow(), shape.gap, shape.kind)
+			local at = anchor or (if overGui(m) then nil else Camera.groundAt(m.X, m.Y)) -- over the HUD: form up where they stand
+			Orders.formation(team, at, perRow(), gap, shape.kind)
 		end
 	end
 
@@ -368,7 +386,7 @@ local function start()
 	RunService.RenderStepped:Connect(function(dt)
 		if formation.active then
 			local m = pointerPos()
-			FormationPreview.update(team, shape.kind, formation.count, perRow(), shape.gap, if overGui(m) then nil else Camera.groundAt(m.X, m.Y), dt)
+			FormationPreview.update(team, shape.kind, formation.count, perRow(), dragGap(), formation.anchor or (if overGui(m) then nil else Camera.groundAt(m.X, m.Y)), dt)
 		end
 	end)
 	Selection.Changed:Connect(function()
@@ -451,7 +469,8 @@ local function start()
 		elseif hit("FightersOnly") then
 			Selection.setFightersOnly(not Selection.fightersOnly)
 		elseif left and ctx == "formation" then
-			endFormation(true) -- F only shows the helper: the click sends it
+			local m = pointerPos()
+			formation.anchor = Camera.groundAt(m.X, m.Y) -- F only shows the helper: press plants it, release sends it
 			return
 		elseif left and ctx == "waypoint" then
 			return -- drawing a path: clicks do nothing
@@ -562,7 +581,12 @@ local function start()
 
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode.Name == Keys.Bindings.Formation.key then
-			endFormation(false) -- letting go of F without a click just drops the helper
+			if not formation.anchor then -- still holding the mouse: its release sends
+				endFormation(false) -- letting go of F without a click just drops the helper
+			end
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and formation.anchor then
+			endFormation(true)
 		end
 		if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
 			Waypoints.commit(team) -- releasing Ctrl sends the path (nothing happens when none is being drawn)

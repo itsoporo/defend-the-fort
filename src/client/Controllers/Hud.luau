@@ -606,7 +606,7 @@ function Hud.start()
 		elseif InputContext.get() == "attack" then
 			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
-			text = `Formation: {player:GetAttribute("FormationName") or "Line"} \u{B7} {perRank} per rank \u{B7} {keyText("FormationPrev")} / {keyText("FormationNext")} or wheel: shape \u{B7} Shift+wheel: per rank \u{B7} click sends it \u{B7} release {keyText("Formation")} to drop it`
+			text = `Formation: {player:GetAttribute("FormationName") or "Line"} \u{B7} {perRank} per rank \u{B7} {keyText("FormationPrev")} / {keyText("FormationNext")} or wheel: shape \u{B7} Shift+wheel: per rank \u{B7} press, drag to spread, release to send \u{B7} release {keyText("Formation")} to drop it`
 		end
 		hintRow.Visible = text ~= nil and not spectator
 		hintRow.Label.Text = text or ""
