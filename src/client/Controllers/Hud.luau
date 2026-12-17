@@ -538,6 +538,8 @@ function Hud.start()
 	local function trainBlock(def: Defs.Unit): string?
 		if (def.tier or 1) > attr("KeepTier") then
 			return `Needs keep tier {def.tier}: upgrade your keep`
+		elseif def.requires and attr("Upgrade_" .. def.requires) < 1 then
+			return `Needs {Upgrades.Defs[def.requires].name} (Armory upgrade)`
 		elseif attr("QueueCount") >= Game.MaxQueue then
 			return "Training queue is full"
 		elseif attr("Pop") + def.pop > attr("PopCap") then

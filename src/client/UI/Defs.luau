@@ -7,7 +7,7 @@ local Game = require(ReplicatedStorage.Shared.Config.Game)
 local Units = require(ReplicatedStorage.Shared.Config.Units)
 
 export type Unit = {
-	name: string, faction: string, role: string, hotkey: number?, tier: number?,
+	name: string, faction: string, role: string, hotkey: number?, tier: number?, requires: string?,
 	gold: number, mana: number, pop: number, hp: number, damage: number, range: number, speed: number,
 	trainTime: number?, carry: number?, heal: number?, splash: number?,
 	passive: { id: string, name: string, text: string },
