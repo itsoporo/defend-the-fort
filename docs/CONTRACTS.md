@@ -82,6 +82,10 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `BuyUpgrade` | `upgradeId` (key of `Config.Upgrades.Defs`) | Research the next tier at the yard building that sells it: pays the tier's `gold` + `mana` now, lands after `time` s. Refused (reason) when the id is unknown, "fully upgraded", the building is busy (one research per building: "the Forge is busy"), the keep tier is too low ("needs the Bastion (keep tier 2)"), "not enough resources", or "your keep has fallen". |
 | `CancelUpgrade` | `upgradeId` | Stops the research under way on that upgrade and refunds its whole price. |
 | `CancelBuild` | `structureId` | Abandons your own unfinished structure: refunds `floor(price x (1 - Progress))` gold (walls: price = `ceil(length x goldPerStud)`) and removes it (a `Death` event follows). Refused for a Tower rising from a Post. |
+| `Possess` | `unitId` | Take direct control of one unit (own or enemy, never a structure / Statue). One possession per team; the unit stops taking orders (`Possession` module). Reasons: "already possessed", ... |
+| `Unpossess` | - | Give it back (it resumes normal order behaviour). Also automatic when the unit dies. |
+| `PossessMove` | `dir: Vector3` (world, XZ, length <= 1), `aim: Vector3` (ground point under the mouse, not map-clamped), `attack: bool`, `block: bool` | Held-input state of the possessed unit; send on change plus a ~0.25 s heartbeat (input older than `Abilities.Stale` s counts as released). Shares the 30 cmd/s budget. |
+| `PossessAbility` | `slot` = `Q` / `E` / `R` | Fire that slot of the unit's kit (`Config/Abilities`); reasons "not ready", "no such ability". |
 
 ## Events (server -> all clients)
 
@@ -101,6 +105,7 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Upgrade` | `team`, `id` (upgrade id), `tier` (the tier being researched / just finished), `building` (yard TypeId), `done` (false when research starts, true when the tier lands), `position` (the building). For smoke / sound / banners. |
 | `Heart` | `owner` (new holder, 0 = nobody holds it now), `previous`, `position` (map centre), `radius`. Fired when the Heart changes hands or is lost. |
 | `Power` | `team` (caster), `power` (id), `position`, `radius`, `phase` = "Telegraph" (Strike only, with `delay` s until the hit: draw the warning) or "Impact"; Rally / Mend impacts add `targets` (unit ids) and `duration` |
+| `Ability` | `unit` (id), `team`, `typeId`, `name` (ability name), `kind` (Abilities slot kind: bash / warcry / spin / dash / brace / slam / volley / pierce / nova / meteor / mend / ward / drainAll / wither), `position`, `radius`, optional `aim`, `phase` ("Telegraph"/"Impact" for delayed ones), `delay`, `dir`. VFX only. |
 
 Melee hits have no event: watch `AttackTick` on the attacker (it also ticks once per mage bolt and per healer cast).
 
@@ -115,6 +120,14 @@ towers and keep volleys take archers only). Mage: `bolt`, `splash`, plus `blind`
 before their next blow) or `curse` + `curseTime` (Hexer: the struck take x`curse` damage). Healer: `heal`, `chain` +
 `chainRange` (Mender) or `drain` (Leech: heals only while draining `damage` from an enemy in range). Healers never
 attack or garrison towers; they follow AttackMove orders a few studs behind the nearest own fighter.
+
+## Possession
+
+Server: `Server/Possession.luau` (called from Sim's `stepUnit`, `kill`, `damage`, command handlers). Kits and numbers: `Shared/Config/Abilities` (`Abilities.of(typeId)`: Q/E/R slots by `kind`, `attack` style, `block` = damage-taken multiplier for units with a shield, `BlockSpeed`).
+Attributes on the unit root part: `Possessed` (true), `PossessedBy` (team id), `Blocking` (true while shielding), `Cd_Q` / `Cd_E` / `Cd_R` (`Workspace:GetServerTimeNow()` when the slot is ready). `ReplicatedStorage.MatchState.TeamN` attribute `PossessedId` (entity id, 0 = none): the client follows this, not its own guess.
+Client: `Controllers/Possession.luau` (camera tween 0.8 s to a third-person follow cam and back, input, bar, star). Keys (`Config/Keys`, context `possess`): P toggle (picks the selected unit, else the unit under the pointer), W A S D (camera-relative), mouse = aim (ground raycast), LMB / Space attack, Q / E / R abilities, F hold = block, RMB drag turns the camera, Esc or a short right click releases. Disables the RTS camera / PlayerModule controls while active; `InputContext.set("possess", on)`.
+Star: baked `StarterGui.Possession.Star` BillboardGui, cloned onto every possessed unit for ALL clients: gold if the unit is on the viewer's team, red otherwise. HUD bar: `StarterGui.Possession.Main` (baked by `tools/studio/bake_possession.luau`; uses `UI/Radial` for cooldowns).
+Sim exports used: `closest, clampToMap, moveToward, restore, healCast, castBolt, burst, setState, mod`. Possessed units are skipped by `ownUnits` (no auto-orders) and by the AI.
 
 ## Castle upgrades
 

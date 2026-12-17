@@ -5,7 +5,7 @@
 --   * hands the camera over: the RTS camera tweens down behind the unit (TweenService, ~0.8 s), WASD moves the
 --     unit relative to the camera, the mouse aims on the ground plane, right-drag turns the camera; on release
 --     it tweens back and gives the default camera its view again;
---   * floats a star over EVERY possessed unit, for both teams (gold = yours, red = the enemy's);
+--   * floats a star over EVERY possessed unit, for both teams (gold on your own units, red on the enemy's);
 --   * plays the "Ability" events (rings, bursts) for everyone.
 -- While possessing, InputContext is "possess" so Controllers/Input and the HUD ignore keys and mouse.
 
@@ -102,7 +102,7 @@ function Possession.start()
 		end
 		local star = gui.Star:Clone()
 		star.Name = "PossessStar"
-		local color = if part:GetAttribute("PossessedBy") == team then GOLD else RED
+		local color = if part:GetAttribute("Team") == team then GOLD else RED -- by the unit's side: yours gold, an enemy's (or Wildkin) red
 		star.Glyph.TextColor3 = color
 		local home = Vector3.new(0, part.Size.Y / 2 + 2.2, 0)
 		star.StudsOffsetWorldSpace = home
@@ -194,9 +194,9 @@ function Possession.start()
 	local matchState = ReplicatedStorage:WaitForChild("MatchState")
 	local teamFolder = matchState:WaitForChild("Team" .. team)
 	local cam = Workspace.CurrentCamera
-	local camParams = RaycastParams.new() -- the camera only collides with the world, never with units, structures or the ghost
+	local camParams = RaycastParams.new() -- the camera collides with the terrain only, never with units, structures, props or the ghost
 	camParams.FilterType = Enum.RaycastFilterType.Include
-	camParams.FilterDescendantsInstances = { Workspace.Terrain, Workspace:WaitForChild("Map") }
+	camParams.FilterDescendantsInstances = { Workspace.Terrain } -- props (rocks, tufts) are decoration: the lens passes through them
 
 	local mine: BasePart? = nil -- the unit this player possesses (set by the server's PossessedId)
 	local typeId = ""
@@ -277,7 +277,7 @@ function Possession.start()
 		local look = CFrame.fromEulerAnglesYXZ(-CAM_PITCH, yaw, 0).LookVector
 		local target = focus + UP * CAM_HEIGHT
 		local want = look * CAM_DIST
-		local hit = Workspace:Raycast(target, -want, camParams) -- cliffs and props between the unit and the lens
+		local hit = Workspace:Raycast(target, -want, camParams) -- terrain (the flank mountains) between the unit and the lens
 		local dist = if hit then math.max(hit.Distance - 0.8, 3) else CAM_DIST
 		return CFrame.lookAt(target - look * dist, target)
 	end

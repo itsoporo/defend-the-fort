@@ -136,7 +136,10 @@ function Possession.input(Sim: SimApi, teamId: number, cmd: { [string]: any }): 
 	end
 	local inp: Input = u.pIn
 	inp.dir = heading(dir) or Vector3.zero
-	inp.aim = Sim.validPos(cmd.aim) or inp.aim
+	local aim = cmd.aim
+	if typeof(aim) == "Vector3" and aim == aim then -- not clamped to the map: aiming past the edge must still point the right way
+		inp.aim = Vector3.new(math.clamp(aim.X, -400, 400), 0, math.clamp(aim.Z, -400, 400))
+	end
 	inp.attack, inp.block, inp.at = cmd.attack == true, cmd.block == true, os.clock()
 	return true, nil
 end

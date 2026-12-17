@@ -70,3 +70,6 @@ Builds the eight castle yard prefabs `Assets.Models.Structures.<Forge|Fletcher|A
 Gravemark basalt / black / crimson) from primitives, ~5 x 5 studs each. Run in Edit mode (execute_luau or the command bar), then save the
 place; re-running replaces them. Parts with attribute `MinLevel = n` appear when the building's `Level` reaches n (banners 1-3, window glow,
 roof trim, finial: `Sim.showLevel`). `MapBuilder` places them at `Game.Teams[n].yard[<TypeId>]`; without the prefab it falls back to a block.
+
+## bake_possession.luau
+Builds `StarterGui.Possession` (the star `BillboardGui` template and the "Possessing" bar with Q/E/R/F slots and radial cooldowns). Run it in Studio in Edit mode (paste into the command bar), then save the place. It deletes and recreates the `Possession` ScreenGui, so it is safe to re-run.

@@ -27,7 +27,7 @@ Gameplay:
   per garrisoned/defending archer; their arrows come from those models.
 - Retreat / Advance / Defend stances and Hold affect ALL army units, not just the selection.
 - Passives: each unit type gets a passive (shown in tooltips) plus its active abilities (used while possessed).
-- Possession (P): control one unit directly; camera tweens down behind it; WASD + mouse; abilities: attack, shield/block, arrow shot,
+- [x] Possession (P) (done, see CONTRACTS.md "Possession"): control one unit directly; camera tweens down behind it; WASD + mouse; abilities: attack, shield/block, arrow shot,
   etc. per unit type. Possessed units (yours or an enemy's) show a star billboard. Posessing is allowed on enemy units too.
 - Everything moves slower (units already x0.68 of the original; keep going if something feels fast), minimap smaller.
 
