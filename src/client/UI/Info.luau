@@ -6,6 +6,7 @@
 
 local Game = require(game:GetService("ReplicatedStorage").Shared.Config.Game)
 local Selection = require(script.Parent.Parent.Selection)
+local RangePreview = require(script.Parent.Parent.RangePreview)
 local Defs = require(script.Parent.Defs)
 local Descriptions = require(script.Parent.Descriptions)
 local Fx = require(script.Parent.Fx)
@@ -262,6 +263,20 @@ function Info.start(ctx: Ctx.Ctx): Api
 	end
 
 	ctx.click(panel.UpgradeButton, api.tryUpgrade)
+	-- Pointer on Upgrade: preview what the structure grows into (range circle + ghost, Controllers/PathLines).
+	panel.UpgradeButton.MouseEnter:Connect(function()
+		local part = ownStructure()
+		local def = if part then Defs.Structures[str(part, "TypeId")] else nil
+		if part and def and def.upgradeTo then
+			RangePreview.set(part, def.upgradeTo)
+		end
+	end)
+	panel.UpgradeButton.MouseLeave:Connect(RangePreview.clear)
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible then
+			RangePreview.clear()
+		end
+	end)
 	ctx.tip(panel.UpgradeButton, function()
 		local part = ownStructure()
 		local def = Defs.Structures[if part then str(part, "TypeId") else ""]

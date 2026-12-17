@@ -18,6 +18,7 @@ local OrderLog = require(script.Parent.Parent.OrderLog)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
 local Overlays = require(script.Parent.Parent.Render.Overlays)
 local UnitRenderer = require(script.Parent.UnitRenderer)
+local RangePreview = require(script.Parent.Parent.RangePreview)
 
 local GRACE = 0.6 -- s after an order before an Idle unit counts as done (the server needs a tick)
 local ARRIVED = 1.6 -- studs from a move point that count as there
@@ -33,11 +34,6 @@ local lineColor: { Color3 } = {}
 local lineAlpha: { number } = {}
 local markColor: { Color3 } = {}
 local markAlpha: { number } = {}
-local range: Overlays.DashRing? = nil
-local rangeFor: BasePart? = nil
-local disc: CylinderHandleAdornment? = nil -- the faint fill under the dashed range ring
-local hoverRing: Overlays.DashRing? = nil -- hover only: the dashed circle alone, no fill
-local hoverFor: BasePart? = nil
 local RING_ROT = CFrame.Angles(math.pi / 2, 0, 0) -- cylinder adornment axis (Z) up
 local groups: { [Leg]: Group } = {}
 local order: { Group } = {}
@@ -148,83 +144,131 @@ local function rangeOf(part: BasePart): (number?, number)
 	return if def and shoots and shoots.range then shoots.range + def.radius else nil, num(part, "Team") or 0
 end
 
-local function hideRange()
-	if range then
-		Overlays.freeDash(range)
-		range, rangeFor = nil, nil
+-- One range display: a dashed ring and (optionally) a faint disc under it. Three live at once: the selection's, the hovered
+-- thing's (fainter fill) and the upgrade preview's.
+type Slot = { ring: Overlays.DashRing?, disc: CylinderHandleAdornment?, key: any }
+local SELECTED: Slot, HOVERED: Slot, PREVIEW: Slot = { key = nil }, { key = nil }, { key = nil }
+local FILL = { [SELECTED] = 0.86, [HOVERED] = 0.93, [PREVIEW] = 0.78 }
+
+local function hideSlot(slot: Slot)
+	if slot.ring then
+		Overlays.freeDash(slot.ring)
+		slot.ring = nil
 	end
-	if disc then
-		disc:Destroy()
-		disc = nil
+	if slot.disc then
+		slot.disc:Destroy()
+		slot.disc = nil
 	end
+	slot.key = nil
 end
 
--- Pointing at a tower, keep, archer... that is not the selection: just its dashed range circle.
-local function drawHoverRange(cam: Camera)
-	local part = UnitRenderer.hovered()
-	local ids = Selection.ids
-	if part and #ids == 1 and byId[ids[1]] == part then
-		part = nil -- selected already: the full circle shows
+local function showSlot(slot: Slot, key: any, ground: Vector3, radius: number, team: number, cam: Camera)
+	if slot.key ~= key then
+		hideSlot(slot)
 	end
-	local radius: number?, team = nil, 0
-	if part then
-		radius, team = rangeOf(part)
-	end
-	if not part or not radius then
-		if hoverRing then
-			Overlays.freeDash(hoverRing)
-			hoverRing, hoverFor = nil, nil
-		end
-		return
-	end
-	local reach = radius :: number
-	if hoverFor ~= part and hoverRing then
-		Overlays.freeDash(hoverRing)
-		hoverRing = nil
-	end
-	local ring = hoverRing or Overlays.dashRing(Looks.TeamColor[team] or Color3.new(1, 1, 1), reach, { width = Looks.Range.width, transparency = Looks.Range.transparency })
-	hoverRing, hoverFor = ring, part
-	Overlays.resizeDash(ring, reach)
-	local ground = flat(part.Position)
-	Overlays.placeDash(ring, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
-end
-
-local function drawRange(cam: Camera)
-	drawHoverRange(cam)
-	local ids = Selection.ids
-	local part = if #ids == 1 then byId[ids[1]] else nil
-	if not part then
-		hideRange()
-		return
-	end
-	local radius, team = rangeOf(part)
-	if not radius or rangeFor ~= part then
-		hideRange()
-	end
-	if not radius then
-		return
-	end
-	local ring = range or Overlays.dashRing(Looks.TeamColor[team] or Color3.new(1, 1, 1), radius, { width = Looks.Range.width, transparency = Looks.Range.transparency })
-	range, rangeFor = ring, part
+	slot.key = key
+	local color = Looks.TeamColor[team] or Color3.new(1, 1, 1)
+	local ring = slot.ring or Overlays.dashRing(color, radius, { width = Looks.Range.width, transparency = Looks.Range.transparency })
+	slot.ring = ring
 	Overlays.resizeDash(ring, radius)
-	local ground = flat(part.Position)
 	Overlays.placeDash(ring, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
-	local fill: CylinderHandleAdornment = disc :: any
-	if not fill then
-		local template = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Templates"):WaitForChild("Ring") :: CylinderHandleAdornment
-		fill = template:Clone() :: CylinderHandleAdornment
+	local fill: CylinderHandleAdornment = slot.disc or (ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Templates"):WaitForChild("Ring") :: CylinderHandleAdornment):Clone()
+	if not slot.disc then
 		fill.Adornee = Workspace.Terrain -- at the origin, so CFrame is a world CFrame
 		fill.AlwaysOnTop = false
 		fill.ZIndex = 0
 		fill.Height = 0.06
 		fill.InnerRadius = 0
-		fill.Transparency = 0.86
-		fill.Color3 = Looks.TeamColor[team] or Color3.new(1, 1, 1)
+		fill.Transparency = FILL[slot]
+		fill.Color3 = color
 		fill.Parent = Workspace.Terrain
-		disc = fill
+		slot.disc = fill
 	end
 	fill.Radius = radius
 	fill.CFrame = CFrame.new(ground.X, 0.11, ground.Z) * RING_ROT
+end
+
+-- The ghost of what an upgrade will become (RangePreview): the target prefab, translucent, standing on the spot.
+local ghost: Model? = nil
+local ghostFor: string? = nil
+local function hideGhost()
+	if ghost then
+		ghost:Destroy()
+		ghost, ghostFor = nil, nil
+	end
+end
+local function showGhost(toType: string, part: BasePart)
+	if ghostFor ~= toType then
+		hideGhost()
+		local prefab: Instance? = ReplicatedStorage:FindFirstChild("Assets")
+		for _, step in { "Models", "Structures", toType } do
+			prefab = prefab and prefab:FindFirstChild(step)
+		end
+		if not (prefab and prefab:IsA("BasePart")) then
+			return
+		end
+		local model = Instance.new("Model")
+		local root = prefab:Clone()
+		root.Parent = model
+		model.PrimaryPart = root
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored, d.CanCollide, d.CanQuery, d.CanTouch, d.CastShadow = true, false, false, false, false
+				if d.Transparency < 1 then
+					d.Transparency = 0.55
+				end
+			end
+		end
+		model.Name = "UpgradeGhost"
+		model.Parent = Workspace
+		ghost, ghostFor = model, toType
+	end
+	if ghost and ghost.PrimaryPart then
+		local root = ghost.PrimaryPart
+		local base = part.Position.Y - part.Size.Y / 2 + root.Size.Y / 2
+		local yaw = math.atan2(-part.CFrame.LookVector.X, -part.CFrame.LookVector.Z)
+		ghost:PivotTo(CFrame.new(part.Position.X, base, part.Position.Z) * CFrame.Angles(0, yaw, 0))
+	end
+end
+
+local function drawRange(cam: Camera)
+	local ids = Selection.ids
+	local selected = if #ids == 1 then byId[ids[1]] else nil
+	-- selection: dashed ring + fill
+	local radius, team = nil :: number?, 0
+	if selected then
+		radius, team = rangeOf(selected)
+	end
+	if selected and radius then
+		showSlot(SELECTED, selected, flat(selected.Position), radius, team, cam)
+	else
+		hideSlot(SELECTED)
+	end
+	-- hover: the same with a fainter fill (not for the thing that is selected already)
+	local hovered = UnitRenderer.hovered()
+	local hradius, hteam = nil :: number?, 0
+	if hovered and hovered ~= selected then
+		hradius, hteam = rangeOf(hovered)
+	end
+	if hovered and hradius then
+		showSlot(HOVERED, hovered, flat(hovered.Position), hradius, hteam, cam)
+	else
+		hideSlot(HOVERED)
+	end
+	-- upgrade preview: pointer on the Upgrade button of the selected structure
+	local target, toType = RangePreview.part, RangePreview.toType
+	local to = if toType then Game.Structures[toType] else nil
+	if target and toType and to and target == selected and target.Parent then
+		if to.range then
+			showSlot(PREVIEW, toType, flat(target.Position), to.range + to.radius, num(target, "Team") or 0, cam)
+		else
+			hideSlot(PREVIEW)
+		end
+		showGhost(toType, target)
+	else
+		hideSlot(PREVIEW)
+		hideGhost()
+	end
 end
 
 local function step()
