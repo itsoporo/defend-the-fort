@@ -1106,7 +1106,10 @@ end
 defend.Size, defend.ZIndex = UDim2.fromOffset(DISC, DISC), 2
 defend.Position = UDim2.new(0.5, -DISC / 2, 0, rowY)
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, defend)
-new("UIStroke", { Color = T.Title, Thickness = 2, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, defend)
+-- The button art is open in the middle, so the disc needs its own solid fill under it (lighter at the top).
+defend.BackgroundTransparency, defend.BackgroundColor3 = 0, Color3.fromRGB(70, 96, 170)
+new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(140, 170, 245), Color3.fromRGB(48, 66, 130)) }, defend)
+new("UIStroke", { Color = T.Title, Thickness = 3, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, defend)
 retreat.Size, advance.Size = UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H)
 retreat.Position = UDim2.new(0.5, -DISC / 2 - WING_W + TUCK, 0, rowY + (DISC - WING_H) / 2)
 advance.Position = UDim2.new(0.5, DISC / 2 - TUCK, 0, rowY + (DISC - WING_H) / 2)
