@@ -59,7 +59,11 @@ local function begin(starter: Player?, raw: any): boolean
 	if won and id then
 		Match.onFinish(function(winner)
 			if winner == 1 then
-				Campaign.recordWin(won, id, Sim.time)
+				local unit = Campaign.recordWin(won, id, Sim.time)
+				local stage = Campaign.Stages[Campaign.index(id) or 1]
+				if starter then
+					Net.Event:FireClient(starter, "Reward", { stage = `STAGE {Campaign.index(id)}  -  {stage.name}`, seconds = math.floor(Sim.time), stars = Campaign.stars(Sim.time), unit = unit })
+				end
 			end
 		end)
 	end

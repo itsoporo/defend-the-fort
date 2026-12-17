@@ -5,6 +5,8 @@ Last update: 2026-12-17, main session.
 ## What exists now
 - Main menu (boots first): Skirmish with Easy/Medium/Hard/Insane and a working fog toggle. Other modes show SOON. Studio `bake_menu.luau`.
 - Saves: ProfileStore, 3 slots, Data remote (Studio uses a mock store until API access is enabled).
+- Campaign backend: 8 stages (Config/Campaign), win writes progress + a unit unlock + skill point; Reward screen (preview it: set ServerStorage attribute Preview=Reward, then Play, then clear the attribute).
+- Stats sampler (MatchEnd.stats) for the graph page.
 - Match config + deferred start (Net.Match), Match.onFinish hook, DevSim `win`.
 - Orbit camera replacing the ghost (WASD/arrows/wheel; touch drag/pinch).
 - Audio pipeline: ElevenLabs -> assets/audio -> upload.py -> bake.py; 7 sounds uploaded, 3 approved and baked. 40 planned in docs/SFX_MANIFEST.md.

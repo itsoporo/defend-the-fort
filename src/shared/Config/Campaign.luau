@@ -49,6 +49,11 @@ function Campaign.playable(slot: Save.Slot, stageId: string): boolean
 	return i ~= nil and i <= slot.stage
 end
 
+-- 1-3 stars for a clear time (seconds).
+function Campaign.stars(seconds: number): number
+	return if seconds <= 420 then 3 elseif seconds <= 720 then 2 else 1
+end
+
 -- Records a win in the slot (call once, server-side). Returns the unit unlocked by it, if any.
 function Campaign.recordWin(slot: Save.Slot, stageId: string, seconds: number): string?
 	local i = Campaign.index(stageId)
