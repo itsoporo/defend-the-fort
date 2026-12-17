@@ -13,3 +13,11 @@
   Possession in/out returns to the same view, minimap click, formation wheel not zooming), council, then tag stage-camera-v1.
   Needs owner: nothing.
 
+
+- 2026-12-17 (main session, P0.1 verify + P0.2): playtested the new camera (WASD pan, arrow rotate, minimap focus, wheel zoom all OK,
+  only a harmless startup "Player:Move ... no character" warning). Not yet checked: possession in/out, touch, council.
+  P0.2 done: ProfileStore vendored (`src/server/Vendor`), `Config/Save.luau` (versioned template, 3 slots keyed "1".."3", migrate hook),
+  `server/Data/Profiles.luau` + RemoteFunction `Net.Data` (GetSlots/NewSlot/DeleteSlot/SelectSlot/Settings, validated, rate limited);
+  round-tripped in play. Studio has no DataStore API access, so ProfileStore ran on its mock store (not persisted): the owner must
+  enable Game Settings > Security > Enable Studio Access to API Services to test real persistence. Next: P0.3 menu architecture
+  (match config object, menu scene), then P1.1 main menu UI. Needs owner: nothing new.

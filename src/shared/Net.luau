@@ -14,7 +14,18 @@ local function get(name: string): RemoteEvent
 	return script:WaitForChild(name) :: RemoteEvent
 end
 
+local function getFunction(name: string): RemoteFunction
+	if RunService:IsServer() then
+		local r = script:FindFirstChild(name) or Instance.new("RemoteFunction")
+		r.Name = name
+		r.Parent = script
+		return r :: RemoteFunction
+	end
+	return script:WaitForChild(name) :: RemoteFunction
+end
+
 return {
 	Command = get("Command"),
 	Event = get("Event"),
+	Data = getFunction("Data"), -- saves: client asks, server answers (src/server/Data/Profiles)
 }

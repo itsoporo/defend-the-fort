@@ -9,6 +9,7 @@ local Sim = require(script.Sim)
 
 Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
+require(script.Data.Profiles).start()
 Sim.start(MapBuilder.build())
 
 local owner: { [number]: Player | boolean } = {} -- [teamId] = Player, or true for the AI
