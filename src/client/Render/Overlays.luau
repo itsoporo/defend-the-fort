@@ -268,7 +268,7 @@ function Overlays.placeDash(ring: DashRing, ground: Vector3, scale: number)
 	if scale ~= ring.scale then
 		ring.scale = scale
 		local r = if ring.grow then math.max(ring.radius, ring.radius * scale * 0.53) else ring.radius
-		shapeDash(ring, r, ring.width * scale)
+		shapeDash(ring, r, ring.width * scale * math.min(1 + math.max(r - 8, 0) / 16, 3.5)) -- bigger circles get a thicker band: easier to read
 	end
 	ring.root.CFrame = CFrame.new(ground.X, ground.Y + Looks.Dash.lift, ground.Z)
 end
