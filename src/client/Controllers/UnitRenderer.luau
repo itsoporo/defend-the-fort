@@ -352,10 +352,11 @@ local function pollStructure(s: Structure)
 	local hp = num(part, "HP", maxHp)
 	local building = part:GetAttribute("Built") == false
 	local sel = selected[num(part, "EntityId", 0)] == true
-	Highlights.select(part, Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1), sel and hp > 0)
+	local mine = num(part, "Team", 0) == Players.LocalPlayer:GetAttribute("Team") -- enemy buildings: no outline, no plate glow, only the name + health bar
+	Highlights.select(part, Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1), sel and hp > 0 and mine)
 	local hovered = hoverPart == part
 	local teamColor = Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1)
-	Underplates.plate(part, if hp <= 0 then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
+	Underplates.plate(part, if hp <= 0 or not mine then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
 	local upgrading = 0 -- the keep's tier upgrade (a team attribute): shown as a progress bar on the castle itself
 	if part:GetAttribute("TypeId") == "Keep" then
 		local state = ReplicatedStorage:FindFirstChild("MatchState")
@@ -481,7 +482,7 @@ local function setHover(u: Unit?, part: BasePart?)
 		local old = hoverPart
 		hoverPart = part
 		if part or not hoverUnit then
-			Highlights.hover(part, if part then hoverKind(num(part, "Team", 0)) else nil)
+			Highlights.hover(part, if part and num(part, "Team", 0) == Players.LocalPlayer:GetAttribute("Team") then "own" else nil)
 		end
 		local a, b = old and structures[old], part and structures[part]
 		if a then
