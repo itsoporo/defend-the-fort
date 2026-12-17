@@ -104,7 +104,7 @@ Cost Mana, long cooldowns, ground-targeted, with a visible warning ring before i
 
 | Power | Effect |
 |---|---|
-| **Stormcall** | Lightning strikes a small area, heavy single-target damage |
+| **Stormcall** | A storm follows enemy units and strikes them one at a time |
 | **Emberfall** | Fireball, medium area, leaves burning ground |
 | **Ring of Arrows** | Arrows rain in a circle for 5 s |
 | **Mend** | Heal allies in an area |

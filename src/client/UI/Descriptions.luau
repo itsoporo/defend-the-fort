@@ -320,7 +320,7 @@ Descriptions.KeysNote = "Walls: pick Wall in the Building panel, click two posts
 -- The power bar shows the mana cost itself, large, beside the title.
 local POWER_TEXT: { [string]: (def: any) -> string } = {
 	Strike = function(def)
-		return `A warning ring marks the spot; {def.delay} s later every enemy inside takes {def.damage} damage.\nStructures take {math.round(def.structureMult * 100)}% of it.`
+		return `Calls a storm that follows enemy units for {def.duration} s and strikes one at a time, a bolt every {def.interval} s for {def.damage} damage (about {math.round(def.duration / def.interval * def.damage)} in all).\nStructures take {math.round(def.structureMult * 100)}% of a bolt.`
 	end,
 	Rally = function(def)
 		return `Your units inside deal +{math.round((def.damageMult - 1) * 100)}% damage and move +{math.round((def.speedMult - 1) * 100)}% faster for {def.duration} s.`
@@ -335,7 +335,7 @@ function Descriptions.power(powerId: string, faction: string, slot: number?): En
 	local def = require(ReplicatedStorage.Shared.Config.Powers).Defs[powerId]
 	local lines = {
 		POWER_TEXT[powerId](def),
-		`Radius {def.radius}   Cooldown {def.cooldown} s`,
+		`{if powerId == "Strike" then "Reach" else "Radius"} {def.radius}   Cooldown {def.cooldown} s`,
 		`Costs {def.mana} mana, mined from mana crystals.`,
 		`Press {K("PanelSpell")}, then {slot or 1}; then click the ground (right-click or {K("Cancel")} cancels)`,
 	}

@@ -3,7 +3,7 @@
 -- entities; this module reads them, deals damage through Sim.damage, heals, and hands out the
 -- unit buff Sim reads in combat and movement (u.buff = { damage, speed, expires }, os.clock time).
 -- Replicates cooldowns as MatchState.TeamN.PowerReady_<id> (server time when ready again) and fires
--- the "Power" event (Telegraph / Impact) for VFX and sound. Contract: docs/CONTRACTS.md
+-- the "Power" event (Strike: Telegraph / Storm / Bolt / End; Rally, Mend: Impact) for VFX and sound. Contract: docs/CONTRACTS.md
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -13,11 +13,14 @@ local Config = require(Shared.Config.Powers)
 local Net = require(Shared.Net)
 
 local HEAL_TICKS = 8
+local STORM_TICK = 0.1 -- Strike's update step
+local STORM_SEND = 0.25 -- how often clients get the storm's position
+local stormId = 0
 
 type Def = Config.Def
 type Buff = { damage: number, speed: number, expires: number }
 -- The slice of Sim's entity / team rows this module touches (see Sim.luau).
-type Entity = { id: number, kind: string, team: number?, hp: number, maxHp: number, part: BasePart, garrisonedIn: number?, buff: Buff? }
+type Entity = { id: number, kind: string, team: number?, hp: number, maxHp: number, part: BasePart, pos: Vector3, garrisonedIn: number?, untargetable: boolean?, buff: Buff?, def: { flying: boolean? }? }
 type Team = { mana: number, folder: Instance, powerReady: { [string]: number }? }
 type SimApi = {
 	entities: { [number]: Entity },
@@ -62,17 +65,61 @@ end
 
 local effects: { [string]: (Sim: SimApi, teamId: number, def: Def, pos: Vector3) -> () } = {}
 
+-- A storm at `pos` for def.duration s: drifts toward the enemy units near it and calls one bolt at a
+-- time on the nearest (not the one it just hit). Structures only when no unit is in reach.
 function effects.Strike(Sim, teamId, def, pos)
-	local delay = def.delay or 0.6
-	fire(teamId, "Strike", pos, def.radius, "Telegraph", { delay = delay })
-	task.delay(delay, function()
-		if not Sim.running then
-			return
+	stormId += 1
+	local id, reach, delay, duration = stormId, def.radius, def.delay or 0.5, def.duration or 7
+	local interval, follow, speed = def.interval or 0.7, def.followRange or 30, def.followSpeed or 5
+	fire(teamId, "Strike", pos, reach, "Telegraph", { delay = delay, duration = duration, id = id })
+	task.spawn(function()
+		task.wait(delay)
+		local storm, last = pos, nil :: Entity?
+		local now = os.clock()
+		local endAt, nextBolt, nextSend = now + duration, now, now
+		while Sim.running and now < endAt do
+			local sum, n = Vector3.zero, 0
+			local best: Entity?, bestD, spare: Entity?, spareD, structure: Entity?, structureD = nil, math.huge, nil, math.huge, nil, math.huge
+			for _, e in inside(Sim, teamId, storm, math.max(follow, reach), true) do
+				local d = Sim.edgeDist(storm, e)
+				if e.kind == "Unit" then
+					sum += Vector3.new(e.pos.X, 0, e.pos.Z)
+					n += 1
+					if d <= reach then
+						if e ~= last and d < bestD then
+							best, bestD = e, d
+						elseif e == last and d < spareD then
+							spare, spareD = e, d
+						end
+					end
+				elseif d <= reach and d < structureD and not e.untargetable then
+					structure, structureD = e, d
+				end
+			end
+			if now >= nextBolt then
+				local victim = best or spare or structure
+				if victim then
+					nextBolt = now + interval
+					last = victim
+					fire(teamId, "Strike", victim.pos, reach, "Bolt", { id = id, from = storm })
+					Sim.damage(victim, (def.damage or 0) * (if victim.kind == "Structure" then def.structureMult or 1 else 1))
+				end
+			end
+			if n > 0 then -- follow them, never overshoot the centroid
+				local to = Vector3.new(sum.X / n - storm.X, 0, sum.Z / n - storm.Z)
+				local step = math.min(to.Magnitude, speed * STORM_TICK)
+				if step > 0.01 then
+					storm += to.Unit * step
+				end
+			end
+			if now >= nextSend then
+				nextSend = now + STORM_SEND
+				fire(teamId, "Strike", storm, reach, "Storm", { id = id })
+			end
+			task.wait(STORM_TICK)
+			now = os.clock()
 		end
-		fire(teamId, "Strike", pos, def.radius, "Impact")
-		for _, e in inside(Sim, teamId, pos, def.radius, true) do -- collected first: damage can kill and remove
-			Sim.damage(e, (def.damage or 0) * (if e.kind == "Structure" then def.structureMult or 1 else 1))
-		end
+		fire(teamId, "Strike", storm, reach, "End", { id = id })
 	end)
 end
 

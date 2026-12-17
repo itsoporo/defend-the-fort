@@ -103,7 +103,9 @@ function Audio.start()
 		elseif name == "Built" or name == "Upgraded" then
 			play3d("Hammer", data.position, 0.8)
 		elseif name == "Power" then -- overseer powers: World.StrikeTelegraph / StrikeImpact / RallyImpact / MendImpact
-			play3d(`{data.power}{data.phase}`, data.position, 1)
+			if data.phase ~= "Storm" and data.phase ~= "End" then -- Strike's Bolt reuses StrikeImpact
+				play3d(`{data.power}{if data.phase == "Bolt" then "Impact" else data.phase}`, data.position, 1)
+			end
 		end
 	end)
 
