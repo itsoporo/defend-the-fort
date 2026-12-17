@@ -109,6 +109,12 @@ Units.Defs = {
 		bounty = 120, structureMult = 3, scale = 1.5, passive = P.ThickHide }, -- hits structures hard; scale = body size (root part + rig)
 } :: { [string]: UnitDef }
 
+-- One knob for walking pace: every speed above is multiplied by this (rounded to 0.1 for the unit cards).
+local SPEED_SCALE = 0.87
+for _, def in Units.Defs do
+	def.speed = math.round(def.speed * SPEED_SCALE * 10) / 10
+end
+
 -- Train-button order per faction.
 Units.Roster = {
 	Oathbound = { "Delver", "Bladesworn", "Longbow", "Bulwark", "Lumen", "Mender" },

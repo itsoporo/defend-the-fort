@@ -59,8 +59,8 @@ Game.KeepTiers = {
 } :: { KeepTier }
 
 Game.Map = {
-	halfLength = 175,
-	halfWidth = 48,
+	halfLength = 140,
+	halfWidth = 44,
 }
 
 -- Everything on the lane is placed from these: keeps sit KEEP_X from the centre; a team's points
@@ -106,9 +106,9 @@ table.insert(resources, { type = "Mana", pos = Vector3.new(0, 0, 0), amount = 50
 -- Plain nodes around the Heart (not rich, so no Wildkin den): gold flanking it, mana on the lane axis.
 local L = Game.Map.halfLength
 for _, sx in { -1, 1 } do
-	table.insert(resources, { type = "Mana", pos = Vector3.new(sx * L * 0.1, 0, 0), amount = 1800 })
+	table.insert(resources, { type = "Mana", pos = Vector3.new(sx * L * 0.14, 0, 0), amount = 1800 })
 	for _, sz in { -1, 1 } do
-		table.insert(resources, { type = "Gold", pos = Vector3.new(sx * L * 0.1, 0, sz * W * 0.25), amount = 2500 })
+		table.insert(resources, { type = "Gold", pos = Vector3.new(sx * L * 0.14, 0, sz * W * 0.25), amount = 2500 })
 	end
 end
 Game.Resources = resources

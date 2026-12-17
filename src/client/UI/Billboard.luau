@@ -18,7 +18,7 @@ type Face = BillboardGui & {
 	Root: CanvasGroup & {
 		Pop: UIScale,
 		Card: ImageLabel & {
-			Head: Frame & { Icon: ImageLabel, Name: TextLabel },
+			Head: Frame & { Icon: ImageLabel }, -- plus a TextLabel called "Name": read it with FindFirstChild (Instance.Name shadows it)
 			HpBar: ImageLabel & { Fill: ImageLabel, HpText: TextLabel },
 			Passive: TextLabel,
 			Buttons: Frame & { SendButton: ImageButton, RecallButton: ImageButton, GarrisonButton: ImageButton },
@@ -109,9 +109,10 @@ function Billboard.start(ctx: Ctx.Ctx): () -> ()
 			return
 		end
 		shownId = id
-		card.Head.Name.Text = Theme.spaced(def.name)
+		local nameLabel = card.Head:FindFirstChild("Name") :: TextLabel
+		nameLabel.Text = Theme.spaced(def.name)
 		ctx.setIcon(card.Head.Icon, "icon_unit_" .. tostring(part:GetAttribute("TypeId")))
-		card.Head.Name.Position = UDim2.fromOffset(if card.Head.Icon.Visible then 36 else 0, 0)
+		nameLabel.Position = UDim2.fromOffset(if card.Head.Icon.Visible then 36 else 0, 0)
 		card.Passive.Text = `{def.passive.name}: {def.passive.text}`
 		buttons.SendButton.Visible = def.role ~= "Miner"
 		gui.Adornee = part
