@@ -7,7 +7,7 @@ local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local MapBuilder = require(script.MapBuilder)
 local Sim = require(script.Sim)
 
-Players.CharacterAutoLoads = true -- players walk the field as ghosts of their own avatar
+Players.CharacterAutoLoads = true -- each player gets an invisible parked avatar (Overseer.luau); the camera is client-side
 
 Sim.start(MapBuilder.build())
 

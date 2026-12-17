@@ -1,6 +1,6 @@
 --!strict
--- Army input: selection (shared Selection module) and orders (Input/Orders). The player walks a ghost
--- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
+-- Army input: selection (shared Selection module) and orders (Input/Orders). The camera is scripted
+-- (Input/Camera: W/A/S/D pan, arrows / right-drag rotate, wheel zoom, touch drag / pinch / twist), so those are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = same type within SIMILAR_RADIUS studs,
 -- Ctrl+double click = all of that type on screen), short still right click orders, G arms attack-move for the
 -- next left click (G, right click or Q disarms). Keys: R stop, H hold, Ctrl+A all fighters,
@@ -423,7 +423,7 @@ local function start()
 				sum += (units:FindFirstChild(tostring(id)) :: BasePart).Position
 			end
 			local c = sum / #live
-			workspace.CurrentCamera:SetAttribute("FocusRequest", Vector3.new(c.X, 0, c.Z)) -- the Camera helper moves the ghost there
+			workspace.CurrentCamera:SetAttribute("FocusRequest", Vector3.new(c.X, 0, c.Z)) -- Input/Camera looks there
 		end
 		groupTap.n, groupTap.time = n, now
 	end

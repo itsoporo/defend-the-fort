@@ -48,6 +48,9 @@ Keys.Bindings = {
 	PossessBlock = { key = "F", contexts = { "possess" }, label = "Block / shield (hold)" },
 	PossessAttack = { key = "Space", contexts = { "possess" }, label = "Attack (also left click)" },
 	PossessMove = { key = "W..D", contexts = { "possess" }, label = "Move, relative to the camera (right-drag turns it)" },
+	-- camera (Input/Camera; right-drag also rotates, wheel zooms, touch: drag / pinch / twist)
+	CameraPan = { key = "W..D", contexts = { "world", "panel", "waypoint", "build", "power", "attack" }, label = "Pan the camera" },
+	CameraRotate = { key = "Left..Right", contexts = { "world", "panel", "waypoint", "build", "power", "attack" }, label = "Rotate the camera (or right-drag)" },
 	-- modes
 	Cancel = { key = "Q", contexts = { "world", "panel", "waypoint", "build", "power", "attack" }, label = "Cancel / close (right click also cancels)" },
 	CancelLast = { key = "Backspace", contexts = { "world", "panel" }, label = "Cancel the last queued unit or unfinished build" },

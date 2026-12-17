@@ -163,7 +163,6 @@ Looks.TeamColor = { [1] = rgb(80, 150, 255), [2] = rgb(230, 60, 60), [3] = rgb(2
 -- stay readable from 40-120 studs away.
 Looks.Overlay = { near = 40, maxScale = 3 }
 Looks.Ring = { radius = 0.9, thickness = 0.22 }
-Looks.PlayerRing = { radius = 3, thickness = 0.14, transparency = 0.55 } -- under the local player's ghost
 -- HP bars: clones of the owner's Assets.Templates.HealthBar (BillboardGui). Width = studs + px, so
 -- the bar shrinks up close but never below `px` at RTS distance. bar / name = pixel heights of the
 -- bar and of the name line above it. y = studs above the top of the unit / part.
