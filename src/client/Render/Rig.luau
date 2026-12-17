@@ -387,7 +387,7 @@ local function template(typeId: string): Template
 		for i, o in Looks.CarryHeap do
 			local crystal = newPart({ on = on, at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
 			crystal.Transparency = 1
-			add(crystal, on, scaled(look.carryAt * o, s))
+			add(crystal, on, scaled(CFrame.new(look.carryAt.Position) * o, s))
 			if i == 1 then
 				tpl.carry = tpl.count
 			end

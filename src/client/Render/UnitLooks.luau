@@ -207,16 +207,16 @@ Looks.Cart = { "Assets", "Models", "Props", "MiningCart" }
 local inCart = at(0.35, 2.2, -7.7, 0, 20, 15) -- crystal chunk heaped in the cart (Ground frame)
 
 -- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
-Looks.Carry = { size = v3(0.8, 1.1, 0.8), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
+Looks.Carry = { size = v3(1.5, 1.8, 1.5), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
 -- Where each chunk of a growing load sits, relative to carryAt (rig units): the first is the centre, the rest
 -- pile up around it and on top, so a half-full cart looks half full.
-Looks.CarryHeap = {
-	CFrame.new(0, 0, 0),
-	CFrame.new(-0.85, -0.1, 0.5) * CFrame.Angles(0, 0.6, 0.2),
-	CFrame.new(0.85, -0.1, 0.4) * CFrame.Angles(0, -0.5, -0.2),
-	CFrame.new(0.1, -0.05, -0.95) * CFrame.Angles(0.2, 0.9, 0),
-	CFrame.new(-0.3, 0.75, 0.1) * CFrame.Angles(0, 0.4, 0.25),
-	CFrame.new(0.4, 0.8, -0.3) * CFrame.Angles(0.15, -0.7, 0),
+Looks.CarryHeap = { -- offsets from carryAt's position in the cart's own (untilted) axes: bed ~4 wide x ~8.6 long
+	CFrame.new(0, 0, 0) * CFrame.Angles(0.05, 0.3, 0.1),
+	CFrame.new(-0.95, 0, 2.5) * CFrame.Angles(0.1, 1.0, -0.15),
+	CFrame.new(0.95, 0, -2.5) * CFrame.Angles(-0.1, -0.6, 0.15),
+	CFrame.new(0.95, 0, 2.5) * CFrame.Angles(0.1, 2.1, 0.1),
+	CFrame.new(-0.95, 0, -2.5) * CFrame.Angles(0, -1.2, -0.1),
+	CFrame.new(0, 1.0, 0.2) * CFrame.Angles(0.15, 0.8, 0.2),
 }
 
 -- One attack animation per `AttackTick`, chosen by Config.Units role. See Animations.luau.
