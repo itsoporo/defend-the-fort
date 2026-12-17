@@ -571,6 +571,7 @@ local function step(dt: number)
 				elseif u.state == "Gather" then "Dig"
 				elseif u.state == "Attack" then "Attack" -- a miner fighting back (Miner/Attack, published clip)
 				elseif u.moveAmt > 0.05 then (if u.clips == "Miner" then "Walk" else "Run")
+				elseif u.clips == "Common" and u.state == "Idle" then "Idle" -- every unit but miners and flyers
 				else nil
 			clipped = R.play(rig, name, if name == "Walk" or name == "Run" then math.max(u.moveAmt, 0.3) * WALK_CLIP_SPEED else 1)
 		end
