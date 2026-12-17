@@ -114,7 +114,7 @@ tackle next" after each big feature; fold the good ideas into this plan.
 | P0.1 camera | not started | |
 | P0.2 saving | not started | |
 | P0.3 menu architecture | not started | |
-| P0.4 audio pipeline | not started | |
+| P0.4 audio pipeline | route works (key upload, test asset made); sounds not generated yet | |
 | P1.x menu and modes | not started | |
 | P2.x campaign | not started | |
 | P3.x content | not started | |
