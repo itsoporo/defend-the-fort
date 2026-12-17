@@ -218,12 +218,14 @@ function BarracksBoard.start(ctx: Ctx.Ctx): () -> ()
 			end)
 		end
 	end
-	-- Sits where the keep strip does, or one row above it while that one shows.
+	-- Sits where the keep strip does (same anchor: at home or on top of the open panel), or one row above it while that one shows.
 	local function placeStrip()
+		strip.AnchorPoint = keepStrip.AnchorPoint
 		strip.Position = keepStrip.Position - (if keepStrip.Visible then UDim2.fromOffset(0, keepStrip.Size.Y.Offset + 8) else UDim2.new())
 	end
 	keepStrip:GetPropertyChangedSignal("Position"):Connect(placeStrip)
 	keepStrip:GetPropertyChangedSignal("Visible"):Connect(placeStrip)
+	keepStrip:GetPropertyChangedSignal("AnchorPoint"):Connect(placeStrip)
 
 	local function updateStrip()
 		local queue = if (ctx.team:GetAttribute("BarracksId") :: number?) ~= 0 then readQueue(ctx.team) else {}

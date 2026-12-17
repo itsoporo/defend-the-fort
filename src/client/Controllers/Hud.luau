@@ -247,6 +247,7 @@ function Hud.start()
 	local worldFolder: Folder? = nil
 	local panelHome = UDim2.new() -- where the bottom panel rests (applyLayout)
 	local panelRest = 1 -- its scale when open (compact screens shrink it)
+	local queueHome = { x = 0, bottom = 0, cx = 0, panelBottom = 0 } -- design px, set by applyLayout (placeQueue)
 	local rmb: { time: number, moved: number, open: boolean }? = nil
 	local queued: { string } = {} -- the shown team's training queue, refreshed with the team folder
 	local lastSeconds: { [TextLabel]: number } = {}
@@ -257,6 +258,7 @@ function Hud.start()
 	local yard: YardPanel.Api
 	local ctx: Ctx.Ctx
 	local refreshTeam: () -> ()
+	local placeQueue: () -> () -- QueueBar (and the Barracks row stacked on it): home in the left column, or on top of the open panel
 	-- Queue changes the player just made, shown before the server's Queue attribute catches up:
 	-- { add = unit type } waits for the queue to grow past `len`, { del = index } for it to shrink below.
 	local ops: { { add: string?, del: number?, len: number, t: number } } = {}
@@ -856,7 +858,9 @@ function Hud.start()
 				90
 			)
 			Fx.open(panelGroup, if previous then Vector2.new(0, 14) else from, panelHome, panelRest)
+			placeQueue()
 		else
+			placeQueue()
 			Fx.close(panelGroup, Vector2.new(0, 60), panelHome, function()
 				if panelKind == nil then
 					panelGroup.Visible = false
@@ -1309,6 +1313,19 @@ function Hud.start()
 	-- selection / info panel standing on it. Compact (phones): the minimap goes top-right with the
 	-- selection panel under it, the top bar slides left, and the dock shrinks to fit beside the groups.
 	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel, main.YardPanel } -- they share the slot above the minimap
+	-- The open Z / X / C panel is as wide as the middle of the screen and covers the queue's home at the left: while it is
+	-- open the queue rows stand centred right on top of it (the Barracks row follows, UI/BarracksBoard), never under it.
+	function placeQueue()
+		if panelKind then
+			local natural = panelGroup.AbsoluteSize.Y / (main.Scale.Scale * math.max(panelGroup.Open.Scale, 0.01)) * panelRest
+			queueBar.AnchorPoint = Vector2.new(0.5, 1)
+			queueBar.Position = UDim2.new(0, queueHome.cx, 1, -(queueHome.panelBottom + natural + MARGIN))
+		else
+			queueBar.AnchorPoint = Vector2.new(0, 1)
+			queueBar.Position = UDim2.new(0, queueHome.x, 1, -queueHome.bottom)
+		end
+	end
+	panelGroup:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeQueue)
 	local function applyLayout()
 		-- The safe area we draw in; the camera's viewport until the gui has been measured.
 		local cam = Workspace.CurrentCamera
@@ -1359,7 +1376,8 @@ function Hud.start()
 		controlsButton.Visible = not touch and not spectator
 		controlsCard.Visible = controlsOpen and not touch and not spectator
 		controlsButton.Position = UDim2.new(0, MARGIN, 1, -(columnH + (QUEUE_H - PILL_H) / 2))
-		queueBar.Position = UDim2.new(0, if touch then MARGIN else 2 * MARGIN + PILL_W, 1, -columnH)
+		queueHome = { x = if touch then MARGIN else 2 * MARGIN + PILL_W, bottom = columnH, cx = cx, panelBottom = MARGIN + BOT_H * k - 16 }
+		placeQueue()
 		controlsCard.Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN + QUEUE_H))
 		body.BuildTip.Text = if touch then "BUILD: open the Building tab" else `BUILD: {keyText("PanelBuilding")}`
 		body.AttackTip.Text = `ATTACK-MOVE: {keyText("AttackMove")}, then click`
