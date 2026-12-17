@@ -231,9 +231,31 @@ local function showGhost(toType: string, part: BasePart)
 	end
 end
 
+-- A selected crystal gets a plain white outline on the ground (it has no range to show).
+local nodeRing: Overlays.Ring? = nil
+local nodeFor: BasePart? = nil
+local function drawNode(node: BasePart?, cam: Camera)
+	if node ~= nodeFor then
+		if nodeRing then
+			Overlays.freeRing(nodeRing)
+			nodeRing = nil
+		end
+		nodeFor = node
+		if node then
+			local r = math.max(node.Size.X, node.Size.Z) / 2 + 1.5
+			nodeRing = Overlays.ring(Color3.new(1, 1, 1), r, 0.22, 0.1)
+		end
+	end
+	if node and nodeRing then
+		local ground = flat(node.Position)
+		Overlays.moveRing(nodeRing, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
+	end
+end
+
 local function drawRange(cam: Camera)
 	local ids = Selection.ids
 	local selected = if #ids == 1 then byId[ids[1]] else nil
+	drawNode(if selected and selected:GetAttribute("Kind") == "Resource" and selected.Parent then selected else nil, cam)
 	-- selection: dashed ring + fill
 	local radius, team = nil :: number?, 0
 	if selected then

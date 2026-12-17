@@ -333,6 +333,20 @@ function Fog.start()
 					end
 				end
 			end
+			for _, part in enemyStructures do -- a building you have seen stays visible: its footprint is cut out of the fog wall (drawing only)
+				local px, pz = part.Position.X, part.Position.Z
+				if state[cellOf(px, pz)] == 1 then
+					local ci, cj = (px + L) / cell, (pz + Z) / cell
+					local rc = (math.max(part.Size.X, part.Size.Z) / 2 + 4) / cell
+					for j = math.max(1, math.floor(cj - rc) + 1), math.min(H, math.floor(cj + rc) + 1) do
+						for i = math.max(1, math.floor(ci - rc) + 1), math.min(W, math.floor(ci + rc) + 1) do
+							if (i - 0.5 - ci) ^ 2 + (j - 0.5 - cj) ^ 2 <= rc * rc then
+								wstate[(j - 1) * W + i] = 0
+							end
+						end
+					end
+				end
+			end
 			draw(rectangles(wstate), rectangles(state))
 		end
 
