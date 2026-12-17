@@ -93,13 +93,15 @@ function Fx.flash(target: GuiObject)
 	end
 end
 
--- Shine band across a control's picture (child "ShineClip/Shine"), left to right.
+-- Shine across a control's picture (child "ShineClip/Shine": a white frame with the control's corner radius and a
+-- UIGradient), left to right. The gradient's Offset moves, so the glow follows the rounded corners; nothing is clipped.
 function Fx.shine(target: GuiObject)
 	local clip = target:FindFirstChild("ShineClip")
 	local band = if clip then clip:FindFirstChild("Shine") else nil
-	if band and band:IsA("GuiObject") then
-		band.Position = UDim2.fromScale(-0.4, 0.5)
-		play(band, SWEEP, { Position = UDim2.fromScale(1.4, 0.5) })
+	local grad = if band then band:FindFirstChildWhichIsA("UIGradient") else nil
+	if grad then
+		grad.Offset = Vector2.new(-1.2, 0)
+		play(grad, SWEEP, { Offset = Vector2.new(1.2, 0) })
 	end
 end
 

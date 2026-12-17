@@ -348,7 +348,7 @@ local function pollStructure(s: Structure)
 	local hovered = hoverPart == part
 	local teamColor = Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1)
 	Underplates.plate(part, if hp <= 0 then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
-	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and (building or hp < maxHp or sel or hovered) -- castle yard buildings have no bar
+	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and (building or hp < maxHp or sel or hovered or part:GetAttribute("TypeId") == "Statue") -- the Statue always shows its bar; castle yard buildings have none
 	local bar = s.bar
 	if want and not bar then
 		local B = Looks.Bars.structure

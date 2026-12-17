@@ -94,7 +94,7 @@ Builds the world-space UI prototypes the client clones, in `ReplicatedStorage.As
 `OrderMarker` (the arrow-into-circle order effect), `WaypointNode` (numbered Ctrl+right-click path nodes)
 and `HpBar` (the segmented health bar; its name line is copied from the owner's `HealthBar`). Edit mode, paste
 into the command bar, save the place. Re-running replaces only those three. `bake_hud.luau` also bakes the
-crystal / build-site / research / Barracks-queue billboards (`BarracksBillboard`, `BarracksQueueBar`), the crystal panel, the yard research panel and the Fighters-only
+crystal / build-site / research / Barracks-queue billboards (`BarracksBillboard`, `BarracksQueueBar`), the yard emblem + upgrade-list billboard (`YardBillboard`), the crystal panel and the Fighters-only
 toggle; re-run it after any change to those.
 
 ## bake_barracks.luau

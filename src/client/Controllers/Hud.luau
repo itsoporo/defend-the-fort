@@ -8,7 +8,7 @@
 -- MainFrame.Scale (Theme.scale) sizes the whole HUD for the screen; applyLayout() moves the same
 -- frames between the desktop arrangement and the compact one for phones. Keys come from Config/Keys.
 -- Depth and motion (hover, press, open, shine, count-up) live in UI/Fx; wipes in UI/Radial; the
--- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/BarracksBoard, UI/Info, UI/Resource and UI/YardPanel; open popups
+-- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/BarracksBoard, UI/Info and UI/Resource; open popups
 -- (the Z / X / C panel, the controls card) are tracked in UI/Popups: Q or a click outside closes them.
 -- The tooltip follows the mouse.
 
@@ -43,7 +43,6 @@ local Info = require(script.Parent.Parent.UI.Info)
 local Popups = require(script.Parent.Parent.UI.Popups)
 local Research = require(script.Parent.Parent.UI.Research)
 local Resource = require(script.Parent.Parent.UI.Resource)
-local YardPanel = require(script.Parent.Parent.UI.YardPanel)
 local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
 
@@ -92,7 +91,6 @@ type Main = Frame & {
 	},
 	InfoPanel: ImageLabel,
 	ResourcePanel: ImageLabel,
-	YardPanel: ImageLabel,
 	ControlsButton: KeyButton,
 	ControlsCard: ImageLabel & { Rows: Frame, Note: TextLabel },
 	HintRow: Note,
@@ -188,6 +186,7 @@ function Hud.start()
 	local stats: { [string]: Stat } = { Gold = topBar.Gold, Mana = topBar.Mana, Pop = topBar.Pop }
 	local heart = topBar.Heart
 	local stanceButtons: { [string]: KeyButton } = { Defend = dock.DefendButton, Advance = dock.AdvanceButton, Retreat = dock.RetreatButton }
+	local stanceRow: { GuiObject } = { dock.DefendButton, dock.AdvanceButton, dock.RetreatButton, dock.SelectArmyButton } -- control buttons: a row under the top bar, not in the bottom dock
 	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
@@ -255,7 +254,6 @@ function Hud.start()
 	local beatTween: Tween? = nil
 	local info: Info.Api
 	local resource: Resource.Api
-	local yard: YardPanel.Api
 	local ctx: Ctx.Ctx
 	local refreshTeam: () -> ()
 	local placeQueue: () -> () -- QueueBar (and the Barracks row stacked on it): home in the left column, or on top of the open panel
@@ -710,8 +708,9 @@ function Hud.start()
 			local nextTier, lock, why = Research.state(ctx, id)
 			local t = if nextTier then def.tiers[nextTier] else nil
 			local busy = Research.busy(ctx, id)
+			local queued = Research.queued(ctx, id) -- paid for, waiting behind another upgrade: greyed, click cancels
 			slot.Tier.Text = if t then `LV {(nextTier :: number) - 1}/{#def.tiers}` else "MAX"
-			slot.Cost.Visible = t ~= nil and not busy
+			slot.Cost.Visible = t ~= nil and not busy and not queued
 			if t then
 				showCost(slot.Cost, t.gold, t.mana)
 			end
@@ -719,7 +718,7 @@ function Hud.start()
 			if lock then
 				slot.Lock.Reason.Text = lock
 			end
-			Theme.setState(slot, if busy then "Active" elseif why then "Disabled" else "Normal")
+			Theme.setState(slot, if busy then "Active" elseif queued or why then "Disabled" else "Normal")
 		end
 	end
 
@@ -853,7 +852,6 @@ function Hud.start()
 		end
 		tickUpgrades()
 		info.tick()
-		yard.tick()
 	end
 
 	local function setPanel(kind: string?)
@@ -1026,17 +1024,12 @@ function Hud.start()
 		if not (single == "Structure" and not isYard) then
 			info.hide()
 		end
-		if not isYard then
-			yard.hide()
-		end
 		if single ~= "Resource" then
 			resource.hide()
 		end
 		if single == "Structure" then
 			selection.Visible = false
-			if isYard then
-				yard.show(first :: BasePart)
-			else
+			if not isYard then -- your yard buildings show everything on their own billboard (UI/EntityMenus)
 				info.show(first :: BasePart)
 			end
 			return
@@ -1196,7 +1189,6 @@ function Hud.start()
 			return
 		end
 		refreshSlots()
-		yard.refresh()
 		queueBar.Visible = #queued > 0
 		for i, slot in queueSlots do
 			local id = queued[i]
@@ -1331,7 +1323,7 @@ function Hud.start()
 	-- tabs + stances) with the Z / X / C panel standing on it. Bottom-right: the minimap with the
 	-- selection / info panel standing on it. Compact (phones): the minimap goes top-right with the
 	-- selection panel under it, the top bar slides left, and the dock shrinks to fit beside the groups.
-	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel, main.YardPanel } -- they share the slot above the minimap
+	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel } -- they share the slot above the minimap
 	-- The open Z / X / C panel is as wide as the middle of the screen and covers the queue's home at the left: while it is
 	-- open the queue rows stand centred right on top of it (the Barracks row follows, UI/BarracksBoard), never under it.
 	function placeQueue()
@@ -1388,6 +1380,17 @@ function Hud.start()
 		topBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
 		topBar.Position = if compact then UDim2.fromOffset(MARGIN, MARGIN) else UDim2.new(0.5, 0, 0, MARGIN)
 		local under = 2 * MARGIN + TOP_H * topScale
+		-- Defend / Advance / Retreat / Select all sit in a row under the top bar (a control thing, close to the eye).
+		local rowX = (if compact then MARGIN + TOP_W * topScale / 2 else width / 2) - (3 * 100 + 120 + 3 * 8) / 2
+		(dock :: any).Divider.Visible = false
+		for _, b in stanceRow do
+			b.Parent = main
+			b.AnchorPoint = Vector2.zero
+			b.Position = UDim2.fromOffset(rowX, under - 6)
+			b.Visible = not spectator
+			rowX += b.Size.X.Offset + 8
+		end
+		under += 72 + 2
 		hintRow.Position = UDim2.new(0.5, 0, 0, under)
 		toastFrame.Position = UDim2.new(0.5, 0, 0, under + 44 + MARGIN)
 		-- Above the left column: the "?" pill with the queue beside it, then the controls card.
@@ -1491,7 +1494,6 @@ function Hud.start()
 	}
 	info = Info.start(ctx)
 	resource = Resource.start(ctx)
-	yard = YardPanel.start(ctx)
 
 	for key, stat in stats do
 		tip(stat, function()

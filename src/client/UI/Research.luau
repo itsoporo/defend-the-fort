@@ -1,7 +1,7 @@
 --!strict
 -- Castle yard research as the HUD sees it: what the next tier of an upgrade costs and why it cannot be bought now,
 -- the tooltip, and buy / cancel on a click. Shared by the second row of the Z / X panel (Controllers/Hud) and the
--- yard building's own panel (UI/YardPanel), so the rules live in one place. The server (Sim) is the authority.
+-- yard building's own billboard (UI/EntityMenus), so the rules live in one place. The server (Sim) is the authority.
 
 local Upgrades = require(game:GetService("ReplicatedStorage").Shared.Config.Upgrades)
 local Descriptions = require(script.Parent.Descriptions)
@@ -12,6 +12,11 @@ local Research = {}
 
 function Research.busy(ctx: Ctx.Ctx, id: string): boolean
 	return ctx.attr("UpgradeProgress_" .. id) > 0
+end
+
+-- Paid for and waiting its turn behind another upgrade of the same building (Sim: UpgradeQueued_<id>).
+function Research.queued(ctx: Ctx.Ctx, id: string): boolean
+	return ctx.attr("UpgradeQueued_" .. id) > 0
 end
 
 -- The tier this upgrade would buy next (nil = maxed), a padlock text when the keep is too low, and why it cannot be bought now.
@@ -26,10 +31,15 @@ function Research.state(ctx: Ctx.Ctx, id: string): (number?, string?, string?)
 	if lock then
 		return nextTier, lock, `Needs keep tier {t.keepTier}`
 	end
+	local waiting, working = 0, false
 	for _, other in Upgrades.Order do
-		if other ~= id and Upgrades.Defs[other].building == def.building and Research.busy(ctx, other) then
-			return nextTier, nil, `The {Upgrades.Buildings[def.building].name} is busy`
+		if Upgrades.Defs[other].building == def.building then
+			waiting += ctx.attr("UpgradeQueued_" .. other)
+			working = working or Research.busy(ctx, other)
 		end
+	end
+	if working and waiting >= 3 then
+		return nextTier, nil, `The {Upgrades.Buildings[def.building].name} queue is full`
 	end
 	if ctx.attr("Gold") < t.gold then
 		return nextTier, nil, "Not enough gold"
@@ -40,7 +50,11 @@ function Research.state(ctx: Ctx.Ctx, id: string): (number?, string?, string?)
 end
 
 function Research.tip(ctx: Ctx.Ctx, id: string): Descriptions.Entry
-	if Research.busy(ctx, id) then
+	if Research.queued(ctx, id) then
+		local entry = Descriptions.castleUpgrade(id, ctx.attr("Upgrade_" .. id) + 1)
+		entry.gold, entry.mana = nil, nil
+		return Descriptions.because(entry, "Queued. Click to cancel and get the price back.")
+	elseif Research.busy(ctx, id) then
 		local entry = Descriptions.castleUpgrade(id, ctx.attr("Upgrade_" .. id) + 1)
 		entry.gold, entry.mana = nil, nil
 		return Descriptions.because(entry, "Researching. Click to cancel and get the price back.")
@@ -51,7 +65,7 @@ end
 
 -- A click on the control of upgrade `id`: cancel it when under way, else buy the next tier (or say why not).
 function Research.activate(ctx: Ctx.Ctx, id: string, control: GuiObject)
-	if Research.busy(ctx, id) then
+	if Research.busy(ctx, id) or Research.queued(ctx, id) then
 		ctx.send({ type = "CancelUpgrade", upgradeId = id })
 		ctx.toast(`{Upgrades.Defs[id].name} cancelled \u{B7} refunded`)
 		return

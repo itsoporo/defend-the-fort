@@ -1235,6 +1235,26 @@ local function stepCamp(camp: Camp)
 	spawnCamp(camp)
 end
 
+local RESEARCH_QUEUE = 3 -- upgrades that may wait behind the one under way in one yard building
+
+-- team.researchQ[building] = the paid-for upgrades waiting their turn; the folder shows how many of each (UpgradeQueued_<id>).
+local function syncResearchQueue(team: Team, building: string)
+	local counts: { [string]: number } = {}
+	for _, item in team.researchQ[building] or {} do
+		counts[item.id] = (counts[item.id] or 0) + 1
+	end
+	for _, id in Upgrades.of(building) do
+		team.folder:SetAttribute("UpgradeQueued_" .. id, counts[id])
+	end
+end
+
+local function beginResearch(team: Team, building: string, item: any)
+	local yard: Entity = team.yard[building]
+	team.research[building] = { id = item.id, tier = item.tier, t = item.time, total = item.time, gold = item.gold, mana = item.mana }
+	yard.part:SetAttribute("Researching", item.id)
+	Net.Event:FireAllClients("Upgrade", { team = team.id, id = item.id, tier = item.tier, building = building, done = false, position = yard.pos })
+end
+
 -- A yard research finished: record the tier, rebuild the multipliers and apply it to everything standing
 -- (units and structures made later read the multipliers when they are created).
 local function finishResearch(team: Team, building: string)
@@ -1265,6 +1285,12 @@ local function finishResearch(team: Team, building: string)
 	showLevel(yard.part, level)
 	yard.part:SetAttribute("Researching", "")
 	Net.Event:FireAllClients("Upgrade", { team = team.id, id = r.id, tier = r.tier, building = building, done = true, position = yard.pos })
+	local waiting = team.researchQ[building]
+	local following = if waiting then table.remove(waiting, 1) else nil
+	if following then
+		beginResearch(team, building, following)
+		syncResearchQueue(team, building)
+	end
 end
 
 -- Trains the head of `queue`; the finished unit appears at `spawn` and follows the team's stance (or walks to `rally`).
@@ -1993,14 +2019,22 @@ function handlers.BuyUpgrade(teamId: number, cmd: any): (boolean, any)
 		return false, "bad upgrade"
 	end
 	local yard = team.yard[def.building]
-	local tier = (team.upgrades[def.id] or 0) + 1
+	local waiting = team.researchQ[def.building] or {}
+	team.researchQ[def.building] = waiting
+	local pending = if team.research[def.building] and team.research[def.building].id == def.id then 1 else 0
+	for _, item in waiting do
+		if item.id == def.id then
+			pending += 1
+		end
+	end
+	local tier = (team.upgrades[def.id] or 0) + 1 + pending
 	local t = def.tiers[tier]
 	if not yard or not Sim.entities[team.keepId] then
 		return false, "your keep has fallen"
 	elseif not t then
 		return false, "fully upgraded"
-	elseif team.research[def.building] then
-		return false, `the {Upgrades.Buildings[def.building].name} is busy`
+	elseif team.research[def.building] and #waiting >= RESEARCH_QUEUE then
+		return false, `the {Upgrades.Buildings[def.building].name} queue is full`
 	elseif team.tier < t.keepTier then
 		return false, `needs the {Game.KeepTiers[t.keepTier].name} (keep tier {t.keepTier})`
 	elseif team.gold < t.gold or team.mana < t.mana then
@@ -2008,9 +2042,13 @@ function handlers.BuyUpgrade(teamId: number, cmd: any): (boolean, any)
 	end
 	team.gold -= t.gold
 	team.mana -= t.mana
-	team.research[def.building] = { id = def.id, tier = tier, t = t.time, total = t.time, gold = t.gold, mana = t.mana }
-	yard.part:SetAttribute("Researching", def.id)
-	Net.Event:FireAllClients("Upgrade", { team = teamId, id = def.id, tier = tier, building = def.building, done = false, position = yard.pos })
+	local item = { id = def.id, tier = tier, time = t.time, gold = t.gold, mana = t.mana }
+	if team.research[def.building] then
+		table.insert(waiting, item) -- paid now, starts when the ones before it finish
+		syncResearchQueue(team, def.building)
+	else
+		beginResearch(team, def.building, item)
+	end
 	return true
 end
 
@@ -2019,6 +2057,18 @@ function handlers.CancelUpgrade(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
 	local def = if typeof(cmd.upgradeId) == "string" then Upgrades.Defs[cmd.upgradeId] else nil
 	local r = def and team.research[def.building]
+	local waiting = if def then team.researchQ[def.building] else nil
+	if def and waiting then -- the latest waiting copy goes first: tiers behind it would be wrong otherwise
+		for i = #waiting, 1, -1 do
+			if waiting[i].id == def.id then
+				local item: any = table.remove(waiting, i)
+				team.gold += item.gold
+				team.mana += item.mana
+				syncResearchQueue(team, def.building)
+				return true
+			end
+		end
+	end
 	if not def or not r or r.id ~= def.id then
 		return false, "not researching"
 	end
@@ -2027,6 +2077,11 @@ function handlers.CancelUpgrade(teamId: number, cmd: any): (boolean, any)
 	team.mana += r.mana
 	team.folder:SetAttribute("UpgradeProgress_" .. def.id, 0)
 	team.yard[def.building].part:SetAttribute("Researching", "")
+	local following = if waiting then table.remove(waiting, 1) else nil
+	if following then
+		beginResearch(team, def.building, following)
+		syncResearchQueue(team, def.building)
+	end
 	return true
 end
 
@@ -2094,7 +2149,7 @@ function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: Ba
 		local team: Team = {
 			id = teamId, def = def, gold = Game.Start.gold, mana = Game.Start.mana, pop = 0, popCap = Game.Start.popCap,
 			queue = {}, queue2 = {}, barracksId = 0, stance = "Defend", folder = folder("Team" .. teamId, stateFolder), tier = 1, keepId = 0, dropoffs = {},
-			upgrades = {}, research = {}, mods = {}, yard = {}, -- castle upgrades (Config.Upgrades)
+			upgrades = {}, research = {}, researchQ = {}, mods = {}, yard = {}, -- castle upgrades (Config.Upgrades)
 		}
 		team.folder:SetAttribute("Faction", def.faction)
 		Sim.teams[teamId] = team
