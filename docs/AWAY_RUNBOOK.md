@@ -24,6 +24,13 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   (`git tag stage-<name>-v<n>`) and push tags. `save_place` after every Studio change ("publish" = a saved place version).
 - Treat the owner's name, email and project as private.
 
+## Sound upload (works: owner gave an Open Cloud key, Assets read+write)
+- Key lives in `~/.claude/roblox_cloud_key.txt` (outside the repo; never print, commit or send it anywhere but
+  apis.roblox.com). If it expires (HTTP 401/403), log "needs owner: new Assets key" and continue; the owner replaces it.
+- Generate with ElevenLabs into `assets/audio/<name>.wav|mp3`, then `python tools/audio/upload.py assets/audio`. Ids land
+  in `assets/audio/manifest.json` (state Reviewing until Roblox moderation passes; re-run later, play only Approved).
+  Wire ids through one Lua module (e.g. `src/shared/Config/Sounds.luau`), never hard-code in controllers.
+
 ## Go easy on the PC (owner request: do not cook it)
 - Before starting agents or heavy work check free RAM: `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB`
   (GB). Under 3 GB free: no agents, no Blender, code-only work. Under 1.5 GB: just commit/save and stop.

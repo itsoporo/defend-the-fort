@@ -15,3 +15,4 @@ sourcemap.json
 *.blend1
 __pycache__/
 .council/
+assets/audio_test/
