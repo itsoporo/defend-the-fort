@@ -334,21 +334,35 @@ local function step(dt: number)
 	end
 end
 
--- Selected own miners; when none are selected, ONE of the team's miners that is not already building (the rest
--- keep mining; a builder never leaves its site for a new one by itself).
-local function builders(): { number }
+-- Selected own miners (their choice: a new job replaces what they do, Shift queues it). With none selected, ONE miner
+-- does all the building: the one already building, else the last builder, else any free miner. The returned flag says to
+-- queue the job behind that miner's current one; the rest keep mining.
+local lastBuilder = 0
+local function builders(): ({ number }, boolean)
 	local miners = Orders.split(Orders.ownUnits(team))
 	if #miners > 0 then
-		return miners
+		return miners, false
 	end
+	local free: number? = nil
 	for _, unit in unitsFolder:GetChildren() do
 		local def = UnitDefs[unit:GetAttribute("TypeId") :: string]
 		local state = unit:GetAttribute("State")
-		if unit:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" and not unit:GetAttribute("Building") and #miners < 1 then
-			table.insert(miners, unit:GetAttribute("EntityId") :: number)
+		if unit:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" then
+			local id = unit:GetAttribute("EntityId") :: number
+			if unit:GetAttribute("Building") then
+				lastBuilder = id
+				return { id }, true -- already on a site: this job joins its queue
+			elseif id == lastBuilder then
+				return { id }, false -- the same hands as last time
+			end
+			free = free or id
 		end
 	end
-	return miners
+	if free then
+		lastBuilder = free
+		return { free }, false
+	end
+	return {}, false
 end
 
 -- Acts on a click / tap release. Returns how many Build commands were sent.
@@ -369,13 +383,13 @@ function Build.place(): number
 			first = nil -- click the first post again to let go of it
 		end
 	end
-	local miners = builders()
+	local miners, busy = builders()
 	local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 	for i, cmd in cmds do
 		-- the crew raises a row piece by piece: the first job replaces what they were doing (Shift
 		-- queues it behind their current jobs instead), every later piece queues behind it
 		cmd.unitIds = miners
-		cmd.queue = shift or i > 1
+		cmd.queue = shift or i > 1 or busy
 		Net.Command:FireServer(cmd)
 		OrderLog.push(cmd) -- path lines
 	end
