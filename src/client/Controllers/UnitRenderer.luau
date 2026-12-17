@@ -356,7 +356,14 @@ local function pollStructure(s: Structure)
 	local hovered = hoverPart == part
 	local teamColor = Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1)
 	Underplates.plate(part, if hp <= 0 then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
-	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and part:GetAttribute("Fog") == nil and (building or hp < maxHp or sel or hovered or part:GetAttribute("TypeId") == "Statue") -- the Statue always shows its bar; castle yard buildings have none; no live state under fog
+	local upgrading = 0 -- the keep's tier upgrade (a team attribute): shown as a progress bar on the castle itself
+	if part:GetAttribute("TypeId") == "Keep" then
+		local state = ReplicatedStorage:FindFirstChild("MatchState")
+		local team = state and state:FindFirstChild(`Team{num(part, "Team", 0)}`)
+		upgrading = if team then num(team, "KeepUpgradeProgress", 0) else 0
+	end
+	local progress = building or upgrading > 0
+	local want = hp > 0 and (part:GetAttribute("Invulnerable") == nil or upgrading > 0) and part:GetAttribute("Fog") == nil and (progress or hp < maxHp or sel or hovered or part:GetAttribute("TypeId") == "Statue") -- the Statue always shows its bar; castle yard buildings have none; no live state under fog
 	local bar = s.bar
 	if want and not bar then
 		local B = Looks.Bars.structure
@@ -378,11 +385,11 @@ local function pollStructure(s: Structure)
 		bar = nil
 	end
 	if bar then
-		local frac = if building then num(part, "Progress", 0) else hp / maxHp
-		local key = frac + (if building then 2 else 0)
+		local frac = if building then num(part, "Progress", 0) elseif upgrading > 0 then upgrading else hp / maxHp
+		local key = frac + (if progress then 2 else 0)
 		if key ~= s.shown then
 			s.shown = key
-			Overlays.setBar(bar, frac, maxHp, teamColor, if building then Looks.Bars.build else nil)
+			Overlays.setBar(bar, frac, maxHp, teamColor, if progress then Looks.Bars.build else nil)
 		end
 		Overlays.setText(bar, structureText(part, hovered or (sel and selectedCount <= NAMES_UP_TO)))
 	end

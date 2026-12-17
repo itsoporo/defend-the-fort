@@ -397,6 +397,8 @@ function Overlays.bar(adornee: BasePart, spec: BarSpec, lift: number): Bar
 	gui.Size = UDim2.new(spec.studs, spec.px, 0, height + spec.name + 6)
 	frame.Size = UDim2.new(1, 0, 0, height)
 	frame.Position = UDim2.new(0.5, 0, 1, -2)
+	local pip = math.max(11, spec.bar) -- the team diamond grows with a tall bar
+	bar.pip.Size = UDim2.fromOffset(pip, pip)
 	top.Size = UDim2.new(1, 0, 0, spec.name)
 	top.Position = UDim2.new(0.5, 0, 1, -(height + 4))
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
