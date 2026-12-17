@@ -86,6 +86,24 @@ if RunService:IsStudio() then
 		command = function(teamId: number, cmd: any)
 			return Sim.execute(teamId, cmd)
 		end,
+		hurt = function(id: number, amount: number) -- damage one entity (a Statue, a unit...) as if from an unknown source
+			local e = Sim.entities[id]
+			if e then
+				Sim.damage(e, amount)
+			end
+		end,
+		-- one line per entity of a team: kind/typeId, hp, position, state, order, garrison (pass typeId to filter)
+		dump = function(teamId: number, typeId: string?)
+			local lines: { string } = {}
+			for id, e in Sim.entities do
+				if e.team == teamId and (not typeId or e.typeId == typeId) then
+					local o = e.order
+					table.insert(lines, `{e.typeId}#{id} hp {math.ceil(e.hp)}/{e.maxHp} ({math.round(e.pos.X)},{math.round(e.pos.Z)}) {e.state or ""} {o and o.type or "-"} {e.garrisonedIn or ""}`)
+				end
+			end
+			table.sort(lines)
+			return table.concat(lines, "\n")
+		end,
 		-- Wildkin camps: one line per camp (members' type, hp, position, state); "respawn" makes cleared
 		-- camps due now (they still wait until nobody stands at the den).
 		camps = function(respawn: string?)

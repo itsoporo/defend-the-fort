@@ -40,6 +40,12 @@ local TWIST: { [string]: (def: any) -> string } = {
 	end,
 }
 
+-- One entry per passive id (Config.Units passive): the unit tooltip lists it, the HUD may also show it alone.
+Descriptions.Passives = {} :: { [string]: Entry }
+for _, def in Defs.Units do
+	Descriptions.Passives[def.passive.id] = { title = def.passive.name, text = def.passive.text, role = "Passive" }
+end
+
 local function plural(roles: { string }): string
 	local names = {}
 	for _, role in roles do
@@ -88,6 +94,7 @@ function Descriptions.unit(unitType: string): Entry
 	if TWIST[unitType] then
 		table.insert(lines, TWIST[unitType](def))
 	end
+	table.insert(lines, `Passive \u{B7} {def.passive.name}: {def.passive.text}`)
 	local versus = matchups(def.role)
 	if versus then
 		table.insert(lines, versus)
@@ -180,13 +187,16 @@ end
 Descriptions.KeepUpgrade = { title = "Upgrade keep", text = "Raises your keep a tier: more population, a tougher keep with more arrows, and the units that need that tier.\nIt keeps fighting and training meanwhile.\nHotkey U" } :: Entry
 Descriptions.CancelBuild = { title = "Cancel build", text = "Tears down this unfinished structure and refunds the part of its price not yet built: all of it if no work has been done." } :: Entry
 Descriptions.IdleMiners = { title = "Idle miners", text = "Selects every miner of yours with nothing to do.\nThen right-click a crystal to mine, or pick a structure to build." } :: Entry
-Descriptions.Keeps = { title = "Keeps", text = "Health of your keep and the enemy's. Break theirs to win; lose yours and the match is over." } :: Entry
+Descriptions.Keeps = { title = "Statues", text = "Health of your Statue and the enemy's. Break theirs to win; lose yours and the match is over.\nThe keep is only your production base: losing it stops training but does not end the match." } :: Entry
+Descriptions.Statue = { title = "Hero Statue", text = `Your side's monument, {Game.Statue.hp} HP, standing before the keep. Defend it: the match ends when it falls.\nBreak the enemy's to win.` } :: Entry
+Descriptions.Heart = { title = "The Heart", text = `Hold more fighters than the enemy within {Game.Heart.radius} studs of the centre for {Game.Heart.holdTime} s to claim it.\nThe holder earns +{math.round((Game.Heart.goldMult - 1) * 100)}% passive gold, +{Game.Heart.manaPerSec} mana a second and deals +{math.round((Game.Heart.damageMult - 1) * 100)}% damage there.` } :: Entry
 Descriptions.Queue = { title = "Queued unit", text = "Click to cancel it. The full price and its population come back." } :: Entry
 
+-- Defend / Advance / Retreat (and Hold) always command the WHOLE army, not the selection.
 Descriptions.Stances = {
 	Defend = { title = "Defend", text = "The army rallies in front of your keep and fights whatever comes to it.\nUse it to regroup and hold while your economy grows.\nHotkey J" },
-	Advance = { title = "Advance", text = "The whole army attack-moves down the lane to the enemy keep, fighting everything on the way.\nHotkey K" },
-	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep. Units heal there and archers shoot from it.\nThe keep holds {Game.Keep.capacity}.\nHotkey L` },
+	Advance = { title = "Advance", text = "The whole army attack-moves down the lane to the enemy Statue, fighting everything on the way.\nHotkey K" },
+	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep (it holds {Game.Keep.capacity}); the rest wait before it. Units heal inside and archers shoot from it.\nHotkey L` },
 } :: { [string]: Entry }
 
 Descriptions.Commands = {
@@ -194,7 +204,7 @@ Descriptions.Commands = {
 	Hold = { title = "Hold ground", text = "Selected units stay put: they attack anything in range but never chase.\nHotkey H" },
 	Formation = { title = "Form ranks", text = "Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHotkey F (forms at the pointer). Hold F and press Q / E for fewer / more units per rank.\nB spreads the selection out (press again to spread further)." },
 	Disperse = { title = "Disperse", text = "Selected units spread out from their centre, keeping their arrangement: less splash damage taken.\nPress again to spread further.\nHotkey B" },
-	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
+	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside ({math.round(Game.GarrisonHeal.Keep * 100)}% of max HP a second) and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
 	Ungarrison = { title = "Empty", text = "Everyone inside comes out." },
 	SelectArmy = { title = "Select army", text = "Selects every fighting unit you own. Miners are left alone.\nHotkey Ctrl+A" },
 } :: { [string]: Entry }

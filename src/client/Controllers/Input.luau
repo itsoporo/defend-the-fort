@@ -1,10 +1,14 @@
 --!strict
 -- Army input: selection (shared Selection module) and orders (Input/Orders). The player walks a ghost
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
--- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = all of that type on screen),
--- short still right click orders, G arms attack-move for the next left click (G, right click or Escape disarms). Keys: R stop, H hold, F formation
--- (hold F + Q/E: units per rank), B disperse,
--- Ctrl+A all fighters, Escape clear. (Build keys Z/X/C/V and U = upgrade live in the Hud controller.)
+-- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = same type within SIMILAR_RADIUS studs,
+-- Ctrl+double click = all of that type on screen), short still right click orders, G arms attack-move for the
+-- next left click (G, right click or Escape disarms). Keys: R stop, H hold, B disperse, Ctrl+A all fighters,
+-- Escape clear, 1-5 control groups (Ctrl+digit saves, digit recalls, double tap centres the camera).
+-- Hold F: formation preview at the mouse (discs under the slots); wheel or Q / E cycle Line / Column / Wedge /
+-- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; release F commits, right click or
+-- Escape cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
+-- stances and U = upgrade live in the Hud / Powers controllers.
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
 -- walls link two posts,
@@ -14,6 +18,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 
 local Selection = require(script.Parent.Parent.Selection)
 local Camera = require(script.Parent.Parent.Input.Camera)
@@ -23,11 +30,19 @@ local BuildMode = require(script.Parent.Parent.BuildMode)
 local PowerMode = require(script.Parent.Parent.PowerMode)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Game = require(ReplicatedStorage.Shared.Config.Game)
+local Keys = require(ReplicatedStorage.Shared.Config.Keys)
+local Formations = require(ReplicatedStorage.Shared.Formations)
+local InputContext = require(script.Parent.Parent.InputContext)
+local FormationPreview = require(script.Parent.Parent.Input.FormationPreview)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
 local LONG_PRESS = 0.4
 local MOUSE_SLOP, TOUCH_SLOP = 18, 36 -- px around the pointer that still picks a unit
+local SIMILAR_RADIUS = 40 -- studs: double click selects the same type this close to the clicked unit
+local GROUP_TAP = 0.4 -- s between two taps of a group digit that centre the camera
+local GROUP_KEYS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5 } -- Keys.SelectGroup
+local GAP_STEP, GAP_MIN, GAP_MAX = 0.2, 1, 8 -- spacing wheel step; the server clamps to the same range
 
 -- Mouse cursor per armed mode. Built-in images for now: swap in the art set's icon_action_AttackMove /
 -- icon_action_Build once assets/ui/manifest.json has them (as cursor-sized images, 64 px at most).
@@ -40,6 +55,7 @@ local CURSORS = {
 local RMB_MOVE, RMB_TIME = 6, 0.35 -- px / s: beyond either, a right press was a camera drag
 
 type Press = { touch: InputObject?, start: Vector3, time: number, mode: string? }
+type Shape = { kind: string, perRow: number, gap: number }
 
 local function start()
 	local player = Players.LocalPlayer
@@ -64,6 +80,18 @@ local function start()
 
 	-- The drag rectangle is authored in StarterGui.Hud; the Hud controller puts Hud into PlayerGui.
 	local box = player:WaitForChild("PlayerGui"):WaitForChild("Hud"):WaitForChild("MainFrame"):WaitForChild("SelectionBox") :: Frame
+
+	local function ctrlDown(): boolean
+		return UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+	end
+
+	local function shiftDown(): boolean
+		return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	end
+
+	local function addDown(): boolean -- Ctrl, with Shift as an alias
+		return ctrlDown() or shiftDown()
+	end
 
 	local function idOf(part: Instance): number
 		return part:GetAttribute("EntityId") :: number
@@ -166,9 +194,21 @@ local function start()
 		local now = os.clock()
 		if id == lastId and now - lastTime < DOUBLE_CLICK then
 			local typeId = part:GetAttribute("TypeId")
-			select(ownOnScreen(function(unit)
-				return unit:GetAttribute("TypeId") == typeId
-			end), add)
+			if ctrlDown() then -- Ctrl + double click: every one of that type on screen
+				select(ownOnScreen(function(unit)
+					return unit:GetAttribute("TypeId") == typeId
+				end), add)
+			else -- double click: same type close to the clicked unit
+				local origin = part.Position
+				local out = {}
+				for _, unit in units:GetChildren() do
+					local p = (unit :: BasePart).Position
+					if isOwn(unit) and unit:GetAttribute("TypeId") == typeId and Vector2.new(p.X - origin.X, p.Z - origin.Z).Magnitude <= SIMILAR_RADIUS then
+						table.insert(out, idOf(unit))
+					end
+				end
+				select(out, add)
+			end
 		elseif add and Selection.has(id) then
 			Selection.set(without(id))
 		else
@@ -191,9 +231,10 @@ local function start()
 	end
 
 	local press: Press?
-	local rmb: { start: Vector3, time: number, moved: number }? -- right button is shared with camera rotation
+	local rmb: { start: Vector3, time: number, moved: number, panel: boolean }? -- right button is shared with camera rotation; panel = a HUD panel was open at the press (that click only closes it)
 	local mousePos: Vector3?
-	local shape: { at: Vector3?, perRow: number } = { at = nil, perRow = Game.FormationRow } -- the F formation (kept between uses)
+	local shape: Shape = { kind = "Line", perRow = Game.FormationRow, gap = Game.FormationSpacing } -- the F formation (kept between uses)
+	local formation = { active = false, count = 0 } -- F held: preview shown, committed on release
 	local attackArmed = false -- G pressed: the next left click attack-moves
 
 	local function refreshCursor()
@@ -205,6 +246,7 @@ local function start()
 
 	local function armAttack(on: boolean)
 		attackArmed = on
+		InputContext.set("attack", on)
 		refreshCursor()
 	end
 	Build.start(team)
@@ -231,12 +273,118 @@ local function start()
 		return false
 	end
 
-	local function ctrlDown(): boolean
-		return UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+	---- Formation (hold F) ----
+
+	local function pointerPos(): Vector3 -- the mouse in the same space as input.Position
+		local m = mousePos
+		if m then
+			return m
+		end
+		local loc = UserInputService:GetMouseLocation()
+		return Vector3.new(loc.X, loc.Y - GuiService:GetGuiInset().Y, 0)
 	end
 
-	local function addDown(): boolean -- Ctrl, with Shift as an alias
-		return ctrlDown() or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	local function perRow(): number -- never more per rank than there are units
+		return math.min(shape.perRow, math.max(formation.count, 1))
+	end
+
+	local function showShape() -- the HUD reads these two for its hint row
+		player:SetAttribute("FormationName", shape.kind)
+		player:SetAttribute("FormationPerRow", perRow())
+	end
+
+	local function cycleShape(dir: number)
+		local i = table.find(Formations.Types, shape.kind) or 1
+		shape.kind = Formations.Types[(i - 1 + dir) % #Formations.Types + 1]
+		showShape()
+	end
+
+	local WHEEL = "FormationWheel"
+	local function onWheel(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+		if state == Enum.UserInputState.Change and formation.active then
+			local dir = if input.Position.Z > 0 then 1 else -1
+			if shiftDown() then
+				shape.perRow = math.clamp(perRow() + dir, 1, math.max(formation.count, 1))
+				showShape()
+			elseif ctrlDown() then
+				shape.gap = math.clamp(math.round((shape.gap + dir * GAP_STEP) * 10) / 10, GAP_MIN, GAP_MAX)
+			else
+				cycleShape(dir)
+			end
+		end
+		return Enum.ContextActionResult.Sink -- no camera zoom while shaping
+	end
+
+	local function endFormation(commit: boolean)
+		if not formation.active then
+			return
+		end
+		formation.active = false
+		ContextActionService:UnbindAction(WHEEL)
+		InputContext.set("formation", false)
+		FormationPreview.hide()
+		player:SetAttribute("FormationName", nil)
+		player:SetAttribute("FormationPerRow", nil)
+		if commit then
+			local m = pointerPos()
+			local at = if overGui(m) then nil else Camera.groundAt(m.X, m.Y) -- over the HUD: form up where they stand
+			Orders.formation(team, at, perRow(), shape.gap, shape.kind)
+		end
+	end
+
+	local function beginFormation()
+		formation.count = #Orders.ownUnits(team)
+		if formation.count == 0 then
+			return
+		end
+		armAttack(false)
+		formation.active = true
+		InputContext.set("formation", true)
+		ContextActionService:BindActionAtPriority(WHEEL, onWheel, false, Enum.ContextActionPriority.High.Value, Enum.UserInputType.MouseWheel)
+		showShape()
+	end
+
+	RunService.RenderStepped:Connect(function(dt)
+		if formation.active then
+			local m = pointerPos()
+			FormationPreview.update(team, shape.kind, formation.count, perRow(), shape.gap, if overGui(m) then nil else Camera.groundAt(m.X, m.Y), dt)
+		end
+	end)
+	Selection.Changed:Connect(function()
+		if formation.active then
+			formation.count = #Orders.ownUnits(team)
+			showShape()
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		endFormation(false) -- F's release would never arrive
+	end)
+
+	---- Control groups (1-5) ----
+
+	local groupTap = { n = 0, time = 0 }
+	local function recallGroup(n: number)
+		local live = {}
+		for _, id in Selection.groups[n] or {} do
+			local part = units:FindFirstChild(tostring(id))
+			if part and part:GetAttribute("State") ~= "Dead" then
+				table.insert(live, id)
+			end
+		end
+		if #live == 0 then
+			return
+		end
+		Selection.set(live)
+		local now = os.clock()
+		if groupTap.n == n and now - groupTap.time < GROUP_TAP then -- double tap: look at them
+			local sum = Vector3.zero
+			for _, id in live do
+				sum += (units:FindFirstChild(tostring(id)) :: BasePart).Position
+			end
+			local c = sum / #live
+			workspace.CurrentCamera:SetAttribute("FocusRequest", Vector3.new(c.X, 0, c.Z)) -- the Camera helper moves the ghost there
+		end
+		groupTap.n, groupTap.time = n, now
 	end
 
 	UserInputService.InputBegan:Connect(function(input)
@@ -247,20 +395,39 @@ local function start()
 		if not active() or (pointer and overGui(input.Position)) or (not pointer and UserInputService:GetFocusedTextBox()) then
 			return
 		end
+		local ctx = InputContext.get()
+		if ctx == "possess" then
+			return -- possessing a unit: it owns the keyboard and the mouse
+		end
+		-- Is `name` (a Keys binding) this key, and live in the current context?
+		local function hit(name: string): boolean
+			local b = Keys.Bindings[name]
+			return key.Name == b.key and table.find(b.contexts, ctx) ~= nil and (not b.ctrl or ctrlDown())
+		end
+		local group = GROUP_KEYS[key]
+		if group then print("DBG group", group, ctx, ctrlDown(), #Orders.ownUnits(team), #(Selection.groups[group] or {})) end
 		if t == Enum.UserInputType.MouseButton2 then
-			rmb = { start = input.Position, time = os.clock(), moved = 0 } -- decided on release
-		elseif key == Enum.KeyCode.Escape then
+			if ctx == "formation" then
+				endFormation(false) -- right click cancels the preview; its release must not order
+			else
+				rmb = { start = input.Position, time = os.clock(), moved = 0, panel = ctx == "panel" } -- decided on release
+			end
+		elseif hit("Cancel") then
 			press = nil
 			box.Visible = false
-			if attackArmed then -- Escape backs out of one thing at a time
+			if ctx == "formation" then -- Escape backs out of one thing at a time
+				endFormation(false)
+			elseif ctx == "attack" then
 				armAttack(false)
-			elseif PowerMode.current then
+			elseif ctx == "power" then
 				PowerMode.set(nil)
-			elseif BuildMode.current then
+			elseif ctx == "build" then
 				BuildMode.set(nil)
-			else
+			elseif ctx ~= "panel" then -- an open panel closes itself (HUD)
 				Selection.clear()
 			end
+		elseif left and ctx == "formation" then
+			return -- shaping a formation: clicks do nothing
 		elseif left and PowerMode.current then -- aiming a power: cast on release, no selection, no orders
 			if press then
 				press = nil -- a second finger cancels
@@ -287,29 +454,32 @@ local function start()
 			elseif not (attackMove and order(input.Position, 0, true)) then
 				press = { touch = if t == Enum.UserInputType.Touch then input else nil, start = input.Position, time = os.clock() }
 			end
-		elseif key == Enum.KeyCode.G then
+		elseif group and table.find(Keys.Bindings.SelectGroup.contexts, ctx) then
+			if ctrlDown() then
+				Selection.saveGroup(group, Orders.ownUnits(team))
+			else
+				recallGroup(group)
+			end
+		elseif hit("AttackMove") then
 			-- G again disarms. Only with an army to send, and never on top of another armed mode.
 			armAttack(not attackArmed and not BuildMode.current and not PowerMode.current and #Orders.ownUnits(team) > 0)
-		elseif key == Enum.KeyCode.R then
+		elseif hit("Stop") then
+			armAttack(false)
 			Orders.plain(team, "Stop")
-		elseif key == Enum.KeyCode.H then
+		elseif hit("Hold") then
+			armAttack(false)
 			Orders.plain(team, "Hold")
-		elseif key == Enum.KeyCode.F then
-			-- Forms at the pointer; while F is held, Q / E take one unit off / add one to each rank and
-			-- re-form at the same spot (the Powers controller ignores Q / E while F is down).
-			local m = mousePos
-			shape.at = if m and not overGui(m) then Camera.groundAt(m.X, m.Y) else nil
-			shape.perRow = math.min(shape.perRow, math.max(#Orders.ownUnits(team), 1))
-			Orders.formation(team, shape.at, shape.perRow, Game.FormationSpacing)
-			player:SetAttribute("FormationPerRow", shape.perRow) -- the HUD shows the hint while this is set
-		elseif (key == Enum.KeyCode.Q or key == Enum.KeyCode.E) and UserInputService:IsKeyDown(Enum.KeyCode.F) then
-			local n = #Orders.ownUnits(team)
-			shape.perRow = math.clamp(shape.perRow + (if key == Enum.KeyCode.E then 1 else -1), 1, math.max(n, 1))
-			Orders.formation(team, shape.at, shape.perRow, Game.FormationSpacing)
-			player:SetAttribute("FormationPerRow", shape.perRow)
-		elseif key == Enum.KeyCode.B then
+		elseif hit("Formation") then
+			beginFormation()
+		elseif hit("FormationNext") then
+			cycleShape(1)
+		elseif hit("FormationPrev") then
+			cycleShape(-1)
+		elseif hit("Disperse") then
+			armAttack(false)
 			Orders.plain(team, "Disperse")
-		elseif key == Enum.KeyCode.A and ctrlDown() then
+		elseif hit("SelectAll") then
+			armAttack(false)
 			local all = {}
 			for _, unit in units:GetChildren() do
 				if isOwn(unit) then
@@ -357,15 +527,17 @@ local function start()
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input.KeyCode == Enum.KeyCode.F then
-			player:SetAttribute("FormationPerRow", nil)
+		if input.KeyCode.Name == Keys.Bindings.Formation.key then
+			endFormation(true) -- release F: commit (right click / Escape already cancelled)
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			local r = rmb
 			rmb = nil
 			-- a short, still right click; anything else was a camera drag
 			if r and active() and os.clock() - r.time < RMB_TIME and r.moved < RMB_MOVE and (input.Position - r.start).Magnitude < RMB_MOVE then
-				if attackArmed then
+				if r.panel then
+					return -- the HUD closes its open panel on this click; it is not an order
+				elseif attackArmed then
 					armAttack(false)
 				elseif PowerMode.current then
 					PowerMode.set(nil)
@@ -419,6 +591,7 @@ local function start()
 	end)
 	matchState:GetAttributeChangedSignal("Winner"):Connect(function()
 		armAttack(false)
+		endFormation(false)
 	end)
 
 	-- An upgraded structure is a new entity: keep it selected.

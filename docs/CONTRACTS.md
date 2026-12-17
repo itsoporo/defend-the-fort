@@ -14,6 +14,11 @@ X = -200, team 2 at X = +200. All constants: `ReplicatedStorage.Shared.Config.Ga
 | `Workspace.Structures` | one `Part` per structure (greybox children inside) | `EntityId`, `Kind`="Structure", `Team`, `TypeId`="Keep", `HP`, `MaxHP`, `GarrisonCount` |
 | `Workspace.Resources` | one `Part` per crystal node | `EntityId`, `Kind`="Resource", `Team`=0, `TypeId`="Gold"/"Mana", `Amount`, `Rich` |
 
+**Statue** (`TypeId`="Statue", one per team, `Config.Game.Statue`, position `Game.Teams[n].statue`, in front of the keep): the
+WIN CONDITION. The match ends (`Winner`, `MatchEnd`) when a Statue falls; the keep is only the production base: losing it stops
+training (`Train` fails "your keep has fallen") but does not end the match. Same attributes as other structures (`HP`, `MaxHP`,
+`Team`, `TypeId`, `EntityId`); no `Built`/`Progress`. Prefabs `Assets.Models.Structures.Statue1/2` (tools/studio/bake_statues.luau).
+
 Built structures: `TypeId` = `Tower` / `Wall` / `Outpost` with attributes `Built` (bool) and `Progress` 0..1; the Keep has neither.
 Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points. A miner building has `State` = `Gather`.
 
@@ -26,6 +31,11 @@ Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points.
 ("Defend"/"Advance"/"Retreat"), `KeepId`, `QueueCount`, `QueueType` (TypeId or ""), `QueueProgress` 0..1,
 `Queue` (every queued TypeId in order, comma-separated; "" when empty),
 `KeepTier` 1..3 (`Config.Game.KeepTiers`), `KeepUpgradeProgress` 0..1 (0 = no upgrade under way). The keep part also carries `Tier`.
+`StatueId`, `StatueHP`, `StatueMaxHP` per team (the win-condition Statue; HP 0 once it has fallen).
+`MatchState` also carries the **Heart** (map centre, `Config.Game.Heart`): `HeartOwner` (0 nobody / 1 / 2), `HeartClaimant`
+(the team currently ahead, 0 = none) and `HeartProgress` 0..1 (how far the claimant is toward holding it; 1 = held). The holder
+earns x`goldMult` passive gold + `manaPerSec` mana and its units within `radius` of the centre deal x`damageMult`.
+A garrisoned unit's part has `Healing` = true while it regains HP (`Config.Game.GarrisonHeal`: Keep 4 %, Outpost / Tower 2 % of max HP per second).
 `PowerReady_<id>` per overseer power cast at least once (`Config.Powers`): `Workspace:GetServerTimeNow()` when it is ready
 again (absent = ready). A rallied unit's part carries `Buff` = "Rally" until the buff ends.
 
@@ -50,8 +60,8 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Garrison` | `unitIds`, `structureId` | Enter own keep: heal inside, archers add arrows |
 | `Ungarrison` | `structureId` | Everyone out |
 | `Stop` / `Hold` | `unitIds` | Clear orders / hold ground (attack in range, never chase) |
-| `Stance` | `stance` = `Defend` / `Advance` / `Retreat` | Whole army: rally home / attack-move to enemy keep / garrison |
-| `Formation` | `unitIds`, optional `position`, `perRow` (1-30), `gap` (studs, 1-8) | Line the units up in ranks (shields and blades in front, archers and casters behind) facing the enemy, holding ground |
+| `Stance` | `stance` = `Defend` / `Advance` / `Retreat` | The WHOLE army (every non-miner, whatever it is doing, also units garrisoned in towers/outposts and units trained later; miners keep mining except on Retreat): rally home / attack-move to the enemy Statue / garrison the keep (the rest wait at the rally point) |
+| `Formation` | `unitIds`, optional `position`, optional `formation` (one of `Shared/Formations.Types`: `Line` (default) / `Column` / `Wedge` / `Box` / `Circle` / `Staggered`; anything else = Line), `perRow` (1-30; only Line and Staggered read it), `gap` (studs, 1-8) | Put the units on the slots `Formations.world(...)` returns (slot 1 = front: shields and blades first, archers and casters last), facing the enemy, holding ground. The client hold-F preview uses the same module, so the discs it shows are where the units go. |
 | `Disperse` | `unitIds` (2+) | Spread the units out from their centre, keeping their arrangement; repeatable |
 | `Train` | `unitType` | Queue a unit (max 5 queued). Fails silently if unaffordable, or if the def's `tier` (default 1) is above `KeepTier` (reason "needs the <tier name> (keep tier N)"). |
 | `Build` | `structureType` + `position` + optional `yaw` (radians) + `unitIds` (miners); or `structureType = "Wall"` + `fromId` + `toId` + `unitIds`; or `structureId` + `unitIds` | Place a structure from `Config.Game.Structures` and send the miners to build it; wall two of your own Posts/Towers together (`link` defs: at most `maxLength` apart, costs `goldPerStud` x length); or send miners to an unfinished one. Defs with `from` (Tower) cannot be placed, only upgraded into. Without `yaw` the front (-Z) faces the enemy. Fails if unaffordable, overlapping or within `Game.BuildExclusion` of the enemy keep. With `queue = true` a miner already building appends the site to its job list and walks to it after the current one (Shift-placement does this; a dragged row queues every piece after the first). |
@@ -75,9 +85,16 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Upgraded` | `from` (old id), `to` (new id), `typeId`, `team`, `position` |
 | `KeepUpgrade` | `team`, `tier` (the tier being bought), `done` (false when it starts, true when it completes), `position` |
 | `Bounty` | `team` (paid), `amount` (gold), `position` (where the Wildkin fell) |
+| `Heart` | `owner` (new holder, 0 = nobody holds it now), `previous`, `position` (map centre), `radius`. Fired when the Heart changes hands or is lost. |
 | `Power` | `team` (caster), `power` (id), `position`, `radius`, `phase` = "Telegraph" (Strike only, with `delay` s until the hit: draw the warning) or "Impact"; Rally / Mend impacts add `targets` (unit ids) and `duration` |
 
 Melee hits have no event: watch `AttackTick` on the attacker (it also ticks once per mage bolt and per healer cast).
+
+**Passives**: every `Config.Units` def has `passive = { id, name, text, ...effect }` (shown in the unit tooltip and in
+`Descriptions.Passives[id]`). Effects live in Sim: carry +10 % (Delver, Thrall), +20 % damage to wounded (Bladesworn),
++10 % range while holding (Longbow, Bonebow), -20 % damage while standing still (Bulwark), reflect melee (Dreadguard 15 %, Thornslinger 10 %),
+-20 % ranged damage taken (Old Tusk), +10 % speed (Reaver, Gnasher), longer blind / curse (Lumen / Hexer), self-heal from drain (Leech),
+heal pulse every 5 s to allies within 10 studs (Mender, fires `Heal` events).
 
 **Shrine casters** (`role` Mage / Healer in `Config.Units`, `tier` 2). Neither has `ranged` (that means arrows:
 towers and keep volleys take archers only). Mage: `bolt`, `splash`, plus `blind` (Lumen: the struck wait that long
@@ -92,8 +109,8 @@ attack or garrison towers; they follow AttackMove orders a few studs behind the 
 - `Sim.execute(teamId, cmd) -> ok, reason` — same commands as above. The only way to act.
 - `Sim.entities[id]` — `{ id, kind, team, typeId, pos: Vector3 (Y=0), hp, maxHp, radius }`;
   units add `def` (Config entry), `state`, `order`, `garrisonedIn`, `carry`; resources add `resType`, `amount`, `rich`;
-  structures add `garrison` (array). **Read only.**
-- `Sim.teams[teamId]` — `{ gold, mana, pop, popCap, queue, stance, keepId, tier, upgrade = { t, total }?, def = Config.Game.Teams[teamId] }`. Read only. Only teams 1 and 2.
+  structures add `garrison` (array; keep, towers, outposts). The Statue has no `sdef` / `garrison`. **Read only.**
+- `Sim.teams[teamId]` — `{ gold, mana, pop, popCap, queue, stance, keepId, statueId, tier, upgrade = { t, total }?, def = Config.Game.Teams[teamId] }` (`def.statue` = the Statue's position). Read only. Only teams 1 and 2.
 - `Sim.camps` — Wildkin camps `{ def, pos, members = { unit }, respawnAt? }` (members may be dead: check `Sim.entities[m.id] == m`). Read only.
 - `Sim.unitsOf(teamId)`, `Sim.resources()`, `Sim.enemyTeam(teamId)`, `Sim.nearestResource(pos, "Gold"|"Mana")`, `Sim.running`.
 
@@ -105,6 +122,10 @@ attack or garrison towers; they follow AttackMove orders a few studs behind the 
 `clear()`, `has(id)`, `Changed` (fires with ids).
 `require(script.Parent.Parent.BuildMode)` — shared placement state: `current` (structure type or nil), `set(typeOrNil)`, `Changed`.
 `require(script.Parent.Parent.PowerMode)` — shared power aiming: `current` (power id or nil), `pointer` (screen point), `set(idOrNil)`, `cast(groundOrNil)`, `Changed`. Controllers/Powers owns the bar and ring; Input casts / cancels.
+`require(script.Parent.Parent.Selection)` also holds control groups: `groups[n]` (n = 1-5, unit ids), `saveGroup(n, ids)`, `GroupsChanged` (fires n). Input saves on Ctrl+digit and recalls on digit (double tap centres the camera), only while `InputContext.get() == "world"`.
+`require(script.Parent.Parent.InputContext)` — which keys are live: `get()` returns `"world"|"panel"|"formation"|"possess"|"build"|"power"|"attack"` (priority possess > formation > power > build > attack > panel > world), `changed` (fires the new name). `build` / `power` follow BuildMode / PowerMode by themselves; Input sets `attack` and `formation`; the HUD calls `InputContext.set("panel", open)` while a Z / X / C panel is open (digits are then panel slots and an Esc / right click only closes it: Input skips clearing the selection and ordering), the possession code calls `InputContext.set("possess", on)` (Input then ignores keys and mouse). Which key belongs to which context is `Shared/Config/Keys`; Input reads it.
+Hold F (Input/FormationPreview): LocalPlayer attributes `FormationName` (string, the type) and `FormationPerRow` (number) are set while F is held and cleared on release; wheel or Q / E cycle `Formations.Types`, Shift+wheel = units per rank, Ctrl+wheel = spacing; release commits `Orders.formation(team, pos, perRow, gap, kind)`; right click / Esc cancels.
+`Input/Orders` per-unit API for the billboard over one selected unit (each returns false when it cannot act, and logs to OrderLog so the path line shows): `Orders.send(unitId)` (AttackMove alone to the enemy statue; not for miners), `Orders.recall(unitId)` (Move to the own rally point), `Orders.garrison(unitId)` (Garrison in the nearest own finished keep / outpost / tower with room; towers take ranged units only).
 
 ## File ownership (parallel work — stay inside your files)
 

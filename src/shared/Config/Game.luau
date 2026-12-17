@@ -8,7 +8,7 @@ export type StructureDef = {
 	range: number?, damage: number?, cooldown: number?, capacity: number?, garrisonMult: number?,
 	link: boolean?, goldPerStud: number?, hpPerStud: number?, maxLength: number?,
 }
-export type TeamDef = { faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3 }
+export type TeamDef = { faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3, statue: Vector3 }
 export type ResourceDef = { type: string, pos: Vector3, amount: number, rich: boolean? }
 export type CampDef = { name: string, pos: Vector3, members: { { typeId: string, at: Vector3 } } }
 
@@ -30,8 +30,20 @@ Game.Keep = {
 	baseArrows = 2, -- built-in garrison archers
 	garrisonDamageMult = 3, -- anti-rush: x archer damage
 	capacity = 10,
-	healPerSec = 5,
 }
+
+-- The Statue: each team's win condition (the match ends when one falls; the keep is only the production
+-- base). It stands `dist` studs in front of the keep toward the lane, inside the keep's arrow range.
+Game.Statue = { hp = 2500, radius = 3, dist = 17 }
+
+-- Garrisoned units regain this share of max HP per second, by the structure they stand in (Healing
+-- attribute on the unit while it mends). Structures not listed use `default`.
+Game.GarrisonHeal = { Keep = 0.04, Outpost = 0.02, default = 0.02 } :: { [string]: number }
+
+-- The Heart (map centre): a team with more fighters than the enemy within `radius` for `holdTime`
+-- s holds it (MatchState.HeartOwner). The holder's passive gold is x`goldMult`, it gets `manaPerSec`
+-- mana, and its units within `radius` deal x`damageMult`. Wildkin and miners do not count.
+Game.Heart = { radius = 24, holdTime = 4, goldMult = 1.5, manaPerSec = 0.5, damageMult = 1.1 }
 
 -- Keep tiers (MatchState.TeamN.KeepTier). Upgrading costs gold + mana and takes buildTime seconds
 -- while the keep keeps fighting and training; on completion popCap, max HP and the built-in arrows
@@ -54,7 +66,7 @@ Game.Map = {
 local KEEP_X = Game.Map.halfLength - 25
 local function team(faction: string, side: number): TeamDef
 	local keep, fwd = Vector3.new(side * KEEP_X, 0, 0), Vector3.new(-side, 0, 0)
-	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26 }
+	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26, statue = keep + fwd * Game.Statue.dist }
 end
 Game.Teams = { [1] = team("Oathbound", -1), [2] = team("Gravemark", 1) } :: { [number]: TeamDef }
 
@@ -70,6 +82,14 @@ end
 table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, W * 0.44), amount = 8000, rich = true })
 table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, -W * 0.44), amount = 8000, rich = true })
 table.insert(resources, { type = "Mana", pos = Vector3.new(0, 0, 0), amount = 5000, rich = true })
+-- Plain nodes around the Heart (not rich, so no Wildkin den): gold flanking it, mana on the lane axis.
+local L = Game.Map.halfLength
+for _, sx in { -1, 1 } do
+	table.insert(resources, { type = "Mana", pos = Vector3.new(sx * L * 0.1, 0, 0), amount = 1800 })
+	for _, sz in { -1, 1 } do
+		table.insert(resources, { type = "Gold", pos = Vector3.new(sx * L * 0.1, 0, sz * W * 0.25), amount = 2500 })
+	end
+end
 Game.Resources = resources
 -- The Wildkin: neutral camps guarding the Heart's rich crystals, hostile to both teams. Members hold
 -- their spot, attack the nearest other unit within their aggro (or whoever hits them), walk home and
@@ -115,7 +135,8 @@ Game.Structures = {
 	-- gold = a typical span, for UI that expects a number; the real price is goldPerStud * length
 	Wall = { name = "Palisade Wall", gold = 60, goldPerStud = 4, hpPerStud = 60, radius = 0.8, size = Vector3.new(6, 4, 1.6),
 		buildTime = 6, blocks = true, link = true, maxLength = 28 },
-	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 15, dropoff = true },
+	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 15, dropoff = true,
+		capacity = 6 }, -- a shelter: any unit may garrison and heals
 } :: { [string]: StructureDef }
 Game.BuildOrder = { "Stakes", "Post", "Wall", "Outpost" }
 Game.BuildExclusion = 55 -- no building this close to the enemy keep

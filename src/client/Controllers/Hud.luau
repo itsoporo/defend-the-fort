@@ -48,10 +48,11 @@ type Main = Frame & {
 	StanceBar: ImageLabel & { DefendButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton },
 	Minimap: ImageLabel & { Map: TextButton & { ViewRect: Frame } },
 	SelectionPanel: ImageLabel & {
+		Divider: Frame,
 		Top: Frame & { Icon: ImageLabel, Header: TextLabel },
 		Body: Frame & {
 			SubLabel: TextLabel, Groups: Frame, HpBar: Bar & { HpText: TextLabel }, ProgressBar: Bar & { Text: TextLabel },
-			Commands: Frame & { StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, DisperseButton: KeyButton, GarrisonButton: Button, UngarrisonButton: Button },
+			Commands: Frame & { Grid: UIGridLayout, StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, DisperseButton: KeyButton, GarrisonButton: Button, UngarrisonButton: Button },
 			UpgradeButton: KeyButton & { Cost: Cost }, CancelButton: PriceButton, AttackTip: TextLabel, BuildTip: TextLabel,
 		},
 	},
@@ -162,6 +163,8 @@ function Hud.start()
 	local groupRows: { GroupRow } = {}
 	local markers: { [string]: { Frame } } = { MinimapUnitDot = {}, MinimapKeep = {}, MinimapCrystal = {}, MinimapStructure = {}, MinimapWall = {} }
 	local controlsOpen = true
+	local compact = false -- narrow screen or phone (applyLayout)
+	local selectionRoom = math.huge -- design px the selection panel may be tall before it is shrunk to fit
 	local autoCollapse = true -- close the card once the player has found their feet, unless they toggled it
 	local orders = 0
 	local tipOwner: GuiObject? = nil -- control the tooltip is showing for
@@ -668,12 +671,15 @@ function Hud.start()
 			title, iconKey = if def then def.name else typeId, "icon_unit_" .. typeId
 			sub = `{if own then "" else "Enemy "}{if def then def.role else "Unit"}, {str(first, "State")}`
 		end
+		-- Compact: a short card under the minimap, its title in the health bar and the commands in one row.
 		local top = selection.Top
+		top.Visible, selection.Divider.Visible = not compact, not compact
+		commands.Grid.CellSize = if compact then UDim2.new(0.2, -10, 0, 66) else UDim2.new(0.5, -GAP / 2, 0, 66)
 		top.Header.Position = UDim2.fromOffset(if setIcon(top.Icon, iconKey) then 54 else 0, 0)
 		top.Header.Text = Theme.spaced(title)
 		body.SubLabel.Text = sub
-		body.SubLabel.Visible = not many
-		body.Groups.Visible = many
+		body.SubLabel.Visible = not many and (not compact or maxHp <= 0)
+		body.Groups.Visible = many and not compact
 		for i = 1, math.max(#groupRows, if many then #order else 0) do
 			local row = groupRows[i]
 			if not row then
@@ -693,14 +699,14 @@ function Hud.start()
 		end
 		body.HpBar.Visible = maxHp > 0
 		body.HpBar.Fill.Size = UDim2.fromScale(if maxHp > 0 then math.clamp(hp / maxHp, 0, 1) else 0, 1)
-		body.HpBar.HpText.Text = `{math.ceil(hp)} / {maxHp}`
+		body.HpBar.HpText.Text = `{if compact then title .. "   " else ""}{math.ceil(hp)} / {maxHp}`
 		body.ProgressBar.Visible = progress ~= nil
 		if progress then
 			local clamped = math.clamp(progress, 0, 1)
 			body.ProgressBar.Fill.Size = UDim2.fromScale(clamped, 1)
 			body.ProgressBar.Text.Text = `{if unfinished then "Building" else "Upgrading"} {math.floor(clamped * 100)}%`
 		end
-		body.BuildTip.Visible = miners
+		body.BuildTip.Visible = miners and not compact
 		body.AttackTip.Visible = own and kind == "Unit" and not touch
 
 		local unitCmds = own and kind == "Unit"
@@ -876,7 +882,7 @@ function Hud.start()
 		local width, height = screen.X / g, screen.Y / g
 
 		local trainW, buildW = #roster * (SLOT_W + GAP) + 24, #Defs.BuildOrder * (SLOT_W + GAP) + 24 -- unscaled
-		local compact = width < trainW + 532 + SEL_W + 4 * MARGIN
+		compact = width < trainW + 532 + SEL_W + 4 * MARGIN
 		local stanceW, armyW = if compact then 100 else 112, if compact then 100 else 136
 		local trayW = 3 * (stanceW + GAP) + armyW + 2 * GAP
 		-- Compact slot bars shrink until they clear the tray and leave half the height to the battlefield.
@@ -899,7 +905,9 @@ function Hud.start()
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 		minimap.Position = if compact then UDim2.new(1, -MARGIN, 0, MARGIN) else UDim2.new(1, -MARGIN, 1, -MARGIN)
-		selection.Position = UDim2.new(1, -MARGIN, 1, -((if compact then TRAY_H else mapH) + 2 * MARGIN))
+		selection.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
+		selection.Position = if compact then UDim2.new(1, -MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, -MARGIN, 1, -(mapH + 2 * MARGIN))
+		selectionRoom = if compact then height - (3 * MARGIN + mapH) - (TRAY_H + 2 * MARGIN) else math.huge
 		local topScale = if compact then math.min(1, (width - mapW - 3 * MARGIN) / TOP_W) else 1
 		topBar.Scale.Scale = topScale
 		topBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
@@ -925,6 +933,19 @@ function Hud.start()
 		end
 		refreshTeam()
 	end
+
+	-- Compact: the selection card shrinks when its content is taller than the gap between minimap and stance tray.
+	selection:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local scale = selection:FindFirstChild("Scale") -- baked after the first art pass: a place not re-baked yet has none
+		if not scale or not scale:IsA("UIScale") then
+			return
+		end
+		local natural = selection.AbsoluteSize.Y / (main.Scale.Scale * scale.Scale)
+		local fit = math.clamp(selectionRoom / math.max(natural, 1), 0.6, 1)
+		if math.abs(fit - scale.Scale) > 0.01 then
+			scale.Scale = fit
+		end
+	end)
 
 	---- Wiring ----
 

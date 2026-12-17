@@ -10,6 +10,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Units = require(Shared.Config.Units)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
+local Hits = require(script.Parent.Parent.Vfx.Hits)
+local Destruction = require(script.Parent.Parent.Vfx.Destruction)
+local Placement = require(script.Parent.Parent.Vfx.Placement)
 
 local MAX_ARROWS = 80 -- flying at once; extra volleys are not drawn
 local MAX_PER_VOLLEY = 12
@@ -129,6 +132,7 @@ local function stepArrows()
 				table.insert(freeParts, a.part)
 				if a.spark then
 					Flipbook.emit("impact_spark", a.to)
+					Hits.arrow(a.to)
 				end
 			end
 			arrows[i] = arrows[#arrows]
@@ -226,14 +230,15 @@ function Vfx.start()
 		elseif name == "Heal" then
 			onHeal(data)
 		elseif name == "Death" then
-			if data.kind == "Structure" then -- big dust only for collapses
-				Flipbook.emit("dust_puff", data.position + UP, { scale = 5 })
+			if data.kind == "Structure" then -- shake, then crumble with debris, dust and a puff (Vfx/Destruction)
+				Destruction.collapse(data)
 			elseif not crowded(data.position) then
 				Flipbook.emit("dust_puff", data.position + UP * 0.5, { scale = 0.28, transparency = 0.5 })
 			end
 		end
 	end)
 	RunService.PreRender:Connect(stepArrows)
+	Placement.start()
 
 	local units = Workspace:WaitForChild("Units")
 	units.ChildAdded:Connect(watchUnit)

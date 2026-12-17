@@ -22,10 +22,13 @@ local Looks = require(Render.UnitLooks)
 local Animations = require(Render.Animations)
 local Rig = require(Render.Rig)
 local Overlays = require(Render.Overlays)
+local Highlights = require(Render.Highlights)
+local Fx = require(script.Parent.Parent.Vfx.Fx)
 
 local SMOOTH = 14 -- 1/s: how hard a rig chases its root (the root steps at 15 Hz)
 local SNAP = 12 -- studs: further than this is a teleport (ungarrison), not a walk
 local STRIDE = 1.6 -- walk-cycle radians per stud travelled
+local WALK_CLIP_SPEED = 1.7 -- the owner's Walk clip plays this much faster than authored, so feet keep up with the ground
 local POLL_EVERY = 4 -- frames between attribute reads of one unit
 local FAR_EVERY = 8 -- frames between updates of an off-screen unit (never animated); also structure polls
 
@@ -44,7 +47,7 @@ type Unit = {
 	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
 	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?,
 	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
-	clips: string?,
+	clips: string?, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
 	ring: Overlays.DashRing?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
 }
 type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
@@ -62,6 +65,9 @@ local moveParts: { BasePart }, moveCFs: { CFrame } = {}, {}
 local scratch = Animations.new()
 local frame = 0
 local NAMES_UP_TO = 4 -- selected bars show the unit's name only for a small selection (no wall of names)
+local AURA_DIST = 70 -- studs: status auras only on units this close to the camera
+local HEAL_SHOW = 1.4 -- s the healing aura stays after the last HP gain
+local selGroup: Folder? = nil -- selected unit rigs live in here: ONE Highlight outlines them all (Render/Highlights)
 
 local function num(inst: Instance, name: string, default: number): number
 	local v = inst:GetAttribute(name)
@@ -90,10 +96,54 @@ local function torsoOf(rig: RigInst): BasePart
 	return rig.parts[1]
 end
 
+-- Where a rig lives: nowhere while garrisoned, in the selection group (one shared Highlight) while selected.
+local function parentRig(u: Unit)
+	local rig = u.rig
+	if not rig then
+		return
+	end
+	local parent: Instance? = if u.hidden then nil elseif u.inGroup then selGroup else container
+	if rig.model.Parent ~= parent then
+		rig.model.Parent = parent
+	end
+end
+
+-- Status auras (Fx.attach): enraged while rallied, healing for a moment after HP is gained. Only near the camera.
+local function refreshAura(u: Unit, now: number)
+	local cam = Workspace.CurrentCamera
+	local want: string? = nil
+	if cam and u.rig and not u.hidden and u.state ~= "Dead" and (u.cf.Position - cam.CFrame.Position).Magnitude < AURA_DIST then
+		if u.root:GetAttribute("Buff") == "Rally" then
+			want = "AuraRage"
+		elseif u.healUntil > now then
+			want = "AuraHeal"
+		end
+	end
+	if want ~= u.auraName then
+		if u.aura then
+			Fx.detach(u.aura)
+			u.aura = nil
+		end
+		u.auraName = nil
+		if want and u.rig then
+			u.torso = u.torso or torsoOf(u.rig)
+			u.aura = Fx.attach(want, u.torso :: BasePart)
+			u.auraName = if u.aura then want else nil -- nil = over budget: try again next poll
+		end
+	end
+end
+
 local function refreshOverlays(u: Unit)
 	local rig = u.rig
 	local alive = rig ~= nil and not u.hidden and u.state ~= "Dead"
 	local sel = alive and selected[u.id] == true
+	if sel ~= u.inGroup then
+		u.inGroup = sel
+		if sel and not selGroup then
+			selGroup = Highlights.group(Looks.TeamColor[u.team] or Color3.new(1, 1, 1))
+		end
+		parentRig(u)
+	end
 	if sel and not u.ring then
 		u.ring = Overlays.dashRing(Looks.TeamColor[u.team] or Color3.new(1, 1, 1), Looks.Ring.radius, { width = Looks.Ring.thickness, grow = true })
 	elseif not sel and u.ring then
@@ -147,8 +197,8 @@ local function poll(u: Unit, now: number)
 		end
 		local def = Units.Defs[typeId]
 		rig = R.acquire(typeId)
-		rig.model.Parent = container
 		u.rig = rig
+		parentRig(u)
 		u.typeId = typeId
 		u.id = num(root, "EntityId", 0)
 		u.team = num(root, "Team", 0)
@@ -168,7 +218,7 @@ local function poll(u: Unit, now: number)
 		local hidden = state == "Garrisoned"
 		if hidden ~= u.hidden then
 			u.hidden = hidden
-			rig.model.Parent = if hidden then nil else container
+			parentRig(u)
 			u.cf = root.CFrame
 		end
 	end
@@ -189,8 +239,14 @@ local function poll(u: Unit, now: number)
 	end
 
 	u.maxHp = num(root, "MaxHP", 1)
+	local prevHp = u.hp
 	u.hp = num(root, "HP", u.maxHp)
+	if u.hp > prevHp and u.hpSeen and not u.hidden then
+		u.healUntil = now + HEAL_SHOW
+	end
+	u.hpSeen = true
 	refreshOverlays(u)
+	refreshAura(u, now)
 end
 
 local function addUnit(root: Instance)
@@ -202,7 +258,7 @@ local function addUnit(root: Instance)
 		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
 		state = "", hidden = false, tick = false, carry = nil, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
-		clips = nil,
+		clips = nil, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
 		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
@@ -220,6 +276,9 @@ local function removeUnit(root: Instance)
 	if last ~= u then
 		list[u.index] = last
 		last.index = u.index
+	end
+	if u.aura then
+		Fx.detach(u.aura)
 	end
 	if hoverUnit == u then
 		hoverUnit = nil
@@ -264,6 +323,7 @@ local function pollStructure(s: Structure)
 	local hp = num(part, "HP", maxHp)
 	local building = part:GetAttribute("Built") == false
 	local sel = selected[num(part, "EntityId", 0)] == true
+	Highlights.select(part, Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1), sel and hp > 0)
 	local hovered = hoverPart == part
 	local want = hp > 0 and (building or hp < maxHp or sel or hovered)
 	local bar = s.bar
@@ -311,7 +371,9 @@ local function removeStructure(part: Instance)
 		structures[s.part] = nil
 		if hoverPart == s.part then
 			hoverPart = nil
+			Highlights.hover(nil)
 		end
+		Highlights.select(s.part, Color3.new(), false)
 		if s.bar then
 			Overlays.freeBar(s.bar)
 		end
@@ -359,6 +421,11 @@ local function pickStructure(cam: Camera, mouse: Vector2): BasePart?
 	return if inst and inst:IsA("BasePart") then inst else nil
 end
 
+local function hoverKind(team: number): Highlights.Kind
+	local mine = Players.LocalPlayer:GetAttribute("Team")
+	return if team == mine then "own" else "enemy"
+end
+
 local function setHover(u: Unit?, part: BasePart?)
 	if u ~= hoverUnit then
 		local old = hoverUnit
@@ -369,10 +436,14 @@ local function setHover(u: Unit?, part: BasePart?)
 		if u then
 			refreshOverlays(u)
 		end
+		Highlights.hover(if u and u.rig then u.rig.model else nil, if u then hoverKind(u.team) else nil)
 	end
 	if part ~= hoverPart then
 		local old = hoverPart
 		hoverPart = part
+		if part or not hoverUnit then
+			Highlights.hover(part, if part then hoverKind(num(part, "Team", 0)) else nil)
+		end
 		local a, b = old and structures[old], part and structures[part]
 		if a then
 			pollStructure(a)
@@ -457,7 +528,7 @@ local function step(dt: number)
 				elseif u.state == "Gather" then "Dig"
 				elseif u.moveAmt > 0.05 then "Walk"
 				else nil
-			clipped = R.play(rig, name, if name == "Walk" then math.max(u.moveAmt, 0.3) else 1)
+			clipped = R.play(rig, name, if name == "Walk" then math.max(u.moveAmt, 0.3) * WALK_CLIP_SPEED else 1)
 		end
 		n = R.place(rig, cf, pose, moveParts, moveCFs, n, clipped)
 

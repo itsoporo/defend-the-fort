@@ -1,7 +1,7 @@
 --!strict
 -- Computer opponent. Strategy only: reads Sim state and acts through Sim.execute with the same
 -- commands a player has. Unit micro is the Sim's job. Contract: docs/CONTRACTS.md "Server API".
--- States: BuildUp -> Attack (stage outside keep arrow range, then siege) -> Regroup -> BuildUp;
+-- States: BuildUp -> Attack (stage outside keep arrow range, then siege the enemy Statue) -> Regroup -> BuildUp;
 -- Defend overrides while enemies are near the own keep.
 -- The army is driven with group AttackMove/Move/Formation instead of the Stance command, because
 -- Stance empties the keep (healing units, garrisoned archers) and sends reinforcements in one by one.
@@ -141,14 +141,13 @@ end
 local function tick(ai: AI)
 	local Sim, teamId, d = ai.Sim, ai.teamId, ai.d
 	local team = Sim.teams[teamId]
-	local keep = Sim.entities[team.keepId]
-	if not keep then
-		return
-	end
+	-- a fallen keep is a setback, not the end: the AI keeps playing (and defending) from where it stood
+	local keep: Entity = Sim.entities[team.keepId] or ({ id = -1, pos = team.def.keep, garrison = {} } :: any)
 	local now = os.clock()
 	local home = team.def
 	local enemyId = Sim.enemyTeam(teamId)
 	local enemyKeepPos = Game.Teams[enemyId].keep
+	local enemyStatuePos = Game.Teams[enemyId].statue -- the win condition: breaking it ends the match
 	local function exec(cmd: any): (boolean, any)
 		return Sim.execute(teamId, cmd)
 	end
@@ -190,7 +189,7 @@ local function tick(ai: AI)
 	end
 	local threats: { Entity } = {} -- enemies at the keep, or at the defence line once there is one to hold
 	for _, u in foes do
-		if (u.pos - keep.pos).Magnitude <= T.defendRadius or (#works > 0 and (u.pos - ai.plan.hold).Magnitude <= T.lineRadius) then
+		if (u.pos - keep.pos).Magnitude <= T.defendRadius or (u.pos - home.statue).Magnitude <= T.defendRadius or (#works > 0 and (u.pos - ai.plan.hold).Magnitude <= T.lineRadius) then
 			table.insert(threats, u)
 		end
 	end
@@ -251,7 +250,7 @@ local function tick(ai: AI)
 	if state == "Defend" and threats[1] then
 		objective = threats[1].pos
 	elseif siege then
-		objective = enemyKeepPos
+		objective = enemyStatuePos
 	elseif state == "Attack" then
 		local K = Game.Keep
 		objective = enemyKeepPos + (home.keep - enemyKeepPos).Unit * (K.range + K.radius + T.stageMargin)
@@ -652,8 +651,8 @@ local function tick(ai: AI)
 		exec({ type = "AttackMove", unitIds = group, position = objective })
 	end
 
-	-- Breach: the keep stays the goal, but a siege stuck at a wall focuses the weakest piece in its way.
-	local front = siege and near(field, enemyKeepPos, T.homeRadius) or {}
+	-- Breach: the enemy Statue stays the goal, but a siege stuck at a wall focuses the weakest piece in its way.
+	local front = siege and near(field, enemyStatuePos, T.homeRadius) or {}
 	if #front == 0 then
 		return
 	end
@@ -661,7 +660,7 @@ local function tick(ai: AI)
 	for _, u in front do
 		centre += u.pos / #front
 	end
-	local toKeep = (centre - enemyKeepPos).Magnitude
+	local toKeep = (centre - enemyStatuePos).Magnitude
 	if not ai.best or toKeep < ai.best - 4 then
 		ai.best, ai.progressAt = toKeep, now
 	end

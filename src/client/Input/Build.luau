@@ -18,12 +18,20 @@ local Orders = require(script.Parent.Orders)
 local OrderLog = require(script.Parent.Parent.OrderLog)
 
 local GRID = 2
+-- The ghost hangs from a fingertip at its top: it swings against the pointer's velocity and settles when it stops.
+local SWAY_GAIN = 0.0055 -- rad of lean per stud/s of pointer speed
+local SWAY_MAX = 0.3 -- rad
+local SWAY_FREQ = 9 -- rad/s spring: the swing speed
+local SWAY_DAMP = 0.32 -- damping ratio: < 1 wobbles a little before it stops
 local ROWS = { Stakes = true } -- dragging lays a row of these
 local ROW_MAX = 12
 local LEGAL, ILLEGAL = Color3.fromRGB(110, 220, 120), Color3.fromRGB(230, 80, 70)
 local PARCHMENT = Color3.fromRGB(232, 220, 190)
 
-type Ghost = { root: BasePart, offsets: { [BasePart]: CFrame }, tinted: { BasePart }, ok: boolean? }
+type Ghost = {
+	root: BasePart, offsets: { [BasePart]: CFrame }, tinted: { BasePart }, ok: boolean?,
+	last: Vector3?, tiltX: number, tiltZ: number, spinX: number, spinZ: number, -- pendulum state (see sway)
+}
 type Spot = { cf: CFrame, ok: boolean, cmd: { [string]: any }? } -- cf = ground position and heading
 
 local Build = {
@@ -215,7 +223,7 @@ local function newGhost(typeId: string): Ghost
 		root.Material = Enum.Material.SmoothPlastic
 	end
 	root.Name = "BuildGhost"
-	local ghost: Ghost = { root = root, offsets = {}, tinted = {} }
+	local ghost: Ghost = { root = root, offsets = {}, tinted = {}, last = nil, tiltX = 0, tiltZ = 0, spinX = 0, spinZ = 0 }
 	for _, d in { root, table.unpack(root:GetDescendants()) } do
 		if d:IsA("BasePart") then
 			d.Anchored, d.CanCollide, d.CanQuery, d.CanTouch = true, false, false, false
@@ -242,7 +250,30 @@ local function clear()
 	label.Enabled = false
 end
 
-local function step()
+-- One spring step of a damped pendulum lean (angle a, angular velocity w) toward `target`.
+local function spring(a: number, w: number, target: number, dt: number): (number, number)
+	w += (SWAY_FREQ * SWAY_FREQ * (target - a) - 2 * SWAY_DAMP * SWAY_FREQ * w) * dt
+	return a + w * dt, w
+end
+
+-- Pivot the ghost about its top: tilt against the pointer's ground velocity, then settle.
+local function sway(ghost: Ghost, cf: CFrame, dt: number): CFrame
+	local pos = cf.Position
+	local vx, vz = 0, 0
+	if ghost.last and dt > 0 then
+		vx, vz = (pos.X - ghost.last.X) / dt, (pos.Z - ghost.last.Z) / dt
+	end
+	ghost.last = pos
+	local targetZ = math.clamp(-vx * SWAY_GAIN, -SWAY_MAX, SWAY_MAX) -- lag behind in x: lean about Z
+	local targetX = math.clamp(vz * SWAY_GAIN, -SWAY_MAX, SWAY_MAX)
+	local sub = math.min(dt, 1 / 30)
+	ghost.tiltZ, ghost.spinZ = spring(ghost.tiltZ, ghost.spinZ, targetZ, sub)
+	ghost.tiltX, ghost.spinX = spring(ghost.tiltX, ghost.spinX, targetX, sub)
+	local top = pos + Vector3.new(0, ghost.root.Size.Y / 2, 0)
+	return CFrame.new(top) * CFrame.Angles(ghost.tiltX, 0, ghost.tiltZ) * CFrame.new(-top) * cf
+end
+
+local function step(dt: number)
 	if not BuildMode.current then
 		return
 	end
@@ -257,7 +288,7 @@ local function step()
 			ghost = newGhost(BuildMode.current :: string)
 			ghosts[i] = ghost
 		end
-		local cf = spot.cf * CFrame.new(0, ghost.root.Size.Y / 2, 0)
+		local cf = sway(ghost, spot.cf * CFrame.new(0, ghost.root.Size.Y / 2, 0), dt)
 		ghost.root.CFrame = cf
 		for part, offset in ghost.offsets do
 			part.CFrame = cf * offset

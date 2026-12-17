@@ -326,7 +326,7 @@ function builders.Templates()
 	local row = new("Frame", { Name = "GroupRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26) }, templates)
 	icon(row, nil, { Size = UDim2.fromOffset(26, 26) })
 	label(row, "CountLabel", { Position = UDim2.fromOffset(34, 0), Size = UDim2.new(0, 36, 1, 0), FontFace = NUM, TextSize = 20, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "0" })
-	label(row, "NameLabel", { Position = UDim2.fromOffset(72, 0), Size = UDim2.new(1, -72, 1, 0), TextSize = 18, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Unit" })
+	label(row, "NameLabel", { Position = UDim2.fromOffset(72, 0), Size = UDim2.new(1, -72, 1, 0), TextSize = 21, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Unit" })
 
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, marker("MinimapUnitDot", 6, nil, templates))
 	new("UIStroke", { Color = T.Shade, Thickness = 1.5 }, marker("MinimapKeep", 14, nil, templates))
@@ -335,8 +335,8 @@ function builders.Templates()
 	marker("MinimapWall", 3, nil, templates) -- the runtime sets its length and rotation
 
 	local control = new("Frame", { Name = "ControlRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26) }, templates)
-	label(control, "KeyLabel", { Size = UDim2.new(0, 124, 1, 0), Font = MONO, TextSize = 16, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "Key" })
-	label(control, "ActionLabel", { Position = UDim2.fromOffset(130, 0), Size = UDim2.new(1, -130, 1, 0), TextSize = 18, TextXAlignment = LEFT, Text = "Action" })
+	label(control, "KeyLabel", { Size = UDim2.new(0, 124, 1, 0), Font = MONO, TextSize = 17, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "Key" })
+	label(control, "ActionLabel", { Position = UDim2.fromOffset(130, 0), Size = UDim2.new(1, -130, 1, 0), TextSize = 21, TextXAlignment = LEFT, Text = "Action" })
 
 	-- World-space pop-up ("+50", "Watchtower built"). The runtime clones it, moves Anchor into
 	-- WorldFolder's clone under Workspace and adorns the gui to it.
@@ -382,7 +382,7 @@ function builders.TopBar()
 		bar(keeps, item[1], item[3], { Position = UDim2.fromOffset(50, y), Size = UDim2.fromOffset(182, 16) }, 1)
 	end
 	label(top, "Clock", { Position = UDim2.fromOffset(744, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
-	button(top, "IdleButton", "IDLE MINERS  0", 18, { Position = UDim2.fromOffset(852, 10), Size = UDim2.fromOffset(220, 46) })
+	button(top, "IdleButton", "IDLE MINERS  0", 22, { Position = UDim2.fromOffset(852, 10), Size = UDim2.fromOffset(220, 46) })
 	return top
 end
 
@@ -423,7 +423,7 @@ end
 function builders.QueueBar()
 	local strip = framed("card", "QueueBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + PILL_W, 1, -(COLUMN_H + MARGIN)), Size = UDim2.fromOffset(0, QUEUE_H), AutomaticSize = AUTO_X, Visible = PREVIEW }, 12, 8)
 	list(strip, true, 8, { VerticalAlignment = MIDDLE })
-	label(strip, "Caption", { LayoutOrder = 0, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 16, TextColor3 = T.Title, Text = spaced("Queue") })
+	label(strip, "Caption", { LayoutOrder = 0, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Title, Text = spaced("Queue") })
 	for i = 1, Game.MaxQueue do
 		local b = image("ImageButton", "Slot" .. i, "slot", { LayoutOrder = i, Size = UDim2.fromOffset(48, 48), SliceScale = 0.5, AutoButtonColor = true }, strip)
 		icon(b, nil, { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10) })
@@ -431,7 +431,7 @@ function builders.QueueBar()
 		cooldown(b, 3, 20)
 		b.Seconds.Position = UDim2.fromOffset(0, 10)
 	end
-	label(strip, "Note", { LayoutOrder = 9, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 16, TextColor3 = T.Secondary, Text = "click to cancel \u{B7} full refund" })
+	label(strip, "Note", { LayoutOrder = 9, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Secondary, Text = "click to cancel \u{B7} full refund" })
 	return strip
 end
 
@@ -476,13 +476,14 @@ end
 -- Stands on the minimap; grows upward with its content. Hidden until something is selected.
 function builders.SelectionPanel()
 	local p = framed("panel", "SelectionPanel", { Active = true, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -MARGIN, 1, -(MAP_H + 2 * MARGIN)), Size = UDim2.fromOffset(SEL_W, 0), AutomaticSize = AUTO_Y, Visible = PREVIEW }, 20, 18)
+	new("UIScale", { Name = "Scale" }, p) -- compact screens shrink a tall panel to fit
 	list(p, false, 8)
 	local top = new("Frame", { Name = "Top", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44) }, p)
 	icon(top, nil, { Size = UDim2.fromOffset(44, 44) })
 	title(top, "Header", "", 22, { Size = UDim2.fromScale(1, 1), TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
 	divider(p, 2)
 	local body = stack(p, "Body", 3, 8)
-	label(body, "SubLabel", { LayoutOrder = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT, TextWrapped = true })
+	label(body, "SubLabel", { LayoutOrder = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 20, TextColor3 = T.Secondary, TextXAlignment = LEFT, TextWrapped = true })
 	stack(body, "Groups", 2, 2)
 	local hp = bar(body, "HpBar", T.Hp, { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 22) })
 	label(hp, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 16, TextStrokeTransparency = 0, ZIndex = 2 })
@@ -496,8 +497,8 @@ function builders.SelectionPanel()
 	end
 	priceButton(body, "UpgradeButton", "UPGRADE", "U", { LayoutOrder = 6, Visible = false }) -- post -> tower, keep -> next tier
 	priceButton(body, "CancelButton", "CANCEL BUILD \u{B7} REFUND", nil, { LayoutOrder = 7, Visible = false }) -- unfinished structure
-	label(body, "AttackTip", { LayoutOrder = 8, Size = UDim2.new(1, 0, 0, 20), Text = "ATTACK-MOVE: hold G and click", TextSize = 15, TextColor3 = T.Secondary, TextXAlignment = LEFT })
-	label(body, "BuildTip", { LayoutOrder = 9, Size = UDim2.new(1, 0, 0, 20), Text = "BUILD: Z / X / C / V or the build strip", TextSize = 15, TextColor3 = T.Secondary, TextXAlignment = LEFT })
+	label(body, "AttackTip", { LayoutOrder = 8, Size = UDim2.new(1, 0, 0, 22), Text = "ATTACK-MOVE: hold G and click", TextSize = 18, TextColor3 = T.Secondary, TextXAlignment = LEFT })
+	label(body, "BuildTip", { LayoutOrder = 9, Size = UDim2.new(1, 0, 0, 22), Text = "BUILD: Z / X / C / V or the build strip", TextSize = 18, TextColor3 = T.Secondary, TextXAlignment = LEFT })
 	if PREVIEW then
 		top.Header.Text, body.SubLabel.Text, hp.Fill.Size, hp.HpText.Text = "B L A D E S W O R N", "Sword, Idle", UDim2.fromScale(0.7, 1), "84 / 120"
 	end
@@ -511,19 +512,19 @@ end
 
 -- The key list. The runtime fills Rows with Templates.ControlRow clones and shows it for the first seconds.
 function builders.ControlsCard()
-	local p = framed("card", "ControlsCard", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(COLUMN_H + 2 * MARGIN + QUEUE_H)), Size = UDim2.fromOffset(400, 0), AutomaticSize = AUTO_Y, Visible = false }, 18, 14)
+	local p = framed("card", "ControlsCard", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, MARGIN, 1, -(COLUMN_H + 2 * MARGIN + QUEUE_H)), Size = UDim2.fromOffset(440, 0), AutomaticSize = AUTO_Y, Visible = false }, 18, 14)
 	list(p, false, 6)
 	title(p, "Header", spaced("Controls"), 18, { LayoutOrder = 1 })
 	divider(p, 2)
 	stack(p, "Rows", 3, 0)
-	label(p, "Note", { LayoutOrder = 4, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 16, TextColor3 = T.Secondary, TextWrapped = true, TextXAlignment = LEFT })
+	label(p, "Note", { LayoutOrder = 4, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 19, TextColor3 = T.Secondary, TextWrapped = true, TextXAlignment = LEFT })
 	return p
 end
 
 -- What the player is doing right now and how to get out of it; under the top bar.
 function builders.HintRow()
 	local row = framed("card", "HintRow", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 2 * MARGIN), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = PREVIEW }, 20, 0)
-	label(row, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 20, Text = "Placing Watchtower \u{2014} click to place \u{B7} Right-click / Esc to cancel" })
+	label(row, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 24, Text = "Placing Watchtower \u{2014} click to place \u{B7} Right-click / Esc to cancel" })
 	return row
 end
 
@@ -544,15 +545,15 @@ end
 -- One shared tooltip: picture, name, role, price, then the text. The runtime fills it and pins it
 -- to the hovered control. Not Active: it never eats clicks.
 function builders.Tooltip()
-	local p = framed("card", "Tooltip", { Size = UDim2.fromOffset(440, 0), AutomaticSize = AUTO_Y, ZIndex = 20, Visible = PREVIEW, Position = UDim2.fromOffset(800, 300) }, 18, 14)
+	local p = framed("card", "Tooltip", { Size = UDim2.fromOffset(500, 0), AutomaticSize = AUTO_Y, ZIndex = 20, Visible = PREVIEW, Position = UDim2.fromOffset(800, 300) }, 18, 14)
 	list(p, false, 8)
 	local top = new("Frame", { Name = "Top", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 56) }, p)
 	icon(top, nil, { Size = UDim2.fromOffset(56, 56) })
 	title(top, "Header", if PREVIEW then "WATCHTOWER" else "", 24, { Size = UDim2.new(1, 0, 0, 30), TextXAlignment = LEFT })
-	label(top, "Role", { Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 0, 22), TextSize = 16, TextColor3 = T.Secondary, TextXAlignment = LEFT, Text = if PREVIEW then "Structure" else "" })
+	label(top, "Role", { Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 0, 22), TextSize = 19, TextColor3 = T.Secondary, TextXAlignment = LEFT, Text = if PREVIEW then "Structure" else "" })
 	costChip(p, 26, false, { LayoutOrder = 2, Size = UDim2.fromOffset(0, 36), AutomaticSize = AUTO_X }, 220)
 	divider(p, 3)
-	label(p, "Body", { LayoutOrder = 4, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 18, LineHeight = 1.1, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top, Text = if PREVIEW then "Archers garrison inside, up to 4.\nHP 900   Damage 10   Range 38" else "" })
+	label(p, "Body", { LayoutOrder = 4, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y, TextSize = 22, LineHeight = 1.1, TextWrapped = true, RichText = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top, Text = if PREVIEW then "Archers garrison inside, up to 4.\nHP 900   Damage 10   Range 38" else "" })
 	return p
 end
 

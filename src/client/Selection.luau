@@ -1,11 +1,15 @@
 --!strict
 -- Shared client selection state: the input controller writes it, HUD and renderer read it.
+-- Control groups 1-5 live here too (Ctrl+digit saves, digit recalls: see Controllers/Input).
 
 local changed = Instance.new("BindableEvent")
+local groupsChanged = Instance.new("BindableEvent")
 
 local Selection = {
 	ids = {} :: { number }, -- selected entity ids (own units, or one structure/resource)
 	Changed = changed.Event,
+	groups = {} :: { [number]: { number } }, -- control group number -> unit ids (may hold dead units; prune on recall)
+	GroupsChanged = groupsChanged.Event, -- fires the group number whose members changed
 }
 
 function Selection.set(ids: { number })
@@ -19,6 +23,12 @@ end
 
 function Selection.has(id: number): boolean
 	return table.find(Selection.ids, id) ~= nil
+end
+
+-- Remembers `ids` (empty = forget the group).
+function Selection.saveGroup(n: number, ids: { number })
+	Selection.groups[n] = if #ids > 0 then table.clone(ids) else nil
+	groupsChanged:Fire(n)
 end
 
 return Selection

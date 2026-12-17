@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
 local Net = require(Shared.Net)
+local Formations = require(Shared.Formations)
 
 -- A unit, structure or resource (docs/CONTRACTS.md "Server API"). The first line exists on every
 -- entity (team is nil on resources: every reader checks it or only sees units and structures). The
@@ -37,6 +38,7 @@ export type Camp = { def: Game.CampDef, pos: Vector3, members: { Entity }, respa
 local STEP = 1 / 15
 local SEPARATION = 1.1
 local blockers: { Entity } = {} -- built walls
+local heartOwner = 0 -- team holding the Heart (0 = nobody), see stepHeart
 
 local Sim = {
 	entities = {} :: { [number]: Entity },
@@ -120,6 +122,8 @@ local function syncTeam(team: Team)
 	end
 	f:SetAttribute("Queue", table.concat(queued, ",")) -- every queued TypeId in order (HUD queue row)
 	f:SetAttribute("KeepTier", team.tier)
+	local statue = Sim.entities[team.statueId]
+	f:SetAttribute("StatueHP", if statue then math.ceil(statue.hp) else 0)
 	local up = team.upgrade
 	f:SetAttribute("KeepUpgradeProgress", up and math.clamp(1 - up.t / up.total, 0, 1) or 0)
 end
@@ -201,6 +205,7 @@ local function ungarrison(structure: Entity)
 		or structure.pos + Vector3.new((structure.team == 1 and -1 or 1) * (structure.radius + 1.5), 0, 0)
 	for i, u in structure.garrison do
 		u.garrisonedIn = nil
+		u.part:SetAttribute("Healing", nil)
 		u.pos = clampToMap(out + Vector3.new(0, 0, (i - (#structure.garrison + 1) / 2) * 2))
 		u.moved = true
 		u.order = nil
@@ -251,7 +256,8 @@ function kill(e: Entity, by: Entity?)
 			end
 		end
 		Debris:AddItem(e.part, 3)
-		if e.typeId == "Keep" then
+		if e.typeId == "Statue" then -- the win condition; losing the keep only stops production
+			Sim.teams[e.team].folder:SetAttribute("StatueHP", 0) -- the sim stops stepping once the match is over
 			finish(Sim.enemyTeam(e.team))
 		end
 	else
@@ -275,6 +281,27 @@ local function damage(target: Entity, amount: number, attacker: Entity?)
 	end
 	if attacker and attacker.def and attacker.def.structureMult and target.kind == "Structure" then
 		amount *= attacker.def.structureMult
+	end
+	if attacker and attacker.kind == "Unit" and attacker.team == heartOwner and dist(attacker.pos, Vector3.zero) <= Game.Heart.radius then
+		amount *= Game.Heart.damageMult -- the Heart's holder fights harder on its ground
+	end
+	if attacker and attacker.def then -- passives (Config.Units): see Passive
+		local ap = attacker.def.passive
+		if ap.woundedBonus and target.hp < target.maxHp / 2 then
+			amount *= ap.woundedBonus
+		end
+	end
+	local tp = if target.def then target.def.passive else nil
+	if tp then
+		if tp.stillTaken and target.state ~= "Move" then
+			amount *= tp.stillTaken
+		end
+		if tp.rangedTaken and attacker and attacker.def and (attacker.def.ranged or attacker.def.bolt) then
+			amount *= tp.rangedTaken
+		end
+		if tp.reflect and attacker and attacker.kind == "Unit" and attacker.def and not attacker.def.ranged and not attacker.def.bolt then
+			damage(attacker, amount * tp.reflect, nil) -- no attacker: a reflection never reflects again
+		end
 	end
 	if target.camp and attacker and attacker.team and attacker.team ~= target.team then
 		-- a Wildkin camp answers whoever hits one of its own, even from beyond its aggro range
@@ -316,10 +343,10 @@ local function castBolt(u: Entity, target: Entity)
 			if e.team and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and edgeDist(at, e) <= (def.splash or 0) then
 				damage(e, def.damage, u)
 				if def.curse then -- from the next hit on
-					e.curseUntil, e.curseMult = now + (def.curseTime or 0), def.curse
+					e.curseUntil, e.curseMult = now + (def.curseTime or 0) * (def.passive.curseTimeMult or 1), def.curse
 				end
 				if def.blind and e.def then
-					e.cooldown = math.max(e.cooldown, def.blind :: number)
+					e.cooldown = math.max(e.cooldown, (def.blind :: number) * (def.passive.blindMult or 1))
 				end
 			end
 		end
@@ -355,7 +382,7 @@ local function moveToward(u: Entity, dest: Vector3, dt: number, stopDist: number
 		return true
 	end
 	local dir = d / m
-	local speed = u.def.speed * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally
+	local speed = u.def.speed * (u.def.passive.speed or 1) * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally
 	local nextPos = clampToMap(u.pos + dir * math.min(speed * dt, m))
 	for _, w in blockers do -- enemy walls stop ground units; they have to break through
 		if w.team ~= u.team and edgeDist(nextPos, w) < 0.7 and edgeDist(nextPos, w) < edgeDist(u.pos, w) then
@@ -380,7 +407,7 @@ local function engage(u: Entity, target: Entity, dt: number, holdGround: boolean
 	local def = u.def
 	local at = closest(target, u.pos)
 	local d = dist(u.pos, at) - target.radius
-	if d <= def.range then
+	if d <= def.range * (if holdGround then def.passive.holdRange or 1 else 1) then
 		face(u, at)
 		setState(u, "Attack")
 		if u.cooldown <= 0 then
@@ -452,6 +479,9 @@ local function healCast(u: Entity, patient: Entity, foe: Entity?)
 	face(u, (foe or patient).pos)
 	if foe then
 		damage(foe, def.damage, u)
+		if def.passive.siphon then
+			restore(u, def.damage * def.passive.siphon)
+		end
 	end
 	local from, cur, amount = u, patient, def.heal or 0
 	local done = { [patient] = true }
@@ -581,7 +611,7 @@ local function stepGather(u: Entity, order: any, dt: number)
 	u.mineT += dt
 	if u.mineT >= u.def.mineTime then
 		u.mineT = 0
-		local amount = math.min(res.amount, u.def.carry * (res.rich and Game.RichMult or 1))
+		local amount = math.min(res.amount, (u.def.carry :: number) * (u.def.passive.carry or 1) * (res.rich and Game.RichMult or 1))
 		res.amount -= amount
 		res.part:SetAttribute("Amount", res.amount)
 		u.carry = amount
@@ -680,7 +710,7 @@ end
 local function stepGarrison(u: Entity, order: any, dt: number)
 	local s = Sim.entities[order.structure]
 	-- towers take archers only: they are firing platforms, not shelters
-	if not s or s.team ~= u.team or not s.garrison or (s.sdef and not u.def.ranged) then
+	if not s or s.team ~= u.team or not s.garrison or (s.sdef and s.sdef.range and not u.def.ranged) then
 		u.order = nil
 		return
 	end
@@ -690,6 +720,9 @@ local function stepGarrison(u: Entity, order: any, dt: number)
 	end
 	u.order = nil
 	if #s.garrison >= (s.sdef and s.sdef.capacity or Game.Keep.capacity) then
+		if s.typeId == "Keep" then -- full: the rest wait at the rally point (Retreat)
+			u.order = { type = "Move", pos = Sim.teams[u.team].def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)) }
+		end
 		setState(u, "Idle")
 		return
 	end
@@ -702,11 +735,28 @@ end
 local function stepUnit(u: Entity, dt: number)
 	u.cooldown = math.max(0, u.cooldown - dt)
 	if u.garrisonedIn then
-		if u.hp < u.maxHp then
-			u.hp = math.min(u.maxHp, u.hp + Game.Keep.healPerSec * dt)
-			u.part:SetAttribute("HP", math.ceil(u.hp))
+		local home = Sim.entities[u.garrisonedIn]
+		local mending = u.hp < u.maxHp
+		if mending then
+			restore(u, u.maxHp * (Game.GarrisonHeal[home and home.typeId or ""] or Game.GarrisonHeal.default) * dt)
 		end
+		u.part:SetAttribute("Healing", mending)
 		return
+	end
+	local pp = u.def.passive
+	if pp.pulse then -- Mender: a soft heal pulse around it
+		u.pulseT = (u.pulseT or pp.pulseEvery) - dt
+		if u.pulseT <= 0 then
+			u.pulseT = pp.pulseEvery
+			for _, e in Sim.entities do
+				if e.kind == "Unit" and e.team == u.team and e.hp > 0 and not e.garrisonedIn and dist(u.pos, e.pos) <= (pp.pulseRadius or 0) then
+					local gained = restore(e, pp.pulse)
+					if gained > 0 then
+						Net.Event:FireAllClients("Heal", { from = u.id, to = e.id, amount = gained, team = u.team })
+					end
+				end
+			end
+		end
 	end
 
 	local order = u.order
@@ -935,8 +985,12 @@ local function stepCamp(camp: Camp)
 end
 
 local function stepTeam(team: Team, dt: number)
-	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * dt
-	local q = team.queue[1]
+	local holdsHeart = heartOwner == team.id
+	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * (if holdsHeart then Game.Heart.goldMult else 1) * dt
+	if holdsHeart then
+		team.mana += Game.Heart.manaPerSec * dt
+	end
+	local q = if Sim.entities[team.keepId] then team.queue[1] else nil -- no keep, no training
 	if q then
 		q.t -= dt
 		if q.t <= 0 then
@@ -946,7 +1000,9 @@ local function stepTeam(team: Team, dt: number)
 				local res = nearestResource(u.pos, "Gold")
 				u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
 			elseif team.stance == "Advance" then
-				u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].keep }
+				u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
+			elseif team.stance == "Retreat" then
+				u.order = { type = "Garrison", structure = team.keepId }
 			else
 				u.order = { type = "Move", pos = team.def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)) }
 			end
@@ -961,6 +1017,33 @@ local function stepTeam(team: Team, dt: number)
 		end
 	end
 	syncTeam(team)
+end
+
+-- The Heart: more fighters of one team than the other within Game.Heart.radius pull heartP (+1 = team 1,
+-- -1 = team 2) toward that team over Game.Heart.holdTime s; at either end that team holds it. Ties and an
+-- empty Heart change nothing. MatchState: HeartOwner (0 = nobody), HeartClaimant, HeartProgress 0..1.
+local heartP = 0
+local function stepHeart(dt: number)
+	local n = { 0, 0 }
+	for _, e in Sim.entities do
+		if e.kind == "Unit" and (e.team == 1 or e.team == 2) and e.hp > 0 and not e.garrisonedIn and e.def.role ~= "Miner"
+			and dist(e.pos, Vector3.zero) <= Game.Heart.radius then
+			n[e.team] += 1
+		end
+	end
+	if n[1] ~= n[2] then
+		heartP = math.clamp(heartP + (if n[1] > n[2] then 1 else -1) * dt / Game.Heart.holdTime, -1, 1)
+	end
+	local claimant = if heartP > 0 then 1 elseif heartP < 0 then 2 else 0
+	local owner = if math.abs(heartP) >= 1 then claimant else 0
+	stateFolder:SetAttribute("HeartClaimant", claimant)
+	stateFolder:SetAttribute("HeartProgress", math.floor(math.abs(heartP) * 100) / 100)
+	if owner ~= heartOwner then
+		local previous = heartOwner
+		heartOwner = owner
+		stateFolder:SetAttribute("HeartOwner", owner)
+		Net.Event:FireAllClients("Heart", { owner = owner, previous = previous, position = Vector3.zero, radius = Game.Heart.radius })
+	end
 end
 
 local function separate(units: { Entity })
@@ -1043,6 +1126,7 @@ local function step(dt: number)
 	for _, team in Sim.teams do
 		stepTeam(team, dt)
 	end
+	stepHeart(dt)
 	Sim.time += dt
 	for _, camp in Sim.camps do
 		stepCamp(camp)
@@ -1184,10 +1268,10 @@ function handlers.Formation(teamId: number, cmd: any): (boolean, any)
 	local forward = Vector3.new(teamId == 1 and 1 or -1, 0, 0)
 	local perRow = if type(cmd.perRow) == "number" and cmd.perRow == cmd.perRow then math.clamp(math.floor(cmd.perRow), 1, 30) else Game.FormationRow
 	local gap = if type(cmd.gap) == "number" and cmd.gap == cmd.gap then math.clamp(cmd.gap, 1, 8) else Game.FormationSpacing
+	-- slots come back front rank first, so the sorted units fill them shields-first (Shared/Formations)
+	local spots = Formations.world(Formations.valid(cmd.formation), #units, perRow, gap, centre, forward)
 	for i, u in units do
-		local row, col = math.floor((i - 1) / perRow), (i - 1) % perRow
-		local inRow = math.min(perRow, #units - row * perRow)
-		u.order = { type = "Move", pos = clampToMap(centre - forward * (row * gap) + Vector3.zAxis * ((col - (inRow - 1) / 2) * gap)), face = forward }
+		u.order = { type = "Move", pos = clampToMap(spots[i]), face = forward }
 		u.hold = true
 	end
 	return true
@@ -1229,8 +1313,10 @@ function handlers.Hold(teamId: number, cmd: any): (boolean, any)
 	return true
 end
 
--- Army-wide stance, for one-tap control: Defend (rally at home), Advance (attack-move to the
--- enemy keep), Retreat (garrison). Miners keep mining except on Retreat.
+-- Army-wide stance, for one-tap control, applied to EVERY unit of the team whatever it is doing (moving,
+-- holding, garrisoned): Defend (rally in front of the keep), Advance (attack-move to the enemy Statue),
+-- Retreat (garrison the keep; those that do not fit walk to the rally point). Miners keep mining except
+-- on Retreat. Trained units follow the stance too (stepTeam).
 function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
 	local stance = cmd.stance
@@ -1238,35 +1324,33 @@ function handlers.Stance(teamId: number, cmd: any): (boolean, any)
 		return false, "bad stance"
 	end
 	team.stance = stance
-	local enemyKeep = Game.Teams[Sim.enemyTeam(teamId)].keep
-	local army = {}
+	if stance ~= "Retreat" then
+		for _, s in Sim.entities do -- keep, towers, outposts: everyone comes out
+			if s.kind == "Structure" and s.team == teamId and s.garrison and #s.garrison > 0 then
+				ungarrison(s)
+			end
+		end
+	end
+	local army: { Entity } = {}
 	for _, u in Sim.unitsOf(teamId) do
-		if not u.garrisonedIn and (u.def.role ~= "Miner" or stance == "Retreat") then
+		if u.def.role ~= "Miner" then
+			table.insert(army, u)
+		elseif stance ~= "Retreat" then
+			if not u.order then
+				local res = nearestResource(u.pos, "Gold")
+				u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
+			end
+		elseif not u.garrisonedIn then
 			table.insert(army, u)
 		end
 	end
-	if stance ~= "Retreat" then
-		local keep = Sim.entities[team.keepId]
-		if keep then
-			ungarrison(keep)
-			for _, u in Sim.unitsOf(teamId) do
-				if u.def.role == "Miner" and not u.order then
-					local res = nearestResource(u.pos, "Gold")
-					u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
-				end
-			end
-			army = {}
-			for _, u in Sim.unitsOf(teamId) do
-				if u.def.role ~= "Miner" then
-					table.insert(army, u)
-				end
-			end
-		end
-	end
+	local target = Game.Teams[Sim.enemyTeam(teamId)].statue
 	for i, u in army do
 		u.hold = false
-		if stance == "Advance" then
-			u.order = { type = "AttackMove", pos = enemyKeep }
+		if u.garrisonedIn then -- Retreat: already sheltered
+			continue
+		elseif stance == "Advance" then
+			u.order = { type = "AttackMove", pos = target }
 		elseif stance == "Defend" then
 			u.order = { type = "AttackMove", pos = formation(team.def.rally, i, #army) }
 		else
@@ -1465,6 +1549,9 @@ function handlers.Train(teamId: number, cmd: any): (boolean, any)
 	if not def or def.faction ~= team.def.faction then
 		return false, "bad unit"
 	end
+	if not Sim.entities[team.keepId] then
+		return false, "your keep has fallen"
+	end
 	if (def.tier or 1) > team.tier then
 		return false, `needs the {Game.KeepTiers[def.tier :: number].name} (keep tier {def.tier})`
 	end
@@ -1531,13 +1618,16 @@ end
 Sim.spawnUnit = spawnUnit
 Sim.damage, Sim.edgeDist, Sim.validPos = damage, edgeDist, validPos -- for Powers.luau
 
--- map = { keeps = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
-function Sim.start(map: { keeps: { [number]: BasePart }, resources: { { part: BasePart, def: Game.ResourceDef } } })
+-- map = { keeps = { [teamId] = BasePart }, statues = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
+function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: BasePart }, resources: { { part: BasePart, def: Game.ResourceDef } } })
 	folders.Units = folder("Units", Workspace)
 	folders.Structures = folder("Structures", Workspace)
 	folders.Resources = folder("Resources", Workspace)
 	stateFolder = folder("MatchState", ReplicatedStorage)
 	stateFolder:SetAttribute("StartTime", Workspace:GetServerTimeNow()) -- for the HUD's match clock
+	stateFolder:SetAttribute("HeartOwner", 0)
+	stateFolder:SetAttribute("HeartClaimant", 0)
+	stateFolder:SetAttribute("HeartProgress", 0)
 
 	for _, r in map.resources do
 		local e = register("Resource", nil, r.def.type, r.def.pos, 1, r.part)
@@ -1568,6 +1658,13 @@ function Sim.start(map: { keeps: { [number]: BasePart }, resources: { { part: Ba
 		team.keepId = keep.id
 		team.dropoffs = { keep.id }
 		team.folder:SetAttribute("KeepId", keep.id)
+
+		local statue = register("Structure", teamId, "Statue", def.statue, Game.Statue.hp, map.statues[teamId])
+		statue.radius = Game.Statue.radius
+		statue.part.Parent = folders.Structures
+		team.statueId = statue.id
+		team.folder:SetAttribute("StatueId", statue.id)
+		team.folder:SetAttribute("StatueMaxHP", Game.Statue.hp)
 
 		local minerType = Units.Roster[def.faction][1]
 		for i = 1, Game.Start.miners do

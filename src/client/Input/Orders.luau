@@ -1,15 +1,18 @@
 --!strict
 -- Turns a click target into commands for the selected own units, and marks where the order landed.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Game = require(ReplicatedStorage.Shared.Config.Game)
 local UnitDefs = require(ReplicatedStorage.Shared.Config.Units).Defs
 local Selection = require(script.Parent.Parent.Selection)
 local OrderLog = require(script.Parent.Parent.OrderLog)
 
 local unitsFolder = workspace:WaitForChild("Units")
+local structuresFolder = workspace:WaitForChild("Structures")
 
 local COLORS = {
 	Move = Color3.fromRGB(150, 220, 130),
@@ -107,12 +110,82 @@ function Orders.plain(team: number, type: string)
 	end
 end
 
--- Line up in ranks, around `pos` when given; perRow / gap shape it (nil = server defaults).
-function Orders.formation(team: number, pos: Vector3?, perRow: number?, gap: number?)
+-- Line up around `pos` when given; kind (Shared/Formations.Types, nil = Line), perRow / gap shape it (nil = server defaults).
+function Orders.formation(team: number, pos: Vector3?, perRow: number?, gap: number?, kind: string?)
 	local ids = Orders.ownUnits(team)
 	if #ids > 0 then
-		send({ type = "Formation", unitIds = ids, position = pos, perRow = perRow, gap = gap }, pos)
+		send({ type = "Formation", unitIds = ids, position = pos, perRow = perRow, gap = gap, formation = kind }, pos)
 	end
+end
+
+---- Per-unit orders (the billboard over a single selected unit) ----
+
+local function unit(id: number): (BasePart?, string?)
+	local part = unitsFolder:FindFirstChild(tostring(id))
+	if part and part:IsA("BasePart") and part:GetAttribute("State") ~= "Dead" then
+		return part, part:GetAttribute("TypeId") :: string
+	end
+	return nil, nil
+end
+
+local function myTeam(): number
+	return (Players.LocalPlayer:GetAttribute("Team") :: number?) or 0
+end
+
+-- Attack-move this unit alone to the enemy statue (its keep when the statue is not built). False for miners.
+function Orders.send(unitId: number): boolean
+	local team = myTeam()
+	local part, typeId = unit(unitId)
+	local def = typeId and UnitDefs[typeId]
+	local enemy = Game.Teams[3 - team]
+	if not part or part:GetAttribute("Team") ~= team or not def or def.role == "Miner" or not enemy then
+		return false
+	end
+	local at = enemy.statue
+	send({ type = "AttackMove", unitIds = { unitId }, position = Vector3.new(at.X, 0, at.Z) }, at)
+	return true
+end
+
+-- Walk this unit back to its team's rally point in front of the keep gate.
+function Orders.recall(unitId: number): boolean
+	local team = myTeam()
+	local part = unit(unitId)
+	local home = Game.Teams[team]
+	if not part or part:GetAttribute("Team") ~= team or not home then
+		return false
+	end
+	local at = home.rally
+	send({ type = "Move", unitIds = { unitId }, position = Vector3.new(at.X, 0, at.Z) }, at)
+	return true
+end
+
+-- Garrison this unit in the nearest own finished keep / outpost / tower with a free spot (towers take ranged units only).
+function Orders.garrison(unitId: number): boolean
+	local team = myTeam()
+	local part, typeId = unit(unitId)
+	local def = typeId and UnitDefs[typeId]
+	if not part or part:GetAttribute("Team") ~= team or not def then
+		return false
+	end
+	local best: BasePart?, bestDist = nil, math.huge
+	for _, s in structuresFolder:GetChildren() do
+		local count = s:GetAttribute("GarrisonCount") :: number?
+		local sid = s:GetAttribute("TypeId") :: string?
+		local sdef = sid and Game.Structures[sid]
+		local capacity = if sid == "Keep" then Game.Keep.capacity elseif sdef then sdef.capacity else nil
+		if s:IsA("BasePart") and count and capacity and count < capacity and s:GetAttribute("Team") == team and s:GetAttribute("Built") ~= false
+			and (sid == "Keep" or not (sdef and sdef.post) or def.ranged) then
+			local d = (s.Position - part.Position).Magnitude
+			if d < bestDist then
+				best, bestDist = s, d
+			end
+		end
+	end
+	if not best then
+		return false
+	end
+	send({ type = "Garrison", unitIds = { unitId }, structureId = best:GetAttribute("EntityId") }, Vector3.new(best.Position.X, 0, best.Position.Z))
+	return true
 end
 
 -- Context order on `target` (an entity part) or the ground point `pos`. False if nothing own is selected.

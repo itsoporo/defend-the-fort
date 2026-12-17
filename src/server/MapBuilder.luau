@@ -23,11 +23,21 @@ end
 
 function MapBuilder.build()
 	local models = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Models")
-	local map = { keeps = {}, resources = {} }
+	local map = { keeps = {}, statues = {}, resources = {} }
 	for teamId, def in Game.Teams do
 		-- gate (-Z, the prefab's front) toward the enemy
 		local enemy = Game.Teams[teamId == 1 and 2 or 1].keep
 		map.keeps[teamId] = spawn(models.Structures["Keep" .. teamId], CFrame.lookAt(def.keep, enemy))
+		-- the Statue faces the enemy too; a plain plinth until Statue<N> exists (tools/studio/bake_statues.luau)
+		local statue = models.Structures:FindFirstChild("Statue" .. teamId)
+		if not (statue and statue:IsA("BasePart")) then
+			local plinth = Instance.new("Part")
+			plinth.Size = Vector3.new(5, 12, 5)
+			plinth.Anchored = true
+			plinth.Material = Enum.Material.Marble
+			statue = plinth
+		end
+		map.statues[teamId] = spawn(statue :: BasePart, CFrame.lookAt(def.statue, enemy))
 	end
 	for i, def in Game.Resources do
 		local prefab = models.Resources[def.type .. (def.rich and "Rich" or "")]

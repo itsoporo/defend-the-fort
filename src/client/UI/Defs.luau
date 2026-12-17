@@ -10,6 +10,7 @@ export type Unit = {
 	name: string, faction: string, role: string, hotkey: number?, tier: number?,
 	gold: number, mana: number, pop: number, hp: number, damage: number, range: number, speed: number,
 	trainTime: number?, carry: number?, heal: number?, splash: number?,
+	passive: { id: string, name: string, text: string },
 }
 export type Structure = {
 	name: string, gold: number, hp: number?, buildTime: number,

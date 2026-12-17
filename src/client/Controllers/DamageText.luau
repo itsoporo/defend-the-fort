@@ -7,6 +7,9 @@
 -- a 0.2 s punch (Quad In) toward the camera while the number grows 0.4 -> 0.8, a random 35-50 deg tilt
 -- over 0.65 s from 0.15 s, then from 0.35 s a 2 stud drop in camera space (Sine In) while it fades
 -- (0.5 s). Clones of Assets.Templates.DamageText are pooled (at most MAX_LIVE at once), never destroyed.
+-- On top of the owner's motion: a scale bounce (pop-in with overshoot), a flash image from the VFX pack behind the
+-- number (a squashing burst; a spinning star for a huge blow, which also shakes the number), numbers on the same
+-- target stack upwards instead of overlapping. Every HP drop also plays an impact (Vfx/Hits).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,12 +18,15 @@ local Workspace = game:GetService("Workspace")
 
 local Game = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Game"))
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
+local Hits = require(script.Parent.Parent.Vfx.Hits)
 
 local MAX_LIVE = 40
 local MAX_DIST = 260 -- studs from the camera; further hits are not shown
 local MERGE = 0.2 -- s: further hits on the same entity add into the number already up
 local HEAL_MERGE = 0.5 -- heals tick (regen, garrison): merge longer so they read as one number
 local BIG = 0.25 -- a hit of at least this share of MaxHP is drawn bigger
+local HUGE = 0.4 -- ... and this share gets the star flash and shakes
+local BURST, STAR = "rbxassetid://6490035152", "rbxassetid://1084970835" -- the pack's burst and 4-point star decals
 local LIFE = 0.85 -- 0.35 s of punch + tilt, then the 0.5 s drop and fade
 local PARKED = CFrame.new(0, -500, 0)
 -- Gui size: studs + pixels, aspect 4:1 like the template, so a number stays legible far away
@@ -49,6 +55,10 @@ type Label = {
 	value: number,
 	heal: boolean,
 	key: BasePart?,
+	pop: ImageLabel,
+	huge: boolean,
+	lift: number, -- studs the number has been pushed up by newer ones on the same target (eased toward liftTo)
+	liftTo: number,
 }
 
 local template: Part
@@ -76,12 +86,22 @@ local function newLabel(): Label
 	gui.AlwaysOnTop = true -- a number behind a body says nothing
 	gui.LightInfluence = 0
 	gui.Enabled = false
+	local pop = Instance.new("ImageLabel") -- the flash behind the number (pooled with the label)
+	pop.Name = "Pop"
+	pop.BackgroundTransparency = 1
+	pop.AnchorPoint = Vector2.new(0.5, 0.5)
+	pop.Position = UDim2.fromScale(0.5, 0.5)
+	pop.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	pop.ImageTransparency = 1
+	pop.ZIndex = 1
+	pop.Parent = gui
+	amount.ZIndex = 2
 	part.CFrame = PARKED
 	part.Parent = folder
 	return {
 		part = part, gui = gui, amount = amount, stroke = amount.TextStrokeTransparency,
 		t0 = 0, start = Vector3.zero, punch = Vector3.zero, drop = Vector3.zero, tilt = 0,
-		value = 0, heal = false, key = nil,
+		value = 0, heal = false, key = nil, pop = pop, huge = false, lift = 0, liftTo = 0,
 	}
 end
 
@@ -119,6 +139,7 @@ end
 local function setText(label: Label, maxHp: number)
 	label.amount.Text = (if label.heal then "+" else "-") .. tostring(math.floor(label.value + 0.5))
 	label.gui.Size = if label.value >= maxHp * BIG then SIZE_BIG else SIZE
+	label.huge = not label.heal and label.value >= maxHp * HUGE
 end
 
 local function show(part: BasePart, delta: number, maxHp: number)
@@ -148,6 +169,7 @@ local function show(part: BasePart, delta: number, maxHp: number)
 		label.amount.TextStrokeTransparency = label.stroke
 		label.amount.Rotation = 0
 		setText(label, maxHp)
+		label.pop.Image = if label.huge then STAR else BURST
 		return
 	end
 
@@ -167,12 +189,18 @@ local function show(part: BasePart, delta: number, maxHp: number)
 		end
 	end
 	assert(label)
+	for _, l in live do -- earlier numbers on this target make room
+		if l.key == part and l.heal == heal then
+			l.liftTo += 0.75
+		end
+	end
 	table.insert(live, label)
 	map[part] = label
 	label.key = part
 	label.heal = heal
 	label.value = math.abs(delta)
 	label.t0 = now
+	label.lift, label.liftTo = 0, 0
 
 	-- the owner's offsets: 2 studs toward the camera, sideways (he used away from the attacker, which
 	-- an HP change does not know: a random side), punch (0.25, 0.25, 2.5) and drop (0, -2, 0) in camera space
@@ -188,17 +216,37 @@ local function show(part: BasePart, delta: number, maxHp: number)
 	amount.TextTransparency = 0
 	amount.TextStrokeTransparency = label.stroke
 	amount.Rotation = 0
-	amount.Size = UDim2.fromScale(0.4, 0.4)
+	amount.Size = UDim2.fromScale(0.3, 0.3)
 	setText(label, maxHp)
+	label.pop.Image = if label.huge then STAR else BURST
+	label.pop.ImageColor3 = if label.huge then Color3.fromRGB(255, 236, 160) else amount.TextColor3
+	label.pop.ImageTransparency = 0.35
 	label.part.CFrame = CFrame.new(label.start)
 	label.gui.Enabled = true
 end
 
+-- bounce of the number's scale: tiny, over the top, a little under, settled (seconds -> multiple of the base size)
+local function bounce(t: number): number
+	if t < 0.12 then
+		local k = t / 0.12
+		return 0.3 + 1.0 * (1 - (1 - k) * (1 - k))
+	elseif t < 0.22 then
+		return 1.3 - 0.38 * ((t - 0.12) / 0.1)
+	elseif t < 0.32 then
+		return 0.92 + 0.08 * ((t - 0.22) / 0.1)
+	end
+	return 1
+end
+
+local lastStep = os.clock()
 local function step()
 	if #live == 0 then
+		lastStep = os.clock()
 		return
 	end
 	local now = os.clock()
+	local dt = math.min(now - lastStep, 0.1)
+	lastStep = now
 	table.clear(moveParts)
 	table.clear(moveCFs)
 	local i = 1
@@ -211,7 +259,8 @@ local function step()
 		end
 		local a = math.min(t / 0.2, 1)
 		a *= a -- Quad In
-		local pos = l.start + l.punch * a
+		l.lift += (l.liftTo - l.lift) * math.min(dt * 10, 1)
+		local pos = l.start + l.punch * a + Vector3.new(0, l.lift, 0)
 		if t > 0.35 then
 			local c = math.min((t - 0.35) / 0.5, 1)
 			pos += l.drop * (1 - math.cos(c * math.pi / 2)) -- Sine In
@@ -219,12 +268,33 @@ local function step()
 			l.amount.TextTransparency = fade
 			l.amount.TextStrokeTransparency = l.stroke + (1 - l.stroke) * fade
 		end
-		if t < 0.2 + 1 / 30 then
-			l.amount.Size = UDim2.fromScale(0.4 + 0.4 * a, 0.4 + 0.4 * a)
+		if t < 0.34 then
+			local k = 0.8 * bounce(t)
+			l.amount.Size = UDim2.fromScale(k, k)
 		end
+		local rot = 0
 		if t > 0.15 then
 			local b = math.min((t - 0.15) / 0.65, 1)
-			l.amount.Rotation = l.tilt * b * b -- Quad In
+			rot = l.tilt * b * b -- Quad In
+		end
+		if l.huge and t < 0.3 then
+			rot += math.sin(t * 110) * 8 * (1 - t / 0.3)
+		end
+		l.amount.Rotation = rot
+		-- the flash behind: a burst that spreads wide and squashes flat (a star that spins for a huge blow), then is gone
+		local pt = t / 0.3
+		if pt < 1 then
+			local e = 1 - (1 - pt) * (1 - pt)
+			if l.huge then
+				l.pop.Size = UDim2.fromScale(1.4 + 2.4 * e, 1.4 + 2.4 * e)
+				l.pop.Rotation = 100 * e
+			else
+				l.pop.Size = UDim2.fromScale(0.7 + 2.2 * e, 1.5 - 0.7 * e)
+				l.pop.Rotation = 0
+			end
+			l.pop.ImageTransparency = 0.3 + 0.7 * e
+		elseif l.pop.ImageTransparency < 1 then
+			l.pop.ImageTransparency = 1
 		end
 		table.insert(moveParts, l.part)
 		table.insert(moveCFs, CFrame.new(pos))
@@ -252,6 +322,9 @@ local function onHp(part: BasePart)
 	local state = part:GetAttribute("State")
 	if state == "Garrisoned" or (hp > prev and part:GetAttribute("Built") == false) then
 		return -- healing out of sight, or a site going up (its HP grows with the build)
+	end
+	if hp < prev then
+		Hits.hit(part, prev - hp, maxHp)
 	end
 	show(part, hp - prev, maxHp)
 end

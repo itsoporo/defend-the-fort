@@ -55,3 +55,11 @@ Both read `ReplicatedStorage.Shared.Config.Game` (Rojo-synced), so after changin
 
 The trees, boulders and ruins in `Workspace.Map.Props.Chunk*` / `Edge` were placed by hand; they are
 not moved by either script.
+
+## bake_vfx.luau
+
+Builds the curated effect set `ReplicatedStorage.Assets.Vfx.<Name>` (HitLight, HitHeavy, HitCrit, HitArrow, Dust, Boom,
+AuraRage, AuraHeal) from the owner's pack in `ServerStorage.VfxDump`, scaled to ~1.8 stud units, emitters at Rate 0 with
+`EmitCount` / `Tint` attributes. Run it in Edit mode (command bar or `execute_luau`), then save the place. It replaces
+`Assets.Vfx` and never touches `VfxDump`. `docs/VFX_CATALOG.md` says what is in the pack and why each source was picked;
+`src/client/Vfx/Fx.luau` plays the result. To add an effect: add a line to `SPECS` and re-run.
