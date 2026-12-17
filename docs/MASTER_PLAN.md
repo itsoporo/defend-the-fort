@@ -111,7 +111,7 @@ tackle next" after each big feature; fold the good ideas into this plan.
 ## Status
 | Item | State | Council (L/F/C/M/G/Co lowest) |
 |---|---|---|
-| P0.1 camera | not started | |
+| P0.1 camera | code merged, untested (needs playtest + council) | |
 | P0.2 saving | not started | |
 | P0.3 menu architecture | not started | |
 | P0.4 audio pipeline | route works (key upload, test asset made); sounds not generated yet | |
