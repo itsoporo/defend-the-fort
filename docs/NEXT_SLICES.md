@@ -30,6 +30,13 @@ Council: after every Studio slice run Fable alone (cheap); full Fable+Opus+Gemin
 - [ ] F1 Next stage / play again via TeleportService + TeleportData: code only, cannot be tested in Studio: log "needs owner: live teleport test". In Studio the loop ends at Reward -> Campaign map.
 - [ ] W1 Hardening: a `Tour` preview cycling every screen, zero console errors on a fresh boot, final WELCOME_BACK.
 
+## Blender assets (owner request, 2026-12-17)
+Make props/buildings/unit gear in Blender (scripts in tools/blender, import via the Open Cloud route in the rbx-import-asset skill), BUT keep the game's look:
+plain blocky R6 proportions, boxes/cylinders/wedges only, <= 300 tris per prop, flat 3-4 colour palettes from the faction palette, no bevels/sculpt detail/tiny greebles,
+no photoreal or cartoon-realistic meshes (the last batch was "too detailed" and did not fit). Compare every asset next to a real R6 unit in a screenshot before keeping it.
+Run Blender only when free RAM > 3 GB (see the runbook resource guard); otherwise queue it (slice BL1: 6 props - banner, crate, barrel, torch, fence, tent - then faction statues).
+- [ ] BL1 (Studio+Blender) six style-matched props, side-by-side screenshot with an R6 unit, listed in docs/ASSET_SOURCES.md.
+
 ## Risk rules (from the plan review)
 1. Start of a run: append `in progress: <slice>` to AWAY_LOG; if a `.away.lock` is under 4.5 h old, exit; run `git branch --no-merged main` and merge or log leftovers.
 2. Shared files (`init.client`, `Net`, `Menu`, `Hud`): append one line only; one new controller + one bake file per screen. Analyzer red on main: revert your own commit.
