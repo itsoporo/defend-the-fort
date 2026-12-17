@@ -89,7 +89,7 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
 
 ## How to pick the slice
 1. Resume anything half done (AWAY_LOG says what).
-2. Otherwise take the first not-started item in MASTER_PLAN's order whose blockers are clear; do the whole feature:
+2. Otherwise take the first unchecked slice in `docs/NEXT_SLICES.md` (the council's order; it also has the run-start risk rules). Tick it when done. Failing that, the first not-started item in MASTER_PLAN's order whose blockers are clear; do the whole feature:
    data/server, baked UI (phone + desktop), sounds, VFX, docs, playtest with screenshots.
 3. When the feature works: run the council (rubric in MASTER_PLAN), write the round in `docs/SCORECARD.md`, fix the
    lowest scores, re-run until every criterion is >= 8 from all three. Then update the status table and move on.
