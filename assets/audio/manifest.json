@@ -1,38 +1,54 @@
 {
  "test_beep.wav": {
   "assetId": "127607937624943",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "army_advance.mp3": {
   "assetId": "112575933147654",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "arrow_impact.mp3": {
   "assetId": "123572339497767",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "bow_release.mp3": {
   "assetId": "90887672775573",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "deposit_chime.mp3": {
   "assetId": "74502373727140",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "pickaxe_crystal.mp3": {
   "assetId": "132396354950767",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "spear_hit.mp3": {
   "assetId": "73046063580520",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "ui_click.mp3": {
   "assetId": "74809249631440",
-  "state": "Reviewing"
+  "state": "Approved"
  },
  "ui_select.mp3": {
   "assetId": "98736602978605",
+  "state": "Approved"
+ },
+ "shield_block.mp3": {
+  "assetId": "90012944969402",
+  "state": "Reviewing"
+ },
+ "sword_hit.mp3": {
+  "assetId": "140565570050562",
+  "state": "Reviewing"
+ },
+ "ui_buy.mp3": {
+  "assetId": "91757799484957",
+  "state": "Reviewing"
+ },
+ "ui_error.mp3": {
+  "assetId": "98219301342189",
   "state": "Reviewing"
  }
 }
