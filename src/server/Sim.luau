@@ -752,10 +752,11 @@ local function stepGather(u: Entity, order: any, dt: number)
 		if not keep then
 			return
 		end
-		-- miners unload in the keep's gate archway (the prefab is hollow), other drop-offs at their edge
+		-- miners unload just outside the keep's front wall (never inside the castle model), other drop-offs at their edge
 		local at, reach = keep.pos, keep.radius + 1.5
 		if keep.typeId == "Keep" then
-			at, reach = team.def.gate, 1.5
+			local fwd = team.def.gate - team.def.keep
+			at, reach = keep.pos + Vector3.new(fwd.X, 0, fwd.Z).Unit * (keep.radius + 2.5), 1.2
 		end
 		if moveToward(u, at, dt, reach) then
 			if u.carryType == "Gold" then

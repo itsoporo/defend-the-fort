@@ -113,9 +113,14 @@ local W = Game.Map.halfWidth
 local resources: { ResourceDef } = {}
 for _, side in { -1, 1 } do
 	local x = side * KEEP_X
-	table.insert(resources, { type = "Gold", pos = Vector3.new(x - side * 24, 0, W * 0.56), amount = 3000 })
-	table.insert(resources, { type = "Gold", pos = Vector3.new(x - side * 24, 0, -W * 0.56), amount = 3000 })
-	table.insert(resources, { type = "Mana", pos = Vector3.new(x - side * 38, 0, side * W * 0.77), amount = 1500 })
+	-- In front of each keep: 5 gold and 3 mana nodes, the same 6000 gold / 1500 mana the home side always had, split
+	-- across them ({ studs ahead of the keep, lateral z }); the lane centre line stays clear of crystals.
+	for _, at in { { 22, -28 }, { 22, 28 }, { 30, -15 }, { 30, 15 }, { 36, 34 } } do
+		table.insert(resources, { type = "Gold", pos = Vector3.new(x - side * at[1], 0, at[2]), amount = 1200 })
+	end
+	for _, at in { { 40, -34 }, { 46, -17 }, { 46, 17 } } do
+		table.insert(resources, { type = "Mana", pos = Vector3.new(x - side * at[1], 0, at[2]), amount = 500 })
+	end
 end
 table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, W * 0.44), amount = 8000, rich = true })
 table.insert(resources, { type = "Gold", pos = Vector3.new(0, 0, -W * 0.44), amount = 8000, rich = true })
