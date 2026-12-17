@@ -6,6 +6,10 @@ scheduled runs work through it. Update the status column as work lands. Original
 Stick War 1 / Empire / 3 are used for *structure and feel* (how a campaign teaches, how a loadout screen works, how a
 skill tree reads), never for copied art, names, maps or text.
 
+**Creative liberty (owner, 17 Dec):** the owner gave permission to add to this plan. Keep the main intent (a kid-friendly,
+mobile-ready, satisfying lane-RTS with a campaign) and add whatever makes it better: new units, mechanics, juice,
+modes, cosmetics, quality-of-life. Log additions here so the owner can see them.
+
 ## Standing rules (from everything the owner has said)
 - **Mobile first.** Every screen must work with thumbs: tap targets >= 48 px at 1x, nothing that needs hover, a
   keyboard or a right/middle mouse button (keys and the stance wheel are shortcuts, never the only way), respects the
@@ -45,7 +49,10 @@ tackle next" after each big feature; fold the good ideas into this plan.
   versioned (`profile.version`) with migrations.
 - P0.3 Menu architecture: one place; a menu "scene" (3D backdrop + UI) that hands off to a match without a teleport.
   Match config object (`mode`, `map`, `teams`, `loadout`, `difficulty`, `stageId`) is the only input to the Sim.
-- P0.4 Audio pipeline (blocker): the Open Cloud audio upload fails ("x-api-key too long"). Find a working route
+- P0.4 Audio pipeline (blocker): `open_cloud_invoke` needs no key; it needs the scopes `asset:read` + `asset:write` granted and
+  the folder `...\defend-the-fort\assets` approved as an upload directory in Studio (Start Page -> Background agents ->
+  Permissions). Test file: `assets/audio_test/test_beep.wav` (POST /assets/v1/assets, assetType Audio, userId 143096970).
+  Old failure was "x-api-key too long". Find a working route
   (read the rbx-open-cloud-usage skill; try uploading through Studio itself); if none, generate the sounds, write a
   manifest, and ask the owner to bulk-import the folder with Studio's Asset Manager, then wire ids from the manifest.
 
