@@ -271,6 +271,12 @@ Need a change in someone else's file or in the contract? Don't edit it: say so i
 - Structure parts are prefabs from `ReplicatedStorage.Assets.Models.Structures.<TypeId>`: a root BasePart (the footprint box, carries all attributes) with the visible parts inside it. Unfinished ones are drawn semi-transparent by the server. Always resolve a hit part to its ancestor that is a direct child of `Workspace.Structures`.
 
 
+## Unit leash and structure defence (server, `Config.Game.Leash`)
+
+- A non-miner unit with no order of its own (idle, finished a Move, reached its Defend slot or AttackMove point) that aggros an enemy remembers where the fight began (`u.post`) and chases up to `chaseMax` studs from it (archers and mages `rangedMult` of that), then drops the chase for `truce` seconds against that enemy and walks back, fighting only what is within reach on the way, and stands down at the post. Attack, AttackMove, Advance, Follow keep pursuing without a leash. Hold never chases. Any order, Stop or Hold clears the post.
+- When an enemy unit damages a structure (`damage` records `lastAttacker` / `lastHitAt`), idle own units within `defendRadius` of it go after that attacker even beyond their aggro, with a leash of `defendRadius` from their post. The attacker is let go once it recedes from the structure for `fleeTime` without hitting, or when receding beyond `fleeGiveUp`; it is chased again if it hits again. Miners are never drafted. Checked only on each unit's 0.3 s scan tick (per-structure state refreshes at most every 0.3 s).
+
+
 ## UI workstream additions (client only)
 
 - **Keys**: Escape is never bound. `Cancel` = Q (contexts world, panel, waypoint, build, power, attack). In `world` Q closes the newest open popup (`UI/Popups`: the Z / X / C panel, the controls card) and, with none open, clears the selection. Clicking anywhere outside an open popup closes it too (Hud calls `Popups.clickAt` on every left press / touch). `WaypointCommit` = Return (context waypoint), `FightersOnly` = V (contexts world, panel).

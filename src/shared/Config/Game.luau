@@ -59,7 +59,7 @@ Game.GarrisonHeal = { Keep = 0.04, Outpost = 0.02, default = 0.02 } :: { [string
 -- The Heart (map centre): a team with more fighters than the enemy within `radius` for `holdTime`
 -- s holds it (MatchState.HeartOwner). The holder's passive gold is x`goldMult`, it gets `manaPerSec`
 -- mana, and its units within `radius` deal x`damageMult`. Wildkin and miners do not count.
-Game.Heart = { radius = 24, holdTime = 4, goldMult = 1.5, manaPerSec = 0.5, damageMult = 1.1 }
+Game.Heart = { radius = 24, holdTime = 4, goldMult = 1.2, manaPerSec = 0.5, damageMult = 1.1 }
 
 -- Keep tiers (MatchState.TeamN.KeepTier). Upgrading costs gold + mana and takes buildTime seconds
 -- while the keep keeps fighting and training; on completion popCap, max HP and the built-in arrows

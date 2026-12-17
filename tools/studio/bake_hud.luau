@@ -272,6 +272,15 @@ local function keyTab(parent: Instance, name: string, text: string, props: { [st
 	return apply(tab, props, parent)
 end
 
+-- Small round gold-on-slate X in a slot's top-right corner: "Cancel and refund". The runtime wires and shows it.
+local function xButton(parent: Instance, props: { [string]: any }?)
+	local x = new("TextButton", { Name = "Cancel", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 3, 0, -3), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = T.Shade, BackgroundTransparency = 0.05,
+		AutoButtonColor = false, FontFace = NUM, TextSize = 17, TextColor3 = T.Title, Text = "x", ZIndex = 8 }, parent)
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, x)
+	new("UIStroke", { Color = T.Title, Transparency = 0.25, Thickness = 1.5 }, x)
+	return apply(x, props, parent)
+end
+
 -- Price chip "Cost": rows "Gold" and "Mana", each an Icon and a Label, stacked or side by side.
 -- The runtime fills, colours and hides them.
 local function costChip(parent: Instance, textSize: number, stacked: boolean, props: { [string]: any }?, gold: number?, mana: number?)
@@ -429,6 +438,7 @@ local function upgradeSlot(parent: Instance, order: number)
 	new("UITextSizeConstraint", { MaxTextSize = 17, MinTextSize = 10 }, reason)
 	shine(b, 8)
 	keyTab(b, "Hotkey", "Shift+" .. order, { Position = UDim2.fromOffset(4, 4) }, 13)
+	xButton(b, { Position = UDim2.new(1, -2, 0, 2), Visible = false }) -- while researching or queued
 	return b
 end
 
@@ -847,7 +857,7 @@ local function queueStrip(name: string, caption: string, note: boolean)
 		new("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 10 }, label(b, "NameLabel", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), TextScaled = true, Text = "DE" }))
 		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, radial(b, "Cooldown", { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10), Visible = false }))
 		label(b, "Seconds", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 20, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
-		label(b, "Cancel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -1, 0, -1), Size = UDim2.fromOffset(16, 16), FontFace = NUM, TextSize = 14, TextColor3 = T.Bad, Text = "x", ZIndex = 4 })
+		xButton(b) -- the slot is hidden while empty, so the X shows only with a unit to cancel
 	end
 	label(strip, "Note", { LayoutOrder = 9, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Secondary, Visible = note, Text = `click or {keyText("CancelLast")} to cancel \u{B7} full refund` })
 	return strip
@@ -1027,6 +1037,7 @@ function builders.YardPanel()
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, lock)
 		new("UITextSizeConstraint", { MaxTextSize = 17, MinTextSize = 9 }, label(lock, "Reason", { Size = UDim2.fromScale(1, 1), TextScaled = true, TextWrapped = true, TextColor3 = T.Bad, Text = "KEEP TIER 2", ZIndex = 5 }))
 		keyTab(b, "QueueTag", "QUEUED", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 50), Visible = false, ZIndex = 6 }, 13) -- paid for, waiting behind the active research
+		xButton(b, { Position = UDim2.new(1, -2, 0, 2), Visible = false }) -- while researching or queued
 	end
 	return p
 end

@@ -58,9 +58,9 @@ type Slot = ImageButton & {
 	Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel }, Grey: Frame,
 }
 type UpSlot = ImageButton & {
-	NameLabel: TextLabel, Tier: TextLabel, Hotkey: TextLabel, Cost: Cost, Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
+	Cancel: TextButton, NameLabel: TextLabel, Tier: TextLabel, Hotkey: TextLabel, Cost: Cost, Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
 }
-type QueueSlot = ImageButton & { Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Radial.Wipe, Seconds: TextLabel, Grey: Frame }
+type QueueSlot = ImageButton & { Cancel: TextButton, Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Radial.Wipe, Seconds: TextLabel, Grey: Frame }
 type Stat = Frame & { Label: TextLabel, Value: NumberValue, Delta: TextLabel }
 type Note = ImageLabel & { Label: TextLabel }
 type StatueBar = Bar & { HpText: TextLabel }
@@ -567,7 +567,8 @@ function Hud.start()
 		if id then
 			table.insert(ops, { del = index, len = #queued, t = os.clock() })
 			send({ type = "CancelTrain", index = index })
-			toast(`{Defs.Units[id].name} cancelled \u{B7} refunded`)
+			local def = Defs.Units[id]
+			toast(`{def.name} cancelled \u{B7} refunded {def.gold} gold{if def.mana > 0 then ` {def.mana} mana` else ""}`)
 			refreshTeam()
 		end
 	end
@@ -730,6 +731,7 @@ function Hud.start()
 			if lock then
 				slot.Lock.Reason.Text = lock
 			end
+			slot.Cancel.Visible = busy or queued
 			Theme.setState(slot, if busy then "Active" elseif queued or why then "Disabled" else "Normal")
 		end
 	end
@@ -1591,6 +1593,12 @@ function Hud.start()
 			tip(slot, function()
 				return Research.tip(ctx, upIds[i])
 			end)
+			click(slot.Cancel, function()
+				Research.cancel(ctx, upIds[i])
+			end)
+			tip(slot.Cancel, function()
+				return Descriptions.CancelRefund
+			end)
 		end
 		for kind, tab in tabs do
 			click(tab, function()
@@ -1608,8 +1616,14 @@ function Hud.start()
 				click(slot, function()
 					cancelTrain(i)
 				end)
+				click(slot.Cancel, function()
+					cancelTrain(i)
+				end)
 				tip(slot, function()
 					return Descriptions.Queue
+				end)
+				tip(slot.Cancel, function()
+					return Descriptions.CancelRefund
 				end)
 			end
 		end
@@ -1784,6 +1798,19 @@ function Hud.start()
 			return
 		elseif name == "MatchEnd" then
 			onWinner(data.winner)
+		elseif name == "Heart" then -- someone took, or lost, the centre
+			if not spectator then
+				local owner, previous = data.owner, data.previous
+				if owner == teamId then
+					toast(`You hold the Heart: {Descriptions.HeartBonus}`)
+				elseif owner ~= 0 then
+					toast("The enemy has taken the Heart", true)
+				elseif previous == teamId then
+					toast("You lost the Heart", true)
+				elseif previous ~= 0 then
+					toast("The enemy lost the Heart")
+				end
+			end
 		elseif spectator or data.team ~= teamId then
 			return
 		elseif name == "Built" and Defs.Structures[data.typeId] then

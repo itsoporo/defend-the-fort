@@ -40,6 +40,7 @@ export type Camp = { def: Game.CampDef, pos: Vector3, members: { Entity }, respa
 local STEP = 1 / 15
 local SEPARATION = 1.1
 local blockers: { Entity } = {} -- built walls
+local underAttack: { [number]: Entity } = {} -- structures an enemy unit hit lately (see damage, defendTarget)
 local heartOwner = 0 -- team holding the Heart (0 = nobody), see stepHeart
 
 local Sim = {
@@ -466,6 +467,10 @@ local function damage(target: Entity, amount: number, attacker: Entity?)
 	end
 	if target.def and target.def.role == "Miner" and attacker and attacker.kind == "Unit" and attacker.def and isMelee(attacker.def) then
 		target.hitBy, target.hitAt = attacker, os.clock() -- a miner hit in melee fights back (minerFight)
+	end
+	if target.kind == "Structure" and attacker and attacker.kind == "Unit" and attacker.team ~= target.team then
+		target.lastAttacker, target.lastHitAt = attacker.id, os.clock() -- nearby idle units answer it (defendTarget)
+		underAttack[target.id] = target
 	end
 	target.hp = math.max(0, target.hp - amount)
 	target.part:SetAttribute("HP", math.ceil(target.hp))
@@ -953,6 +958,73 @@ local function stepGarrison(u: Entity, order: any, dt: number)
 	syncArchers(s)
 end
 
+-- Structure defence (Game.Leash): `s.defendId` is the unit hitting structure `s` that its idle neighbours should chase, unless it
+-- is fleeing. Refreshed at most every 0.3 s per structure, and only by a unit that asks.
+local function refreshAttacker(s: Entity, now: number)
+	if now < (s.checkAt or 0) then
+		return
+	end
+	s.checkAt = now + 0.3
+	local L = Game.Leash
+	local a = Sim.entities[s.lastAttacker]
+	if Sim.entities[s.id] ~= s or not a or a.hp <= 0 or now - s.lastHitAt > L.memory then
+		underAttack[s.id], s.defendId = nil, nil
+		return
+	end
+	local d = edgeDist(a.pos, s)
+	local hitting = now - s.lastHitAt < 0.8
+	if hitting or d <= (s.prevD or d) + 0.3 then
+		s.farSince = nil
+	elseif not s.farSince then
+		s.farSince = now -- receding and not attacking
+	end
+	s.prevD = d
+	if s.farSince and (now - s.farSince >= L.fleeTime or d > L.fleeGiveUp) then
+		s.fledAt = now
+	end
+	s.defendId = if s.fledAt and s.lastHitAt <= s.fledAt then nil else a.id -- a fled attacker is let go until it hits again
+end
+
+-- The nearest attacker of a structure of u's team within Game.Leash.defendRadius of u, or nil.
+local function defendTarget(u: Entity): Entity?
+	local now, best: Entity?, bestD = os.clock(), nil, Game.Leash.defendRadius
+	for _, s in underAttack do
+		if s.team == u.team then
+			refreshAttacker(s, now)
+			local a = s.defendId and Sim.entities[s.defendId]
+			if a and a.hp > 0 and not a.garrisonedIn and not (a.def.flying and isMelee(u.def)) then
+				local d = edgeDist(u.pos, s)
+				if d <= bestD then
+					best, bestD = a, d
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Scan tick of an idle (leashed) unit: `found` is the aggro hit. Returns what to fight, and sets u.post (where the fight began) and
+-- u.leash (how far it may stray). Walking home (u.back) only takes what is in reach; a target that just outran the unit is ignored for Leash.truce.
+local function leashFind(u: Entity, found: Entity?): Entity?
+	if u.back then
+		return found
+	end
+	local L = Game.Leash
+	if found and found.id == u.skipId and os.clock() < u.skipUntil then
+		found = nil
+	end
+	local drafted = false
+	if not found then
+		found = defendTarget(u)
+		drafted = found ~= nil
+	end
+	if found then
+		u.post = u.post or u.pos
+		u.leash = (if drafted then L.defendRadius else L.chaseMax) * (if u.def.ranged or u.def.bolt then L.rangedMult else 1)
+	end
+	return found
+end
+
 local function stepUnit(u: Entity, dt: number)
 	u.cooldown = math.max(0, u.cooldown - dt)
 	if u.garrisonedIn then
@@ -985,11 +1057,16 @@ local function stepUnit(u: Entity, dt: number)
 		return
 	end
 	if u.possessedBy then -- a player drives it directly
+		u.post, u.back = nil, nil
 		Possession.step(Sim :: any, u, dt)
 		return
 	end
 
 	local order = u.order
+	local leashed = not order and not u.hold and not u.camp and u.def.role ~= "Miner" -- nothing ordered: fight on a leash (Game.Leash)
+	if not leashed then
+		u.post, u.back = nil, nil -- any order of its own, or Hold, cancels the walk home
+	end
 	if u.def.role == "Miner" then
 		u.part:SetAttribute("Building", (order ~= nil and order.type == "Build") or nil) -- client: auto-picked crews skip busy builders
 	end
@@ -1068,7 +1145,10 @@ local function stepUnit(u: Entity, dt: number)
 		u.scan -= dt
 		if u.scan <= 0 then
 			u.scan = 0.3
-			local found = nearestEnemy(u.pos, u.team, u.def.aggro, isMelee(u.def))
+			local found = nearestEnemy(u.pos, u.team, if u.back then u.def.range + 1 else u.def.aggro, isMelee(u.def)) -- walking home: only what is in reach
+			if leashed then
+				found = leashFind(u, found)
+			end
 			local held = if camp and u.autoTarget then Sim.entities[u.autoTarget :: number] else nil
 			-- Wildkin keep chasing whoever hit them (see damage) until the leash snaps
 			u.autoTarget = if found then found.id elseif held and not held.garrisonedIn then held.id else nil
@@ -1079,8 +1159,20 @@ local function stepUnit(u: Entity, dt: number)
 		end
 	end
 
+	if target and leashed and u.post and not u.back and dist(u.pos, u.post :: Vector3) > u.leash and edgeDist(u.pos, target) > u.def.range then
+		u.back, u.autoTarget, u.skipId, u.skipUntil = true, nil, target.id, os.clock() + Game.Leash.truce -- too far from the post: give up
+		target = nil
+	end
 	if target then
 		engage(u, target, dt, u.hold and not order)
+	elseif u.post and leashed then -- fight over (or given up): walk back to the post, then stand down
+		if moveToward(u, u.post, dt, 1) then
+			u.post, u.back = nil, nil
+			setState(u, "Idle")
+		else
+			u.back = true
+			setState(u, "Move")
+		end
 	elseif order and order.type == "AttackMove" then
 		if moveToward(u, order.pos, dt, 1) then
 			u.order = nil
@@ -1683,6 +1775,7 @@ function handlers.Stop(teamId: number, cmd: any): (boolean, any)
 	for _, u in ownUnits(teamId, cmd.unitIds) do
 		u.order = nil
 		u.hold = false
+		u.post, u.back = nil, nil
 	end
 	return true
 end
@@ -2176,6 +2269,8 @@ function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: Ba
 
 		local keep = register("Structure", teamId, "Keep", def.keep, Game.Keep.hp, map.keeps[teamId])
 		keep.radius = Game.Keep.radius
+		keep.untargetable = true -- the Statue is the win condition: the castle is a production base, not a target
+		keep.part:SetAttribute("Invulnerable", true)
 		keep.cooldown = 0
 		keep.garrison = {}
 		keep.part:SetAttribute("GarrisonCount", 0)

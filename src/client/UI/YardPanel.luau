@@ -20,6 +20,7 @@ type Btn = ImageButton & {
 	Progress: ImageLabel & { Fill: ImageLabel },
 	Lock: Frame & { Reason: TextLabel },
 	QueueTag: TextLabel,
+	Cancel: TextButton,
 }
 type Panel = ImageLabel & { AccentBar: Frame, Header: TextLabel, Buttons: Frame }
 
@@ -46,6 +47,14 @@ function YardPanel.start(ctx: Ctx.Ctx): Api
 			if own and ids[i] then
 				Research.activate(ctx, ids[i], b)
 			end
+		end)
+		ctx.click(b.Cancel, function()
+			if own and ids[i] then
+				Research.cancel(ctx, ids[i])
+			end
+		end)
+		ctx.tip(b.Cancel, function()
+			return Descriptions.CancelRefund
 		end)
 		ctx.tip(b, function()
 			local id = ids[i]
@@ -74,7 +83,7 @@ function YardPanel.start(ctx: Ctx.Ctx): Api
 			if id then
 				local def = Upgrades.Defs[id]
 				if not own then -- read-only: no levels or prices of ours on their building
-					b.Cost.Visible, b.Lock.Visible, b.Pips.Visible, b.QueueTag.Visible, b.Progress.Visible = false, false, false, false, false
+					b.Cost.Visible, b.Lock.Visible, b.Pips.Visible, b.QueueTag.Visible, b.Progress.Visible, b.Cancel.Visible = false, false, false, false, false, false
 					b.Badge.Cooldown.Visible, b.Badge.Seconds.Visible = false, false
 					Theme.setState(b, if researching == id then "Active" else "Disabled")
 					continue
@@ -100,6 +109,7 @@ function YardPanel.start(ctx: Ctx.Ctx): Api
 					b.Lock.Reason.Text = lock
 				end
 				local waiting = ctx.attr("UpgradeQueued_" .. id)
+				b.Cancel.Visible = busy or queued
 				b.QueueTag.Visible = queued and not busy
 				b.QueueTag.Text = if waiting > 1 then `QUEUED x{waiting}` else "QUEUED"
 				b.Badge.Cooldown.Visible, b.Badge.Seconds.Visible, b.Progress.Visible = busy, busy, busy
