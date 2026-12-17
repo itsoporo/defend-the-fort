@@ -29,6 +29,7 @@ local StructureArchers = require(Render.StructureArchers)
 local Fx = require(script.Parent.Parent.Vfx.Fx)
 
 local SMOOTH = 14 -- 1/s: how hard a rig chases its root (the root steps at 15 Hz)
+local OWN_HP = Color3.fromRGB(88, 184, 96)
 local SNAP = 12 -- studs: further than this is a teleport (ungarrison), not a walk
 local STRIDE = 1.6 -- walk-cycle radians per stud travelled
 local WALK_CLIP_SPEED = 1.7 -- the owner's Walk clip plays this much faster than authored, so feet keep up with the ground
@@ -188,7 +189,8 @@ local function refreshOverlays(u: Unit)
 	if bar then
 		if u.barHp ~= u.hp then
 			u.barHp = u.hp
-			Overlays.setBar(bar, u.hp / u.maxHp, u.maxHp, Looks.TeamColor[u.team] or Color3.new(1, 1, 1))
+			Overlays.setBar(bar, u.hp / u.maxHp, u.maxHp, Looks.TeamColor[u.team] or Color3.new(1, 1, 1),
+				if u.team == Players.LocalPlayer:GetAttribute("Team") then OWN_HP else nil) -- your own units' health is green
 		end
 		local def = Units.Defs[u.typeId]
 		local named = hovered or (sel and selectedCount <= NAMES_UP_TO)
