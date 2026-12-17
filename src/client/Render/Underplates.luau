@@ -13,6 +13,7 @@ local Underplates = {}
 local SOFT_WHITE = Color3.fromRGB(236, 236, 230) -- hovering your own: soft white; an enemy keeps its red
 local HOVER_RADIUS, SELECT_RADIUS = 0.95, 1.05
 local HOVER_ALPHA, SELECT_ALPHA = 0.35, 0.45
+local PLATE_HOVER_T, PLATE_SELECT_T = 0.78, 0.65 -- a structure plate covers a lot of ground (the keep is 30 x 26): much fainter than a unit disc
 local PAD, THICK, LIFT = 0.8, 0.12, 0.1 -- studs the plate overhangs the footprint; its height; above the ground
 
 local parent: Instance = workspace
@@ -64,7 +65,7 @@ function Underplates.plate(part: BasePart, state: State, side: Color3, team: Col
 	end
 	assert(plate)
 	plate.Color3 = if state == "select" then team elseif side == Looks.Side.own then SOFT_WHITE else side
-	plate.Transparency = if state == "select" then SELECT_ALPHA else HOVER_ALPHA
+	plate.Transparency = if state == "select" then PLATE_SELECT_T else PLATE_HOVER_T
 	plate.Visible = true
 	place(plate, part) -- a structure can rise or be rotated while built: placed on every call
 end

@@ -25,7 +25,9 @@ local COLORS = {
 	Formation = Color3.fromRGB(150, 220, 130),
 }
 
-local Orders = {}
+local Orders = {
+	rallyArmed = false, -- "Set rally" pressed on the Barracks billboard (UI/BarracksBoard): the next ground click places it
+}
 
 local function send(cmd: { [string]: any }, at: Vector3?)
 	Net.Command:FireServer(cmd)
@@ -203,8 +205,25 @@ function Orders.control(unitId: number): boolean
 	return true
 end
 
+function Orders.armRally(on: boolean)
+	Orders.rallyArmed = on
+end
+
+-- Sends SetRally for the Barracks and leaves the armed state. `pos` nil (click on the sky): stays armed.
+function Orders.placeRally(pos: Vector3?)
+	if pos then
+		Orders.rallyArmed = false
+		Net.Command:FireServer({ type = "SetRally", position = pos })
+		MoveFx.play(pos, COLORS.Move)
+	end
+end
+
 -- Context order on `target` (an entity part) or the ground point `pos`. False if nothing own is selected.
 function Orders.issue(team: number, target: BasePart?, pos: Vector3?, attackMove: boolean?): boolean
+	if Orders.rallyArmed then -- a right click backs out of "Set rally"
+		Orders.rallyArmed = false
+		return true
+	end
 	local ids = Orders.ownUnits(team)
 	if #ids == 0 then
 		return false

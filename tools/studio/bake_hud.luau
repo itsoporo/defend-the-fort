@@ -2,7 +2,7 @@
 -- Layout: top bar (resources, both Statues, the Heart, clock), bottom dock (Z / X / C panel tabs + army
 -- stances), the bottom-centre ActionPanel (units / buildings / overseer spells), control groups,
 -- minimap, selection panel, structure info panel, crystal panel, castle-yard research panel, the floating
--- billboard templates (unit, crystal, build site, yard name plate). Also deletes the old StarterGui.Powers.
+-- billboard templates (unit, crystal, build site, yard name plate, Barracks queue) and the Barracks queue strip. Also deletes the old StarterGui.Powers.
 -- Paste into the Studio command bar in Edit mode (see README.md). Replaces an existing StarterGui.Hud.
 -- This is the only place the HUD calls Instance.new; src/client/Controllers/Hud.luau only finds
 -- children by name and sets properties (its `type` block lists the tree). Renaming something here
@@ -486,6 +486,46 @@ local function yardBillboard()
 	return gui
 end
 
+-- The Barracks' training queue floating over the building (one clone per Barracks, both teams; UI/BarracksBoard):
+-- header (picture, name, count badge), up to Game.MaxQueue unit slots (picture, grey while waiting, radial wipe + seconds
+-- on the first, an x to cancel), then "SET RALLY" and the rally hint. The runtime hides the parts that do not apply
+-- (enemy Barracks: header only; compact own plate: slots only). Slot / gap / padding below are mirrored in BarracksBoard.
+local BB_SLOT, BB_GAP = 46, 5
+local function barracksBillboard()
+	local gui = new("BillboardGui", { Name = "BarracksBillboard", Size = UDim2.fromOffset(300, 190), SizeOffset = Vector2.new(0, 0.5), StudsOffsetWorldSpace = Vector3.new(0, 4, 0),
+		AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 220, Enabled = false, ResetOnSpawn = false, Active = true })
+	local root = new("CanvasGroup", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), GroupTransparency = 1 }, gui)
+	new("UIScale", { Name = "Pop", Scale = 0.6 }, root)
+	local card = new("Frame", { Name = "Card", Active = true, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(284, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = T.Shade, BackgroundTransparency = 0.2 }, root)
+	new("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+	new("UIStroke", { Color = T.Title, Transparency = 0.5, Thickness = 1.5 }, card)
+	list(card, false, 6)
+	pad(card, 8, 6)
+	local head = new("Frame", { Name = "Head", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28) }, card)
+	icon(head, nil, { Size = UDim2.fromOffset(28, 28) })
+	label(head, "Title", { Position = UDim2.fromOffset(34, 0), Size = UDim2.new(1, -34 - 60, 1, 0), TextSize = 21, TextColor3 = T.Title, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Text = "BARRACKS" })
+	keyTab(head, "Count", "0/" .. Game.MaxQueue, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0) }, 17)
+	local slots = new("Frame", { Name = "Slots", LayoutOrder = 2, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, BB_SLOT) }, card)
+	list(slots, true, BB_GAP, { HorizontalAlignment = CENTER, VerticalAlignment = MIDDLE })
+	for i = 1, Game.MaxQueue do
+		local b = image("ImageButton", "Slot" .. i, "slot", { LayoutOrder = i, Size = UDim2.fromOffset(BB_SLOT, BB_SLOT), SliceScale = 0.5, AutoButtonColor = false }, slots)
+		pop(b)
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, icon(b, nil, { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10) }))
+		greyDisc(b, { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10) })
+		new("UITextSizeConstraint", { MaxTextSize = 18, MinTextSize = 10 }, label(b, "NameLabel", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), TextScaled = true, Text = "DE" }))
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, radial(b, "Cooldown", { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10), Visible = false }))
+		label(b, "Seconds", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 20, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
+		local x = new("TextButton", { Name = "Cancel", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 3, 0, -3), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = T.Shade, BackgroundTransparency = 0.1,
+			AutoButtonColor = false, FontFace = NUM, TextSize = 14, TextColor3 = T.Bad, Text = "x", ZIndex = 5 }, b)
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, x)
+		new("UIStroke", { Color = T.Bad, Transparency = 0.4, Thickness = 1 }, x)
+	end
+	local foot = new("Frame", { Name = "Foot", LayoutOrder = 3, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32) }, card)
+	button(foot, "RallyButton", "SET RALLY", 16, { Size = UDim2.fromOffset(112, 32) })
+	label(foot, "Hint", { Position = UDim2.fromOffset(120, 0), Size = UDim2.new(1, -120, 1, 0), TextSize = 15, TextColor3 = T.Secondary, TextXAlignment = LEFT, TextWrapped = true, Text = "" })
+	return gui
+end
+
 function builders.Templates()
 	local templates = new("Frame", { Name = "Templates", Visible = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(400, 100) })
 
@@ -514,6 +554,7 @@ function builders.Templates()
 	buttonBillboard("CrystalBillboard", "SEND MINER", 3.2).Parent = templates
 	buttonBillboard("SiteBillboard", "ASSIGN BUILDER", 3.2).Parent = templates
 	yardBillboard().Parent = templates
+	barracksBillboard().Parent = templates
 
 	-- Every picture in the manifest, by key: the runtime copies .Image from here (units, structures).
 	local icons = new("Folder", { Name = "Icons" }, templates)
@@ -642,10 +683,11 @@ function builders.Groups()
 end
 
 -- Training queue: appears above the groups while anything is queued. Click a unit to cancel it.
-function builders.QueueBar()
-	local strip = framed("card", "QueueBar", { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + PILL_W, 1, -(2 * MARGIN + BOT_H)), Size = UDim2.fromOffset(0, QUEUE_H), AutomaticSize = AUTO_X, Visible = false }, 12, 8)
+-- Two strips share this recipe: the keep's QueueBar and the Barracks' BarracksQueueBar (UI/BarracksBoard stacks it above).
+local function queueStrip(name: string, caption: string, note: boolean)
+	local strip = framed("card", name, { Active = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 * MARGIN + PILL_W, 1, -(2 * MARGIN + BOT_H)), Size = UDim2.fromOffset(0, QUEUE_H), AutomaticSize = AUTO_X, Visible = false }, 12, 8)
 	list(strip, true, 8, { VerticalAlignment = MIDDLE })
-	label(strip, "Caption", { LayoutOrder = 0, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Title, Text = spaced("Queue") })
+	label(strip, "Caption", { LayoutOrder = 0, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Title, Text = spaced(caption) })
 	for i = 1, Game.MaxQueue do
 		local b = image("ImageButton", "Slot" .. i, "slot", { LayoutOrder = i, Size = UDim2.fromOffset(48, 48), SliceScale = 0.5, AutoButtonColor = false }, strip)
 		pop(b)
@@ -657,8 +699,17 @@ function builders.QueueBar()
 		label(b, "Seconds", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 20, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
 		label(b, "Cancel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -1, 0, -1), Size = UDim2.fromOffset(16, 16), FontFace = NUM, TextSize = 14, TextColor3 = T.Bad, Text = "x", ZIndex = 4 })
 	end
-	label(strip, "Note", { LayoutOrder = 9, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Secondary, Text = `click or {keyText("CancelLast")} to cancel \u{B7} full refund` })
+	label(strip, "Note", { LayoutOrder = 9, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 19, TextColor3 = T.Secondary, Visible = note, Text = `click or {keyText("CancelLast")} to cancel \u{B7} full refund` })
 	return strip
+end
+
+function builders.QueueBar()
+	return queueStrip("QueueBar", "Queue", true)
+end
+
+-- The Barracks' own queue, a second row above QueueBar (the runtime places it, UI/BarracksBoard).
+function builders.BarracksQueueBar()
+	return queueStrip("BarracksQueueBar", "Barracks", false)
 end
 
 -- Bottom-right corner. The lane is drawn into the map: ground, road, both ends tinted, the Heart,
@@ -908,7 +959,7 @@ local scale = math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080), 0.5, 1.
 local main = new("Frame", { Name = "MainFrame", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / scale, 1 / scale) }, hud)
 new("UIScale", { Name = "Scale", Scale = scale }, main)
 
-for _, name in { "SelectionBox", "TopBar", "Groups", "QueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "YardPanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
+for _, name in { "SelectionBox", "TopBar", "Groups", "QueueBar", "BarracksQueueBar", "Dock", "ActionPanel", "Minimap", "SelectionPanel", "InfoPanel", "ResourcePanel", "YardPanel", "ControlsButton", "ControlsCard", "HintRow", "Toast", "EndBanner", "Tooltip" } do
 	builders[name]().Parent = main
 	task.wait()
 end

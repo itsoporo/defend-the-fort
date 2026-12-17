@@ -92,6 +92,11 @@ function Highlights.hover(adornee: Instance?, kind: Kind?)
 	end
 end
 
+-- What the hover mark is on right now (nil when off or fading out).
+function Highlights.hovering(): Instance?
+	return if hovered and hovered.target == 0 then hovered.adornee else nil
+end
+
 -- Team-coloured selection outline on one adornee; select(x, _, false) fades it out.
 function Highlights.select(adornee: Instance, color: Color3, on: boolean)
 	local mark = selected[adornee]

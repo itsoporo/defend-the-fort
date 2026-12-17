@@ -204,7 +204,8 @@ function Possession.start()
 	local phase = "off" -- "off" | "in" | "on" | "out"
 	local yaw = 0
 	local focus = Vector3.zero -- smoothed point the camera looks at
-	local restore = { look = -Vector3.zAxis, offset = Vector3.zero, type = Enum.CameraType.Custom, fov = 70 }
+	local restore: { look: Vector3, offset: Vector3, type: Enum.CameraType, fov: number, zoom: { number }? } =
+		{ look = -Vector3.zAxis, offset = Vector3.zero, type = Enum.CameraType.Custom, fov = 70, zoom = nil }
 	local blend = Instance.new("NumberValue") -- 0 = the RTS view, 1 = behind the unit; the tween drives it
 	local blendTween: Tween? = nil
 	local savedSelection: { number } = {}
@@ -430,6 +431,13 @@ function Possession.start()
 		phase = "off"
 		cam.CameraType = restore.type
 		cam.FieldOfView = restore.fov
+		local zoom = restore.zoom
+		if zoom then -- the default camera forgets its zoom: pin it to the RTS distance for a moment, then free the limits
+			player.CameraMinZoomDistance, player.CameraMaxZoomDistance = zoom[3], zoom[3]
+			task.delay(0.2, function()
+				player.CameraMinZoomDistance, player.CameraMaxZoomDistance = zoom[1], zoom[2]
+			end)
+		end
 		UserInputService.MouseIcon = ""
 		if controls then
 			controls:Enable(true)
@@ -468,6 +476,7 @@ function Possession.start()
 		Selection.clear()
 		InputContext.set("possess", true)
 		restore.type, restore.fov = cam.CameraType, cam.FieldOfView
+		restore.zoom = {player.CameraMinZoomDistance, player.CameraMaxZoomDistance, (cam.CFrame.Position - cam.Focus.Position).Magnitude}
 		local character = player.Character
 		restore.offset = cam.CFrame.Position - (if character then character:GetPivot().Position else Vector3.zero)
 		restore.look = cam.CFrame.LookVector

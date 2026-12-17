@@ -53,7 +53,7 @@ UI intent are captured as decisions below.)
    mining after the fight. (done)
 3. Barracks: new buildable structure (built by miners, Z/X/C Building panel). Trains the infantry roster
    (Bladesworn/Reaver, Bulwark/Dreadguard) as a second production queue closer to the front, with its own rally. Cost
-   300 gold, hp 900, tier 1. AI builds one when it has surplus gold. (done)
+   300 gold, hp 900, tier 1. AI builds one when it has surplus gold. (done) Queue billboard over the building + HUD second queue row: UI/BarracksBoard. (done)
 4. Walls: a placed wall of length N is built from segments stretched evenly to fill the span exactly (no gaps, no
    overlaps): segment length = N / ceil(N / segmentSize). Client placement ghost shows the same split. (done)
 5. Flying units: Angel (Oathbound) and Demon (Gravemark) hover above the ground, ignore walls/stakes for movement, can

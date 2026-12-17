@@ -52,7 +52,7 @@ local flashing: { [Bar]: true } = {}
 local RING_ROT = CFrame.Angles(math.pi / 2, 0, 0) -- cylinder axis (Z) up
 local CHIP_DELAY, CHIP_TIME = 0.1, 0.5 -- the owner's INBETWEEN_TWEEN: Quad Out, 0.5 s, 0.1 s delay
 local FLASH_TIME, FLASH_ALPHA = 0.25, 0.4 -- white flash over a bar that just lost health
-local HP_PER_SEGMENT, SEGMENT_PX, MIN_SEGMENTS = 100, 6, 3
+local HP_PER_SEGMENT, SEGMENT_PX, MIN_SEGMENTS = Looks.Bars.hpPerSegment, Looks.Bars.segmentPx, 3
 local HP_RED = Color3.fromRGB(214, 72, 62)
 
 -- A baked prototype from ReplicatedStorage.Assets.Templates (nil while the bake has not been run).

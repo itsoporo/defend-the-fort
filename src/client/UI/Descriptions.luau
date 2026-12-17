@@ -257,6 +257,7 @@ Descriptions.Heart = { title = "The Heart", text = `Hold more fighters than the 
 -- Short form of the Heart's reward for the top bar.
 Descriptions.HeartBonus = `+{math.round((Game.Heart.goldMult - 1) * 100)}% gold`
 Descriptions.Queue = { title = "Queued unit", text = `Click to cancel it, or press {K("CancelLast")} to cancel the latest. The full price and its population come back.` } :: Entry
+Descriptions.BarracksQueue = { title = "Barracks queue", text = "Click a unit to cancel it: the full price and its population come back. Select the Barracks to set its rally point." } :: Entry
 
 -- Defend / Advance / Retreat (and Hold) always command the WHOLE army, not the selection.
 Descriptions.Stances = {

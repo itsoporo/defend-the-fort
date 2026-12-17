@@ -8,7 +8,7 @@
 -- MainFrame.Scale (Theme.scale) sizes the whole HUD for the screen; applyLayout() moves the same
 -- frames between the desktop arrangement and the compact one for phones. Keys come from Config/Keys.
 -- Depth and motion (hover, press, open, shine, count-up) live in UI/Fx; wipes in UI/Radial; the
--- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/Info, UI/Resource and UI/YardPanel; open popups
+-- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/BarracksBoard, UI/Info, UI/Resource and UI/YardPanel; open popups
 -- (the Z / X / C panel, the controls card) are tracked in UI/Popups: Q or a click outside closes them.
 -- The tooltip follows the mouse.
 
@@ -45,6 +45,7 @@ local Research = require(script.Parent.Parent.UI.Research)
 local Resource = require(script.Parent.Parent.UI.Resource)
 local YardPanel = require(script.Parent.Parent.UI.YardPanel)
 local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
+local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
 
 type Entry = Descriptions.Entry
 type Bar = ImageLabel & { Fill: ImageLabel }
@@ -1570,6 +1571,7 @@ function Hud.start()
 		refreshGroups = Groups.start(ctx)
 		refreshBillboard = Billboard.start(ctx)
 		refreshEntityMenus = EntityMenus.start(ctx)
+		BarracksBoard.start(ctx) -- the Barracks queue: strip above QueueBar + the billboard over each Barracks
 	end
 	Fx.wireAll(gui)
 

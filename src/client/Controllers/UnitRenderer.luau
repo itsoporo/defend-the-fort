@@ -168,7 +168,8 @@ local function refreshOverlays(u: Unit)
 	local want = alive and (sel or hovered or u.hp < u.maxHp)
 	local bar = u.bar
 	if want and not bar and rig then
-		local spec = Looks.Bars.unit
+		local spec = table.clone(Looks.Bars.unit)
+		spec.px = math.clamp(u.maxHp / Looks.Bars.hpPerSegment * Looks.Bars.segmentPx, spec.px, Looks.Bars.maxPx) -- room for one segment per 35 HP
 		u.torso = u.torso or torsoOf(rig)
 		-- torso centre -> top of the head is 0.4 of an R6 body's height (= 0.8 of the root's half height)
 		bar = Overlays.bar(u.torso :: BasePart, spec, u.half * 0.8 + spec.y)
@@ -353,7 +354,7 @@ local function pollStructure(s: Structure)
 		local studs = math.clamp(math.max(part.Size.X, part.Size.Z) * B.widthPerStud, B.minWidth, B.maxWidth)
 		local spec = {
 			studs = if wide then wide.studs else studs,
-			px = if wide then wide.px else math.max(studs * B.pxPerStud, B.minPx),
+			px = math.clamp(maxHp / Looks.Bars.hpPerSegment * Looks.Bars.segmentPx, if wide then wide.px else math.max(studs * B.pxPerStud, B.minPx), Looks.Bars.maxPx),
 			bar = if wide then wide.bar else B.bar,
 			name = B.name,
 		}

@@ -172,6 +172,7 @@ Looks.Bars = {
 	-- structures: studs = footprint * widthPerStud, clamped; px = studs * pxPerStud. Keep / Tower: wider.
 	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 8, name = 16, y = 1 },
 	wide = { Keep = { studs = 9, px = 120, bar = 11 }, Tower = { studs = 5, px = 70, bar = 9 } },
+	hpPerSegment = 35, segmentPx = 4, maxPx = 300, -- one segment per 35 HP at 4 px each, up to 300 px (the Statue: 2500 HP = 71 segments)
 	tickEvery = 100, -- HP per tick mark (as the owner's HealthTagger); 1000 when that would be > maxTicks
 	maxTicks = 24,
 	build = rgb(120, 190, 255), -- fill colour while under construction (shows Progress, not HP)

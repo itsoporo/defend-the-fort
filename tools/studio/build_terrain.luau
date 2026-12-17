@@ -131,7 +131,7 @@ for m, c in {
 } do
 	terrain:SetMaterialColor(m, c)
 end
-terrain.Decoration = true
+terrain.Decoration = false -- no native grass blades: the shrubs are grass-material blocks (bake_shrubs.luau)
 local L = game:GetService("Lighting")
 L.GeographicLatitude = 8
 L.ClockTime = 15.2

@@ -19,7 +19,7 @@ local TIME = 0.8 -- s until the ring is gone
 local HEIGHT = 15 -- studs the arrow starts above the ground
 
 type Marker = {
-	part: Part, disc: Frame, rim: UIStroke, arrow: BillboardGui, pieces: { Frame },
+	part: Part, disc: Frame, rim: UIStroke, arrow: BillboardGui, base: UDim2, pieces: { Frame },
 	t0: number, live: boolean,
 }
 
@@ -47,7 +47,7 @@ local function build(): boolean
 			table.insert(pieces, arrow:FindFirstChild(name) :: Frame)
 		end
 		arrow.Enabled = false
-		table.insert(markers, { part = part, disc = disc, rim = disc:FindFirstChild("Rim") :: UIStroke, arrow = arrow, pieces = pieces, t0 = 0, live = false })
+		table.insert(markers, { part = part, disc = disc, rim = disc:FindFirstChild("Rim") :: UIStroke, arrow = arrow, base = arrow.Size, pieces = pieces, t0 = 0, live = false })
 	end
 	return true
 end
@@ -67,8 +67,10 @@ local function step()
 			continue
 		end
 		any = true
-		-- the arrow falls (Quad In) and fades once it has landed
+		-- the arrow falls (Quad In), full size high up and squeezing to a needle as it touches down, then fades
 		local k = math.min(t / FALL, 1)
+		local w = 1 - 0.94 * k * k
+		m.arrow.Size = UDim2.new(m.base.X.Scale * w, m.base.X.Offset * w, m.base.Y.Scale, m.base.Y.Offset)
 		m.arrow.StudsOffsetWorldSpace = Vector3.new(0, 0.2 + HEIGHT * (1 - k * k), 0)
 		local arrowT = if t < FALL then 0 else math.min((t - FALL) / 0.22, 1)
 		for _, piece in m.pieces do

@@ -466,6 +466,8 @@ local function start()
 				Build.pointer = input.Position
 				Build.anchor = Build.point(input.Position) -- start of a row drag
 			end
+		elseif left and Orders.rallyArmed then -- "Set rally" (Barracks billboard): this click places the rally point, nothing else
+			Orders.placeRally(Camera.groundAt(input.Position.X, input.Position.Y))
 		elseif left then
 			local attackMove = t == Enum.UserInputType.MouseButton1 and (attackArmed or UserInputService:IsKeyDown(Enum.KeyCode.G))
 			armAttack(false)
@@ -541,8 +543,13 @@ local function start()
 			p.mode = if p.touch and os.clock() - p.time < LONG_PRESS then "camera" else "box"
 		end
 		if p.mode == "box" then
-			box.Position = UDim2.fromOffset(math.min(p.start.X, pos.X), math.min(p.start.Y, pos.Y))
-			box.Size = UDim2.fromOffset(math.abs(pos.X - p.start.X), math.abs(pos.Y - p.start.Y))
+			-- the box lives in MainFrame, which is scaled (UIScale) and may be offset: convert screen pixels to its space
+			local main = box.Parent :: GuiObject
+			local uiScale = (main:FindFirstChildOfClass("UIScale") :: UIScale?)
+			local k = if uiScale then uiScale.Scale else 1
+			local a = (Vector2.new(math.min(p.start.X, pos.X), math.min(p.start.Y, pos.Y)) - main.AbsolutePosition) / k
+			box.Position = UDim2.fromOffset(a.X, a.Y)
+			box.Size = UDim2.fromOffset(math.abs(pos.X - p.start.X) / k, math.abs(pos.Y - p.start.Y) / k)
 			box.Visible = true
 		end
 	end)
