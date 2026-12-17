@@ -16,24 +16,24 @@ export type Binding = { key: string, contexts: { string }, label: string }
 Keys.Bindings = {
 	-- selection
 	SelectGroup = { key = "One..Five", contexts = { "world" }, label = "Control groups 1-5 (Ctrl+digit saves)" },
-	SelectAll = { key = "A", ctrl = true, contexts = { "world", "attack" }, label = "Select all fighters" },
+	SelectAll = { key = "A", ctrl = true, contexts = { "world", "attack", "panel" }, label = "Select all fighters" },
 	-- orders
-	AttackMove = { key = "G", contexts = { "world", "attack" }, label = "Attack-move" },
-	Stop = { key = "R", contexts = { "world", "attack" }, label = "Stop" },
-	Hold = { key = "H", contexts = { "world", "attack" }, label = "Hold" },
-	Disperse = { key = "B", contexts = { "world", "attack" }, label = "Disperse" },
-	Formation = { key = "F", contexts = { "world", "attack" }, label = "Formation (hold)" },
+	AttackMove = { key = "G", contexts = { "world", "attack", "panel" }, label = "Attack-move" },
+	Stop = { key = "R", contexts = { "world", "attack", "panel" }, label = "Stop" },
+	Hold = { key = "H", contexts = { "world", "attack", "panel" }, label = "Hold" },
+	Disperse = { key = "B", contexts = { "world", "attack", "panel" }, label = "Disperse" },
+	Formation = { key = "F", contexts = { "world", "attack", "panel" }, label = "Formation (hold)" },
 	FormationNext = { key = "E", contexts = { "formation" }, label = "Next formation" },
 	FormationPrev = { key = "Q", contexts = { "formation" }, label = "Previous formation" },
-	Defend = { key = "J", contexts = { "world" }, label = "Defend stance" },
-	Advance = { key = "K", contexts = { "world" }, label = "Advance stance" },
-	Retreat = { key = "L", contexts = { "world" }, label = "Retreat stance" },
+	Defend = { key = "J", contexts = { "world", "panel" }, label = "Defend stance" },
+	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance" },
+	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },
 	PanelBuilding = { key = "X", contexts = { "world", "panel" }, label = "Building panel" },
 	PanelSpell = { key = "C", contexts = { "world", "panel" }, label = "Spell panel" },
 	PanelSlots = { key = "One..Six", contexts = { "panel" }, label = "Panel slots" },
-	KeepUpgrade = { key = "U", contexts = { "world" }, label = "Upgrade keep" },
+	KeepUpgrade = { key = "U", contexts = { "world", "panel" }, label = "Upgrade keep" },
 	-- possession (abilities use Q / E / R / mouse buttons, so they only exist in this context)
 	Possess = { key = "P", contexts = { "world", "possess" }, label = "Possess / release a unit" },
 	PossessAbility1 = { key = "Q", contexts = { "possess" }, label = "Ability 1" },
@@ -42,7 +42,8 @@ Keys.Bindings = {
 	PossessBlock = { key = "F", contexts = { "possess" }, label = "Block / shield" },
 	-- modes
 	Cancel = { key = "Escape", contexts = { "world", "panel", "formation", "possess", "build", "power", "attack" }, label = "Cancel (right click also cancels)" },
-	Help = { key = "F1", contexts = { "world" }, label = "Controls" },
+	CancelLast = { key = "Backspace", contexts = { "world", "panel" }, label = "Cancel the last queued unit or unfinished build" },
+	Help = { key = "F1", contexts = { "world", "panel" }, label = "Controls" },
 } :: { [string]: Binding & { ctrl: boolean? } }
 
 -- Returns a list of "Key: A vs B" strings for bindings that share a key and a context.

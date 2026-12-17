@@ -405,7 +405,6 @@ local function start()
 			return key.Name == b.key and table.find(b.contexts, ctx) ~= nil and (not b.ctrl or ctrlDown())
 		end
 		local group = GROUP_KEYS[key]
-		if group then print("DBG group", group, ctx, ctrlDown(), #Orders.ownUnits(team), #(Selection.groups[group] or {})) end
 		if t == Enum.UserInputType.MouseButton2 then
 			if ctx == "formation" then
 				endFormation(false) -- right click cancels the preview; its release must not order

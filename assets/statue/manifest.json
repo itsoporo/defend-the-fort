@@ -1,0 +1,264 @@
+{
+ "units": "studs",
+ "axes": "Roblox: -Z = the statue's front, +Y up. Origin = centre of the 6 x 6 footprint on the ground (plinth bottom).",
+ "footprint": [
+  6.0,
+  12.1,
+  6.0
+ ],
+ "notes": "center = the piece's bounding-box centre relative to the footprint ground centre: that is the MeshPart position relative to the root Part's ground point. size = bounding box. Colours are vertex colours: MeshPart.Color stays white, no TextureID. Plinth uses Material Marble, the rest SmoothPlastic.",
+ "pieces": [
+  {
+   "name": "Statue1_Plinth",
+   "team": 1,
+   "faction": "Oathbound",
+   "piece": "Plinth",
+   "file": "Statue1.fbx",
+   "material": "Marble",
+   "size": [
+    6.0,
+    2.4,
+    6.0
+   ],
+   "center": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "triangles": 192,
+   "colors": [
+    "#CFCBC3",
+    "#EAE7E0",
+    "#D6B040",
+    "#2256BE",
+    "#ECCE6E"
+   ]
+  },
+  {
+   "name": "Statue1_Body",
+   "team": 1,
+   "faction": "Oathbound",
+   "piece": "Body",
+   "file": "Statue1.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    6.94,
+    8.205,
+    5.07
+   ],
+   "center": [
+    0.199,
+    6.498,
+    -0.235
+   ],
+   "triangles": 680,
+   "colors": [
+    "#EAE7E0",
+    "#CFCBC3",
+    "#D6B040",
+    "#2256BE",
+    "#ECCE6E",
+    "#2B2B31"
+   ]
+  },
+  {
+   "name": "Statue1_Spear",
+   "team": 1,
+   "faction": "Oathbound",
+   "piece": "Spear",
+   "file": "Statue1.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    1.52,
+    5.804,
+    2.904
+   ],
+   "center": [
+    2.418,
+    9.182,
+    -0.269
+   ],
+   "triangles": 134,
+   "colors": [
+    "#7A5230",
+    "#D6B040",
+    "#ECCE6E",
+    "#2256BE"
+   ]
+  },
+  {
+   "name": "Statue1_Shield",
+   "team": 1,
+   "faction": "Oathbound",
+   "piece": "Shield",
+   "file": "Statue1.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    3.619,
+    3.636,
+    1.353
+   ],
+   "center": [
+    -1.488,
+    6.75,
+    -2.303
+   ],
+   "triangles": 298,
+   "colors": [
+    "#D6B040",
+    "#EAE7E0",
+    "#2256BE",
+    "#ECCE6E"
+   ]
+  },
+  {
+   "name": "Statue1_Cape",
+   "team": 1,
+   "faction": "Oathbound",
+   "piece": "Cape",
+   "file": "Statue1.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    3.844,
+    4.74,
+    2.307
+   ],
+   "center": [
+    -0.028,
+    5.569,
+    1.693
+   ],
+   "triangles": 116,
+   "colors": [
+    "#2256BE",
+    "#ECCE6E"
+   ]
+  },
+  {
+   "name": "Statue2_Plinth",
+   "team": 2,
+   "faction": "Gravemark",
+   "piece": "Plinth",
+   "file": "Statue2.fbx",
+   "material": "Marble",
+   "size": [
+    6.0,
+    2.4,
+    6.0
+   ],
+   "center": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "triangles": 192,
+   "colors": [
+    "#CFCBC3",
+    "#EAE7E0",
+    "#26232A",
+    "#961628",
+    "#C23346"
+   ]
+  },
+  {
+   "name": "Statue2_Body",
+   "team": 2,
+   "faction": "Gravemark",
+   "piece": "Body",
+   "file": "Statue2.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    6.94,
+    8.405,
+    5.07
+   ],
+   "center": [
+    0.199,
+    6.597,
+    -0.235
+   ],
+   "triangles": 700,
+   "colors": [
+    "#EAE7E0",
+    "#CFCBC3",
+    "#26232A",
+    "#961628",
+    "#C23346",
+    "#2B2B31"
+   ]
+  },
+  {
+   "name": "Statue2_Spear",
+   "team": 2,
+   "faction": "Gravemark",
+   "piece": "Spear",
+   "file": "Statue2.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    1.52,
+    5.804,
+    2.904
+   ],
+   "center": [
+    2.418,
+    9.182,
+    -0.269
+   ],
+   "triangles": 134,
+   "colors": [
+    "#7A5230",
+    "#26232A",
+    "#C23346",
+    "#961628"
+   ]
+  },
+  {
+   "name": "Statue2_Shield",
+   "team": 2,
+   "faction": "Gravemark",
+   "piece": "Shield",
+   "file": "Statue2.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    3.619,
+    3.636,
+    1.353
+   ],
+   "center": [
+    -1.488,
+    6.75,
+    -2.303
+   ],
+   "triangles": 298,
+   "colors": [
+    "#26232A",
+    "#EAE7E0",
+    "#961628",
+    "#C23346"
+   ]
+  },
+  {
+   "name": "Statue2_Cape",
+   "team": 2,
+   "faction": "Gravemark",
+   "piece": "Cape",
+   "file": "Statue2.fbx",
+   "material": "SmoothPlastic",
+   "size": [
+    3.844,
+    5.083,
+    2.44
+   ],
+   "center": [
+    -0.028,
+    5.397,
+    1.76
+   ],
+   "triangles": 176,
+   "colors": [
+    "#961628",
+    "#C23346"
+   ]
+  }
+ ]
+}

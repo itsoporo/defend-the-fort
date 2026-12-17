@@ -67,7 +67,7 @@ local frame = 0
 local NAMES_UP_TO = 4 -- selected bars show the unit's name only for a small selection (no wall of names)
 local AURA_DIST = 70 -- studs: status auras only on units this close to the camera
 local HEAL_SHOW = 1.4 -- s the healing aura stays after the last HP gain
-local selGroup: Folder? = nil -- selected unit rigs live in here: ONE Highlight outlines them all (Render/Highlights)
+local selGroup: Model? = nil -- selected unit rigs live in here: ONE Highlight outlines them all (Render/Highlights)
 
 local function num(inst: Instance, name: string, default: number): number
 	local v = inst:GetAttribute(name)

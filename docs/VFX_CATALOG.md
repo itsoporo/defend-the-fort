@@ -162,11 +162,11 @@ player (Size + Transparency), which `Flipbook.ring` already approximates with a 
 | HitLight | HitFX.HitFX | 0.22 | 4 | white emitters tintable |
 | HitHeavy | HitFX["Hit wind"] | 0.22 | 8 | rings + crescent |
 | HitCrit | HitFX.blackflashimpact | 0.2 | 1 | 0.12 s flash |
-| HitArrow | Explosions["explosion (invis me)"] sparks only | size 0.4, speed 0.07 | 2 | 4 sparks each |
+| HitArrow | Explosions["explosion (invis me)"] sparks only | size 0.25, speed 0.07 | 2 | 4 sparks each |
 | Dust | HitFX.CraterDust | 0.25 | 1 | 6 puffs, `count`/`scale` options |
-| Boom | Explosions["Boom 1"] | 0.33 | 6 | scale up at runtime for big structures |
+| Boom | Explosions["Boom 1"] | 0.28, life x0.6 | 6 | scale up at runtime for big structures |
 | AuraRage | ParticleSamples.Auras["Fire-Aura-01"] | 0.36, Rate x0.5 | 6 | attached, LockedToPart |
-| AuraHeal | ParticleSamples.Auras["RNG-Aura-03"] | 0.36, Rate x0.8 | 4 | attached |
+| AuraHeal | ParticleSamples.Auras["RNG-Aura-03"] | 0.18, Rate x0.5 | 4 | attached |
 
 Textures used by these (the ones to re-upload if the pack is not public): see `inspect` of the templates; all
 come from the sets above (Punch wind 13172482223, SlashSmoke 12350056117, SmokeDark 10180479311, flash

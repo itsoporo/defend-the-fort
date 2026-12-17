@@ -1,4 +1,4 @@
---!nocheck
+--!strict
 -- Bakes the curated effect set ReplicatedStorage.Assets.Vfx.<Name> from the owner's pack in ServerStorage.VfxDump.
 -- Run in Studio, Edit mode, in the command bar / execute_luau, then save the place. Nothing in VfxDump is changed.
 -- docs/VFX_CATALOG.md says what each source is. src/client/Vfx/Fx.luau plays the result.
@@ -15,18 +15,22 @@ local dump = ServerStorage:WaitForChild("VfxDump")
 
 -- from: path inside VfxDump. k: size scale, sk: speed scale (default k), only: keep emitters whose name contains
 -- one of these, counts: EmitCount per emitter name (else the source attribute, else a share of its rate).
-local SPECS = {
+type Spec = {
+	name: string, from: { string }, k: number, sk: number?, only: { string }?, count: number?,
+	counts: { [string]: number }?, aura: boolean?, rateK: number?, lifeK: number?,
+}
+local SPECS: { Spec } = {
 	{ name = "HitLight", from = { "HitFX", "HitFX" }, k = 0.22 },
 	{ name = "HitHeavy", from = { "HitFX", "Hit wind" }, k = 0.22 },
 	{ name = "HitCrit", from = { "HitFX", "blackflashimpact" }, k = 0.2 },
-	{ name = "HitArrow", from = { "Explosions", "explosion (invis me)" }, k = 0.4, sk = 0.07, only = { "spark" }, count = 4 },
+	{ name = "HitArrow", from = { "Explosions", "explosion (invis me)" }, k = 0.25, sk = 0.07, only = { "spark" }, count = 4 },
 	{ name = "Dust", from = { "HitFX", "CraterDust" }, k = 0.25, count = 6 },
 	{
-		name = "Boom", from = { "Explosions", "Boom 1" }, k = 0.33,
+		name = "Boom", from = { "Explosions", "Boom 1" }, k = 0.28, lifeK = 0.6,
 		counts = { sparks = 8, smoke = 6, orange = 5, glow = 1, shockwave = 1, glare = 2 },
 	},
 	{ name = "AuraRage", from = { "ParticleSamples", "Auras", "Fire-Aura-01" }, k = 0.36, aura = true, rateK = 0.5 },
-	{ name = "AuraHeal", from = { "ParticleSamples", "Auras", "RNG-Aura-03" }, k = 0.36, aura = true, rateK = 0.8 },
+	{ name = "AuraHeal", from = { "ParticleSamples", "Auras", "RNG-Aura-03" }, k = 0.18, aura = true, rateK = 0.5 },
 }
 
 local function find(path: { string }): Instance
@@ -65,7 +69,7 @@ local function newRoot(name: string): Part
 	return p
 end
 
-local function wanted(spec, e: ParticleEmitter): boolean
+local function wanted(spec: Spec, e: ParticleEmitter): boolean
 	if not spec.only then
 		return true
 	end
@@ -77,7 +81,7 @@ local function wanted(spec, e: ParticleEmitter): boolean
 	return false
 end
 
-local function bake(spec): (Part, number)
+local function bake(spec: Spec): (Part, number)
 	local src = find(spec.from)
 	local root = newRoot(spec.name)
 	local sk = spec.sk or spec.k
@@ -111,6 +115,9 @@ local function bake(spec): (Part, number)
 			c.Size = scaleSeq(e.Size, spec.k)
 			c.Speed = NumberRange.new(e.Speed.Min * sk, e.Speed.Max * sk)
 			c.Acceleration = e.Acceleration * sk
+			if spec.lifeK then
+				c.Lifetime = NumberRange.new(e.Lifetime.Min * spec.lifeK, e.Lifetime.Max * spec.lifeK)
+			end
 			c.Enabled = false
 			if spec.aura then
 				c.Rate = rate * (spec.rateK or 1)

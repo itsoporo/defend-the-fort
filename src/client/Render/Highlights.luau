@@ -2,7 +2,7 @@
 -- Hover and selection outlines with pooled Roblox Highlight instances.
 --   Highlights.hover(adornee, kind)   one hover mark at a time; the old one fades out while the new one fades in
 --   Highlights.select(adornee, color, on)   a pooled selection outline per adornee (structures, a lone unit)
---   Highlights.group(color)   a Folder that outlines everything parented into it with ONE Highlight (the renderer
+--   Highlights.group(color)   a Model that outlines everything parented into it with ONE Highlight (the renderer
 --                             moves selected unit rigs in there, so a 60-unit selection costs one Highlight, not 60)
 -- Roblox draws at most 31 enabled Highlights at once; this module never has more than ~10.
 
@@ -107,9 +107,9 @@ function Highlights.select(adornee: Instance, color: Color3, on: boolean)
 	end
 end
 
--- A folder whose children are all outlined by one Highlight. Parent models into it to select them.
-function Highlights.group(color: Color3): Folder
-	local group = Instance.new("Folder")
+-- A model whose children are all outlined by one Highlight. Parent models into it to select them.
+function Highlights.group(color: Color3): Model
+	local group = Instance.new("Model") -- a Folder adornee renders nothing
 	group.Name = "Selected"
 	group.Parent = Workspace
 	local hl = Instance.new("Highlight")
