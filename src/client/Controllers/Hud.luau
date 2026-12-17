@@ -125,6 +125,8 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
+local DISC_OFF = ColorSequence.new(Color3.fromRGB(96, 110, 152), Color3.fromRGB(44, 54, 86)) -- mirrors bake_hud
+local DISC_ON = ColorSequence.new(Color3.fromRGB(190, 72, 66), Color3.fromRGB(92, 28, 34))
 local GROUPS_W, DOCK_W = 536, 400 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1002, 66
@@ -1210,7 +1212,13 @@ function Hud.start()
 			end
 		end
 		for stance, button in stanceButtons do
-			Theme.setState(button, if team:GetAttribute("Stance") == stance then "Active" else "Normal")
+			local on = team:GetAttribute("Stance") == stance
+			Theme.setState(button, if on then "Active" else "Normal")
+			local disc = button:FindFirstChild("Disc") -- the round Defend button draws its own face
+			local grad = disc and disc:FindFirstChildOfClass("UIGradient")
+			if grad then
+				grad.Color = if on then DISC_ON else DISC_OFF
+			end
 		end
 		if Selection.ids[1] and #Selection.ids == 1 then
 			refreshSelection() -- the info panel shows queue, upgrade price, garrison

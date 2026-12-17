@@ -1106,9 +1106,13 @@ end
 defend.Size, defend.ZIndex = UDim2.fromOffset(DISC, DISC), 2
 defend.Position = UDim2.new(0.5, -DISC / 2, 0, rowY)
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, defend)
--- The button art is open in the middle, so the disc needs its own solid fill under it.
-defend.BackgroundTransparency, defend.BackgroundColor3 = 0, Color3.fromRGB(66, 78, 112)
-new("UIStroke", { Color = T.Title, Thickness = 3, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, defend)
+-- The 9-slice art does not stretch into a circle, so the disc is its own frame (the same top-lit slate gradient as the
+-- wings) behind the icon and caption; the button art is hidden. Hud swaps the gradient for crimson while Defend is the stance.
+defend.ImageTransparency = 1
+local disc = new("Frame", { Name = "Disc", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 0 }, defend)
+new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)
+new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(96, 110, 152), Color3.fromRGB(44, 54, 86)) }, disc)
+new("UIStroke", { Color = T.Title, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, disc)
 retreat.Size, advance.Size = UDim2.fromOffset(WING_W, WING_H), UDim2.fromOffset(WING_W, WING_H)
 retreat.Position = UDim2.new(0.5, -DISC / 2 - WING_W + TUCK, 0, rowY + (DISC - WING_H) / 2)
 advance.Position = UDim2.new(0.5, DISC / 2 - TUCK, 0, rowY + (DISC - WING_H) / 2)
