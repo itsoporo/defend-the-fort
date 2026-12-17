@@ -624,6 +624,12 @@ function UnitRenderer.rigParts(root: Instance): { BasePart }?
 	return u.rig.parts
 end
 
+-- Where a unit root is DRAWN: the rig's smoothed position (the root itself steps at 15 Hz). Nil when it is not a unit.
+function UnitRenderer.smoothPosition(root: Instance): Vector3?
+	local u = if root:IsA("BasePart") then byRoot[root] else nil
+	return if u then u.cf.Position else nil
+end
+
 function UnitRenderer.start()
 	if not game:IsLoaded() then
 		game.Loaded:Wait() -- the owner's rig and gear models in ReplicatedStorage must be here before rigs are built

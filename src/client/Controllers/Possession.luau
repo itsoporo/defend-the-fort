@@ -27,6 +27,7 @@ local Radial = require(script.Parent.Parent.UI.Radial)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
+local UnitRenderer = require(script.Parent.UnitRenderer)
 
 local CAM_DIST, CAM_PITCH, CAM_FOV, CAM_HEIGHT = 17, math.rad(30), 68, 2.6 -- studs behind, degrees down, field of view, studs above the feet
 local TWEEN = 0.8 -- s: camera hand-over, in and out
@@ -216,6 +217,7 @@ function Possession.start()
 	local free = false -- true once the default (Custom) camera drives the view, like a humanoid's
 	local outCF: CFrame? = nil -- where the lens was when the default camera handed back
 	local subjectWas: (BasePart | Humanoid)? = nil
+	local subject: Part? = nil -- the smoothed camera dummy while possessing
 	local gone = 0 -- seconds the unit has been missing while we still think we possess it
 	local savedSelection: { number } = {}
 	local controls: { Enable: (any, boolean) -> () }? = nil
@@ -443,6 +445,11 @@ function Possession.start()
 			return
 		end
 		RunService:UnbindFromRenderStep("PossessionCamera")
+		RunService:UnbindFromRenderStep("PossessionSubject")
+		if subject then
+			subject:Destroy()
+			subject = nil
+		end
 		phase = "off"
 		free, outCF = false, nil
 		cam.CameraType = restore.type
@@ -547,7 +554,20 @@ function Possession.start()
 			phase = "on"
 			local zoom0 = { player.CameraMinZoomDistance, player.CameraMaxZoomDistance }
 			player.CameraMinZoomDistance, player.CameraMaxZoomDistance = CAM_DIST, CAM_DIST -- start where the tween ended, then let the player zoom
-			cam.CameraSubject = mine
+			-- The camera follows a client-only dummy that rides the DRAWN (smoothed) position, not the unit's root, which steps at 15 Hz.
+			local dummy = Instance.new("Part")
+			dummy.Name, dummy.Anchored, dummy.CanCollide, dummy.CanQuery, dummy.CanTouch, dummy.Transparency = "PossessionSubject", true, false, false, false, 1
+			dummy.Size = Vector3.one
+			dummy.CFrame = (mine :: BasePart).CFrame
+			dummy.Parent = cam
+			subject = dummy
+			RunService:BindToRenderStep("PossessionSubject", Enum.RenderPriority.Camera.Value - 1, function()
+				local at = if mine then UnitRenderer.smoothPosition(mine) else nil
+				if at and subject then
+					subject.CFrame = CFrame.new(at)
+				end
+			end)
+			cam.CameraSubject = dummy
 			cam.CameraType = Enum.CameraType.Custom
 			free = true
 			task.delay(0.2, function()
