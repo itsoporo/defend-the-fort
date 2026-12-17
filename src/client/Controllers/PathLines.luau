@@ -166,7 +166,7 @@ local function drawHoverRange(cam: Camera)
 	if part and #ids == 1 and byId[ids[1]] == part then
 		part = nil -- selected already: the full circle shows
 	end
-	local radius, team = nil, 0
+	local radius: number?, team = nil, 0
 	if part then
 		radius, team = rangeOf(part)
 	end
@@ -177,13 +177,14 @@ local function drawHoverRange(cam: Camera)
 		end
 		return
 	end
+	local reach = radius :: number
 	if hoverFor ~= part and hoverRing then
 		Overlays.freeDash(hoverRing)
 		hoverRing = nil
 	end
-	local ring = hoverRing or Overlays.dashRing(Looks.TeamColor[team] or Color3.new(1, 1, 1), radius, { width = Looks.Range.width, transparency = Looks.Range.transparency })
+	local ring = hoverRing or Overlays.dashRing(Looks.TeamColor[team] or Color3.new(1, 1, 1), reach, { width = Looks.Range.width, transparency = Looks.Range.transparency })
 	hoverRing, hoverFor = ring, part
-	Overlays.resizeDash(ring, radius)
+	Overlays.resizeDash(ring, reach)
 	local ground = flat(part.Position)
 	Overlays.placeDash(ring, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
 end
