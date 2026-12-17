@@ -561,9 +561,9 @@ local function step(dt: number)
 			local name = if u.deadAt or not visible then nil
 				elseif u.state == "Gather" then "Dig"
 				elseif u.state == "Attack" then "Attack" -- a miner fighting back (Miner/Attack, published clip)
-				elseif u.moveAmt > 0.05 then "Walk"
+				elseif u.moveAmt > 0.05 then (if u.clips == "Miner" then "Walk" else "Run")
 				else nil
-			clipped = R.play(rig, name, if name == "Walk" then math.max(u.moveAmt, 0.3) * WALK_CLIP_SPEED else 1)
+			clipped = R.play(rig, name, if name == "Walk" or name == "Run" then math.max(u.moveAmt, 0.3) * WALK_CLIP_SPEED else 1)
 		end
 		n = R.place(rig, cf, pose, moveParts, moveCFs, n, clipped)
 

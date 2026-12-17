@@ -391,6 +391,12 @@ units.OldTusk = { -- the den boss (drawn 1.5x by Config scale): dark moss, bone 
 		{ on = "RightArm", shape = "Ball", size = v3(1.1, 1.1, 1.1), color = BONE, at = grip(90) * CFrame.new(0, 2.4, 0) },
 	},
 }
+-- Every ground fighter shares the owner's published Run clip (Rig.PUBLISHED "Common/Run"); miners keep their own Miner set, flyers hover.
+for id, look in units do
+	if not look.clips and id ~= "Angel" and id ~= "Demon" then
+		look.clips = "Common"
+	end
+end
 Looks.Units = units
 
 return Looks

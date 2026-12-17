@@ -471,7 +471,8 @@ end
 -- AnimationId attribute once published; registered on the fly in Studio until then).
 local animations: { [string]: Animation | false } = {}
 -- Published clips with no Assets.Animations instance yet (set/name -> asset id).
-local PUBLISHED: { [string]: string } = { ["Miner/Dig"] = "rbxassetid://77817053167154", ["Miner/Attack"] = "rbxassetid://114341665831155" }
+local PUBLISHED: { [string]: string } = { ["Miner/Dig"] = "rbxassetid://77817053167154", ["Miner/Attack"] = "rbxassetid://114341665831155",
+	["Common/Run"] = "rbxassetid://137231355100977" } -- Common = every unit that is not a miner or a flyer
 local function clipAnimation(set: string, name: string): Animation?
 	local id = set .. "/" .. name
 	local hit = animations[id]
