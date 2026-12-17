@@ -42,7 +42,7 @@ local function summary(d: Data)
 	local out = {}
 	for i = 1, Save.MaxSlots do
 		local s = d.slots[tostring(i)]
-		out[i] = if s then { difficulty = s.difficulty, stage = s.stage, units = #s.units, skillPoints = s.skillPoints, playTime = s.playTime } else false
+		out[i] = if s then { difficulty = s.difficulty, stage = s.stage, units = #s.units, skillPoints = s.skillPoints, playTime = s.playTime, done = s.done, unitList = s.units } else false
 	end
 	return { slots = out, activeSlot = d.activeSlot, settings = d.settings, ranked = d.ranked }
 end

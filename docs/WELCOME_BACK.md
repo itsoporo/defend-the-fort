@@ -19,3 +19,6 @@ Last update: 2026-12-17, main session.
 - The Assets API key in ~/.claude/roblox_cloud_key.txt may expire; away runs will log "needs owner: new Assets key".
 - Live teleport (play again / next stage) cannot be tested in Studio.
 - Store items (game passes, products, ads), ranked servers, visibility: nothing was created; confirm first.
+
+## Campaign map (in progress)
+- Code done: `Controllers/CampaignMap.luau`, `tools/studio/bake_campaign_map.luau`, Menu's Campaign button opens the map (grid picker removed), HUD-behind-menu guard. **Not yet baked into the place**: run `loadstring(HttpService:GetAsync("http://127.0.0.1/tools/studio/bake_campaign_map.luau"))()` in Edit, then `Preview=CampaignMap` to screenshot. Until baked, the Campaign button logs a warning and does nothing.
