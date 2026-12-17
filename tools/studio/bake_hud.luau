@@ -774,7 +774,10 @@ function builders.HeartBar()
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
 	local edge = new("UIStroke", { Name = "Edge", Color = Color3.new(1, 1, 1), Thickness = 3, Transparency = 0.1 }, ring)
 	new("UIGradient", { Name = "Shimmer", Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.Title), ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, T.Title) }) }, edge)
-	radial(ring, "Progress", nil, T.Team1, 0, true)
+	local progress = radial(ring, "Progress", nil, T.Team1, 0, true)
+	for _, side in { "Right", "Left" } do -- each Fill is a square the size of the ring: round it so the fill is a disc like its background
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, progress[side].Fill)
+	end
 	local hole = new("Frame", { Name = "Hole", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = T.Shade, ZIndex = 3 }, ring)
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, hole)
 	marker("Gem", 13, { Position = UDim2.fromScale(0.5, 0.5), Rotation = 45, BackgroundColor3 = T.Title, ZIndex = 4 }, hole)
