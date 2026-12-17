@@ -46,6 +46,8 @@ local Resource = require(script.Parent.Parent.UI.Resource)
 local YardPanel = require(script.Parent.Parent.UI.YardPanel)
 local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 local BarracksBoard = require(script.Parent.Parent.UI.BarracksBoard)
+local ToastStack = require(script.Parent.Parent.UI.ToastStack)
+local Alerts = require(script.Parent.Parent.UI.Alerts)
 
 type Entry = Descriptions.Entry
 type Bar = ImageLabel & { Fill: ImageLabel }
@@ -128,7 +130,7 @@ local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
 local DISC_OFF = ColorSequence.new(Color3.fromRGB(96, 110, 152), Color3.fromRGB(44, 54, 86)) -- mirrors bake_hud
-local DISC_ON = ColorSequence.new(Color3.fromRGB(190, 72, 66), Color3.fromRGB(92, 28, 34))
+local DISC_ON = ColorSequence.new(Color3.fromRGB(176, 132, 52), Color3.fromRGB(92, 64, 24)) -- gold = active; red is kept for enemy / danger
 local GROUPS_W, DOCK_W = 536, 400 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1002, 66
@@ -157,10 +159,9 @@ local function str(instance: Instance, name: string): string
 	return if typeof(value) == "string" then value else ""
 end
 
--- "Ctrl+A", "Z", "Esc": how a Config/Keys binding reads on a key tab.
+-- "Ctrl+A", "Z", "/": how a Config/Keys binding reads on a key tab.
 local function keyText(bind: string): string
-	local b = Keys.Bindings[bind]
-	return (if (b :: any).ctrl then "Ctrl+" else "") .. (if b.key == "Escape" then "Esc" else b.key)
+	return Keys.text(bind) or ""
 end
 
 local readyAttr: { [string]: string } = {}
@@ -234,7 +235,6 @@ function Hud.start()
 	local touch = false
 	local started = os.clock() -- clock fallback when the server has not published StartTime
 	local drag: InputObject? = nil -- the press currently dragging the minimap
-	local toastToken = 0
 	local panelKind: string? = nil -- "Unit" / "Building" / "Spell" while a bottom panel is open
 	local panelSlots: { Slot } = {}
 	local upSlots: { UpSlot } = {}
@@ -245,7 +245,9 @@ function Hud.start()
 	local queueSlots: { QueueSlot } = {}
 	local groupRows: { GroupRow } = {}
 	local markers: { [string]: { Frame } } = { MinimapUnitDot = {}, MinimapKeep = {}, MinimapCrystal = {}, MinimapStructure = {}, MinimapWall = {} }
-	local controlsOpen = true
+	local controlsOpen = false -- opened from the CONTROLS button or the help key, never by itself
+	local possessing = false -- driving a unit: the RTS chrome (stance row, groups, side panels) is put away
+	local chromeAway = false -- `possessing` as of the last layout, so only a change slides the panels
 	local compact = false -- narrow screen or phone (applyLayout)
 	local selectionRoom = math.huge -- design px the selection panel may be tall before it is shrunk to fit
 	local autoCollapse = true -- close the card once the player has found their feet, unless they toggled it
@@ -515,18 +517,12 @@ function Hud.start()
 		stat.Value.Changed:Connect(showNumbers)
 	end
 
-	local function toast(text: string, bad: boolean?)
-		toastToken += 1
-		local token = toastToken
-		toastFrame.Label.Text = text
-		toastFrame.Label.TextColor3 = if bad then C.Bad else C.Body
-		toastFrame.Visible = true
-		task.delay(1.8, function()
-			if token == toastToken then
-				toastFrame.Visible = false
-			end
-		end)
+	-- kind: "bad" / "alert" / "info" (UI/ToastStack); `bad` alone still means "bad".
+	local pushToast = ToastStack.start(toastFrame)
+	local function toast(text: string, bad: boolean?, kind: string?)
+		pushToast(text, kind or (if bad then "bad" else "info"))
 	end
+	local alert = Alerts.start(map, templates, toast)
 
 	---- Training, building and powers: what each costs, what stops it ----
 
@@ -615,7 +611,7 @@ function Hud.start()
 			text = if touch then `{nameOfPower(aiming)}: tap the ground to cast \u{2014} tap the slot again to cancel`
 				else `{nameOfPower(aiming)}: click the ground to cast \u{2014} Right-click / {cancel} to cancel`
 		elseif InputContext.get() == "waypoint" then
-			text = `Path \u{2014} Ctrl + right-click adds a point \u{B7} release Ctrl or {keyText("WaypointCommit")} sends it \u{B7} {cancel} cancels`
+			text = `Path \u{2014} Ctrl + right-click adds a point \u{B7} release Ctrl to send it \u{B7} {cancel} cancels`
 		elseif InputContext.get() == "attack" then
 			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
@@ -1173,6 +1169,7 @@ function Hud.start()
 			topBar.Clock.Text = string.format("%d:%02d", elapsed // 60, elapsed % 60)
 		end
 		local idle = #idleMiners()
+		topBar.IdleButton.Visible = idle > 0 and not spectator -- only there when it has work to point at
 		local badge = topBar.IdleButton.Badge
 		badge.Text = tostring(idle)
 		badge.Visible = idle > 0
@@ -1226,6 +1223,9 @@ function Hud.start()
 		end
 		for stance, button in stanceButtons do
 			local on = team:GetAttribute("Stance") == stance
+			if on and button:GetAttribute("State") ~= "Active" then
+				Fx.stamp(button) -- the army just took this stance
+			end
 			Theme.setState(button, if on then "Active" else "Normal")
 			local disc = button:FindFirstChild("Disc") -- the round Defend button draws its own face
 			local grad = disc and disc:FindFirstChildOfClass("UIGradient")
@@ -1400,10 +1400,19 @@ function Hud.start()
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 		minimap.Position = if compact then UDim2.new(1, -MARGIN, 0, MARGIN) else UDim2.new(1, -MARGIN, 1, -MARGIN)
+		local slide = chromeAway ~= possessing -- possession just began or ended: animate instead of snapping
+		chromeAway = possessing
+		local away = if possessing then RIGHT_W + 2 * MARGIN else 0 -- off the right edge, clear of the possession panel
 		for _, panel in sidePanels do
 			panel.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
-			panel.Position = if compact then UDim2.new(1, -MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, -MARGIN, 1, -(mapH + 2 * MARGIN))
+			local home = if compact then UDim2.new(1, away - MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, away - MARGIN, 1, -(mapH + 2 * MARGIN))
+			if slide then
+				Fx.slide(panel, home)
+			else
+				panel.Position = home
+			end
 		end
+		groupsBar.Visible = not spectator and not possessing
 		selectionRoom = if compact then height - (3 * MARGIN + mapH) - (BOT_H * k + 2 * MARGIN) else math.huge
 		local topScale = if compact then math.min(1, (width - mapW - 3 * MARGIN) / TOP_W) else 1
 		topBar.Scale.Scale = topScale
@@ -1418,7 +1427,7 @@ function Hud.start()
 		-- Defend is a round button in the middle with Retreat and Advance tucked behind it and extruding out; Select all
 		-- stands just right of the bottom dock. (Sizes mirror tools/studio/bake_hud.)
 		local midX = if compact then MARGIN + TOP_W * topScale / 2 else width / 2
-		local DISC, WING_W, WING_H, TUCK = 92, 100, 80, 14
+		local DISC, WING_W, WING_H, TUCK = 92, 112, 80, 14
 		local wingY = under + (DISC - WING_H) / 2
 		local divider = dock:FindFirstChild("Divider")
 		if divider then
@@ -1426,10 +1435,17 @@ function Hud.start()
 		end
 		for _, b in stanceRow do
 			b.Parent = main
-			b.Visible = not spectator
+			b.Visible = not spectator and not possessing
 		end
 		for _, b in { defendButton, centerButton, advanceButton, retreatButton, fallBackButton, minersHomeButton } do
 			b.AnchorPoint = Vector2.zero
+		end
+		for _, b in { centerButton, advanceButton, retreatButton, fallBackButton, minersHomeButton } do
+			b.Size = UDim2.fromOffset(WING_W, WING_H) -- places baked with 100 px wings get the wider ones too
+		end
+		local minersCaption = minersHomeButton:FindFirstChild("Caption")
+		if minersCaption and minersCaption:IsA("TextLabel") then
+			minersCaption.Text = "MINERS" -- the two-word caption touched its neighbour (bake_hud says the same)
 		end
 		defendButton.Position = UDim2.fromOffset(midX - DISC / 2, under)
 		retreatButton.Position = UDim2.fromOffset(midX - DISC / 2 - WING_W + TUCK, wingY)
@@ -1453,7 +1469,10 @@ function Hud.start()
 		body.BuildTip.Text = if touch then "BUILD: open the Building tab" else `BUILD: {keyText("PanelBuilding")}`
 		body.AttackTip.Text = `ATTACK-MOVE: {keyText("AttackMove")}, then click`
 		for _, button in keyed do
-			button.Key.Visible = not touch -- no keyboard on touch
+			local tab = button:FindFirstChild("Key") :: GuiObject? -- buttons whose key was dropped carry no tab
+			if tab then
+				tab.Visible = not touch -- no keyboard on touch
+			end
 		end
 		for _, slot in panelSlots do
 			slot.Hotkey.Visible = not touch
@@ -1547,7 +1566,23 @@ function Hud.start()
 
 	for key, stat in stats do
 		tip(stat, function()
-			return Descriptions.Resources[key]
+			if key ~= "Pop" then
+				return Descriptions.Resources[key]
+			end
+			local fighters, miners = 0, 0 -- counted when the tip opens, not per frame
+			for _, part in folders.Unit:GetChildren() do
+				local def = Defs.Units[str(part, "TypeId")]
+				if def and num(part, "Team") == teamId and part:GetAttribute("State") ~= "Dead" then
+					if def.role == "Miner" then
+						miners += 1
+					else
+						fighters += 1
+					end
+				end
+			end
+			local entry = table.clone(Descriptions.Resources.Pop)
+			entry.text ..= `\nFighters {fighters} \u{B7} Miners {miners}`
+			return entry
 		end)
 	end
 	tip(topBar.Statues, function()
@@ -1565,7 +1600,11 @@ function Hud.start()
 		local bind = d:GetAttribute("Bind")
 		local tab = if typeof(bind) == "string" then d:FindFirstChild("Key") else nil
 		if tab and tab:IsA("TextLabel") and typeof(bind) == "string" then
-			tab.Text = keyText(bind)
+			if Keys.text(bind) then
+				tab.Text = keyText(bind)
+			else
+				tab:Destroy() -- an older bake: this button lost its hotkey (Fall back, Miners home, Fighters, Disperse, Upgrade)
+			end
 		end
 	end
 
@@ -1698,6 +1737,14 @@ function Hud.start()
 	BuildMode.Changed:Connect(refreshTeam)
 	PowerMode.Changed:Connect(refreshTeam)
 	InputContext.changed:Connect(refreshHint)
+	-- The server's PossessedId on the team folder (as Controllers/Possession reads it) says when a unit is being driven.
+	team:GetAttributeChangedSignal("PossessedId"):Connect(function()
+		local on = not spectator and num(team, "PossessedId") > 0
+		if on ~= possessing then
+			possessing = on
+			applyLayout()
+		end
+	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyLayout)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 	if Workspace.CurrentCamera then
@@ -1741,9 +1788,9 @@ function Hud.start()
 	end)
 
 	-- Hotkeys, all from Config/Keys and only in the contexts it lists: Z / X / C open a panel, the digits
-	-- are its slots, J / K / L set the stance, U upgrades, Backspace cancels the last queued unit or
-	-- build, F1 toggles the controls card, Q closes the panel. Never while typing. R / H / F / G /
-	-- B / Ctrl+A / the groups belong to the input controller. The `processed` flag is ignored on
+	-- are its slots, F1-F4 set the stance (never while possessing), Backspace cancels the last queued unit or
+	-- build, / toggles the controls card, Q closes the panel. Never while typing. R / H / F / G /
+	-- Ctrl+A / the groups belong to the input controller. The `processed` flag is ignored on
 	-- purpose: other scripts in this place mark keys processed.
 	UserInputService.InputBegan:Connect(function(input)
 		if spectator or UserInputService:GetFocusedTextBox() then
@@ -1777,27 +1824,19 @@ function Hud.start()
 			end
 		end
 		if hit("Cancel") then
-			if context == "panel" and real ~= "possess" then -- Q is an ability while possessing
+			if context == "panel" and real ~= "possess" then -- Q releases the unit while possessing
 				setPanel(nil)
 			end
 		elseif hit("Help") then
 			toggleControls()
-		elseif hit("KeepUpgrade") then
-			info.tryUpgrade()
 		elseif hit("CancelLast") then
 			cancelLast()
-		elseif hit("Defend") then
-			setStance("Defend")
-		elseif hit("Center") then
-			setStance("Center")
-		elseif hit("Advance") then
-			setStance("Advance")
-		elseif hit("Retreat") then
-			setStance("Retreat")
-		elseif hit("FallBack") then
-			send({ type = "FallBack", who = "Army" })
-		elseif hit("MinersHome") then
-			send({ type = "FallBack", who = "Miners" })
+		elseif real ~= "possess" and (hit("Retreat") or hit("Defend") or hit("Center") or hit("Advance")) then -- RTS stances only
+			for _, stance in { "Retreat", "Defend", "Center", "Advance" } do
+				if hit(stance) then
+					setStance(stance)
+				end
+			end
 		elseif context == "panel" and DIGITS[input.KeyCode] then
 			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
 				local i = DIGITS[input.KeyCode]
@@ -1841,6 +1880,8 @@ function Hud.start()
 			end
 		elseif name == "Upgraded" and Defs.Structures[data.typeId] and typeof(data.position) == "Vector3" then
 			floatText(`{Defs.Structures[data.typeId].name} rising`, C.Gold, data.position)
+		elseif name == "Alert" then
+			alert(data)
 		elseif name == "KeepUpgrade" and data.done and Defs.KeepTiers[data.tier] then
 			toast(`Your keep is now a {Defs.KeepTiers[data.tier].name}`)
 		elseif (name == "Deposit" or name == "Bounty") and typeof(data.position) == "Vector3" then
@@ -1856,6 +1897,7 @@ function Hud.start()
 		end
 	end)
 
+	local recharging: { [string]: boolean } = {} -- per power: on cooldown at the last check (the Spell tab pulses when one is ready)
 	local beat = 0
 	while true do -- minimap dots at 15 Hz (pooled markers); the live numbers and panels at 5 Hz
 		task.wait(1 / 15)
@@ -1871,6 +1913,13 @@ function Hud.start()
 		refreshBillboard()
 		refreshEntityMenus()
 		refreshModeTip()
+		for _, id in PowerDefs.Order do
+			local cooling = powerStatus(id) > 0
+			if recharging[id] and not cooling then
+				Fx.pulse(tabs.Spell, 0.15)
+			end
+			recharging[id] = cooling
+		end
 		if #ops > 0 then
 			refreshTeam() -- drop the optimistic queue changes the server has confirmed or ignored
 		end

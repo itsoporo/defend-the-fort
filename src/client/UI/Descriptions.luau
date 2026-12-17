@@ -13,10 +13,9 @@ local Theme = require(script.Parent.Theme)
 
 local Descriptions = {}
 
--- A Config/Keys binding as it reads on a key tab ("Z", "Ctrl+A", "Esc"): copy never hard-codes a key.
+-- A Config/Keys binding as it reads on a key tab ("Z", "Ctrl+A", "/"): copy never hard-codes a key.
 local function K(bind: string): string
-	local b = Keys.Bindings[bind]
-	return (if (b :: any).ctrl then "Ctrl+" else "") .. (if b.key == "Escape" then "Esc" else b.key)
+	return assert(Keys.text(bind), bind) -- a removed binding fails loudly here, not as a wrong tooltip
 end
 
 export type Entry = { title: string, text: string, icon: string?, role: string?, gold: number?, mana: number?, per: string? }
@@ -220,11 +219,10 @@ function Descriptions.upgrade(structureType: string): Entry
 	local to = S[structureType].upgradeTo :: string
 	local lines = structureLines(to)
 	table.insert(lines, "Walls stay attached while it rises.")
-	table.insert(lines, `Hotkey {K("KeepUpgrade")}`)
 	return { title = `Upgrade to {S[to].name}`, text = table.concat(lines, "\n"), icon = "icon_structure_" .. to, role = "Upgrade", gold = S[to].gold }
 end
 
-Descriptions.KeepUpgrade = { title = "Upgrade keep", text = "Raises your keep a tier: more population, a tougher keep with more arrows, and the units that need that tier.\nIt keeps fighting and training meanwhile.\nHotkey " .. K("KeepUpgrade") } :: Entry
+Descriptions.KeepUpgrade = { title = "Upgrade keep", text = "Raises your keep a tier: more population, a tougher keep with more arrows, and the units that need that tier.\nIt keeps fighting and training meanwhile." } :: Entry
 Descriptions.CancelBuild = { title = "Cancel build", text = "Tears down this unfinished structure and refunds the part of its price not yet built: all of it if no work has been done." } :: Entry
 Descriptions.IdleMiners = { title = "Idle miners", text = "Selects every miner of yours with nothing to do.\nThen right-click a crystal to mine, or pick a structure to build." } :: Entry
 Descriptions.Keeps = { title = "Statues", text = "Health of your Statue and the enemy's. Break theirs to win; lose yours and the match is over.\nThe keep is only your production base: losing it stops training but does not end the match." } :: Entry
@@ -269,19 +267,19 @@ Descriptions.Stances = {
 } :: { [string]: Entry }
 
 Descriptions.Groups = {
-	FallBack = { title = "Fall back", text = `Every fighter garrisons inside the keep; miners keep working. Units trained later are not affected.\nHotkey {K("FallBack")}` },
-	MinersHome = { title = "Miners home", text = `Every miner drops what it is doing and shelters in the keep; the army stays where it is.\nHotkey {K("MinersHome")}` },
+	FallBack = { title = "Fall back", text = `Every fighter garrisons inside the keep; miners keep working. Units trained later are not affected.` },
+	MinersHome = { title = "Miners home", text = `Every miner drops what it is doing and shelters in the keep; the army stays where it is.` },
 } :: { [string]: Entry }
 
 Descriptions.Commands = {
 	Stop = { title = "Stop", text = `Selected units drop their orders and stand where they are.\nHotkey {K("Stop")}` },
 	Hold = { title = "Hold ground", text = `Selected units stay put: they attack anything in range but never chase.\nHotkey {K("Hold")}` },
-	Formation = { title = "Form ranks", text = `Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHold {K("Formation")} (forms at the pointer) and press {K("FormationPrev")} / {K("FormationNext")} for another formation. {K("Disperse")} spreads the selection out.` },
-	Disperse = { title = "Disperse", text = `Selected units spread out from their centre, keeping their arrangement: less splash damage taken.\nPress again to spread further.\nHotkey {K("Disperse")}` },
+	Formation = { title = "Form ranks", text = `Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHold {K("Formation")} (forms at the pointer) and press {K("FormationPrev")} / {K("FormationNext")} for another formation. The Disperse button spreads the selection out.` },
+	Disperse = { title = "Disperse", text = `Selected units spread out from their centre, keeping their arrangement: less splash damage taken.\nPress again to spread further.` },
 	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside ({math.round(Game.GarrisonHeal.Keep * 100)}% of max HP a second) and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
 	Ungarrison = { title = "Empty", text = "Everyone inside comes out." },
 	SelectArmy = { title = "Select army", text = `Selects every fighting unit you own. Miners are left alone.\nHotkey {K("SelectAll")}` },
-	FightersOnly = { title = "Fighters only", text = `While on, drag-select, double click and {K("SelectAll")} leave miners and builders out, so a box over the army never grabs a worker.\nClicking one unit still selects it. Stays on for the match.\nHotkey {K("FightersOnly")}` },
+	FightersOnly = { title = "Fighters only", text = `While on, drag-select, double click and {K("SelectAll")} leave miners and builders out, so a box over the army never grabs a worker.\nClicking one unit still selects it. On from the start; click to turn it off for the match.` },
 } :: { [string]: Entry }
 
 Descriptions.Resources = {
@@ -304,19 +302,17 @@ Descriptions.Keys = {
 	{ K("SelectAll"), "Whole army" },
 	{ "RMB", "Order (drag: rotate camera)" },
 	{ "Ctrl+RMB", `Path: release Ctrl sends, {K("Cancel")} cancels` },
-	{ K("FightersOnly"), "Fighters only: box / double click skip miners" },
 	{ K("AttackMove"), "Attack-move (then click)" },
 	{ K("Stop"), "Stop" },
 	{ K("Hold"), "Hold ground" },
 	{ K("Formation"), `Form ranks (hold: {K("FormationPrev")} / {K("FormationNext")} shape)` },
-	{ K("Disperse"), "Disperse" },
 	{ "1-5", "Control groups (Ctrl+N saves)" },
 	{ `{K("PanelUnit")} {K("PanelBuilding")} {K("PanelSpell")}`, "Unit / Building / Spell panel" },
 	{ "1-8", "Slot of the open panel" },
 	{ K("CancelLast"), "Cancel last queued" },
-	{ K("KeepUpgrade"), "Upgrade post / keep" },
-	{ `{K("Defend")} {K("Center")} {K("Advance")} {K("Retreat")}`, "Defend / Center / Advance / Retreat" },
-	{ K("Cancel"), "Close / cancel" },
+	{ `{K("Retreat")}-{K("Advance")}`, "Retreat / Defend / Center / Advance" },
+	{ K("Possess"), "Possess a unit (E R T abilities, F block)" },
+	{ K("Cancel"), "Close / cancel; possessing: release" },
 	{ K("Help"), "Hide this card" },
 }
 

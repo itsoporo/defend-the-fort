@@ -338,7 +338,7 @@ function Possession.start()
 		if on then
 			bar.Visible = true
 			bar.Position = UDim2.new(1, 360, 0, 130)
-			TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(1, -28, 0, 130) }):Play()
+			TweenService:Create(bar, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(1, -28, 0, 130) }):Play()
 		else
 			bar.Visible = false
 		end

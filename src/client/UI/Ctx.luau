@@ -15,7 +15,7 @@ export type Ctx = {
 	units: Instance, -- Workspace.Units
 	structures: Instance,
 	send: ({ [string]: any }) -> (),
-	toast: (string, boolean?) -> (),
+	toast: (string, boolean?, string?) -> (), -- text, bad, kind ("bad" / "alert" / "info", UI/ToastStack)
 	tip: (GuiObject, () -> Descriptions.Entry) -> (),
 	click: (GuiButton, () -> ()) -> (),
 	setIcon: (ImageLabel, string?) -> boolean,

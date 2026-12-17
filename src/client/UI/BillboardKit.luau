@@ -94,7 +94,7 @@ function Kit.open(menu: Menu, adornee: BasePart)
 	menu.root.GroupTransparency = 1
 	menu.pop.Scale = 0.6
 	Fx.fade(menu.root, 0)
-	Fx.play(menu.pop, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+	Fx.play(menu.pop, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Scale = 1 })
 end
 
 function Kit.close(menu: Menu)

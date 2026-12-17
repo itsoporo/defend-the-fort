@@ -8,8 +8,10 @@ local TweenService = game:GetService("TweenService")
 local Fx = {}
 
 local SQUASH = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local SPRING = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local OPEN = TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local SPRING = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out) -- button presses keep their small overshoot
+local OPEN = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out) -- panels land heavy, no bounce
+local SLIDE = TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local STAMP = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local CLOSE = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local FADE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SWEEP = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
@@ -121,14 +123,14 @@ function Fx.beat(scale: UIScale, amount: number): Tween
 end
 
 -- Open a panel (a CanvasGroup with a UIScale "Open"): slide and scale up from `from` (offset in px
--- from where it ends, e.g. toward the key that opened it) with a back-ease, fading in.
+-- from where it ends, e.g. toward the key that opened it) with a Quart ease-out, fading in.
 function Fx.open(panel: CanvasGroup, from: Vector2, home: UDim2, rest: number)
 	local scale = scaleOf(panel, "Open")
 	panel.Visible = true
 	panel.Position = home + UDim2.fromOffset(from.X, from.Y)
 	panel.GroupTransparency = 1
 	if scale then
-		scale.Scale = rest * 0.7
+		scale.Scale = rest * 0.9
 		play(scale, OPEN, { Scale = rest })
 	end
 	play(panel, OPEN, { Position = home })
@@ -148,6 +150,22 @@ function Fx.close(panel: CanvasGroup, toward: Vector2, home: UDim2, done: () -> 
 			done()
 		end
 	end)
+end
+
+-- Slide a control to `to` (chrome put away while possessing, and back).
+function Fx.slide(target: GuiObject, to: UDim2)
+	play(target, SLIDE, { Position = to })
+end
+
+-- A choice just took effect (the army's stance): the control lands from 1.15 to 1 on its UIScale "Pop" or "Scale",
+-- with its "Flash" burst when it has one. Controls without either are left alone.
+function Fx.stamp(target: GuiObject)
+	local scale = scaleOf(target, "Pop") or scaleOf(target, "Scale")
+	if scale then
+		scale.Scale = 1.15
+		play(scale, STAMP, { Scale = 1 })
+	end
+	Fx.flash(target)
 end
 
 -- Fade a CanvasGroup (tooltips, billboard).

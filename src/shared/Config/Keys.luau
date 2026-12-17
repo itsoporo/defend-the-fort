@@ -4,10 +4,10 @@
 -- never overlap (checked at load, see `Keys.check`). KeyCode names are strings so shared code stays pure.
 --
 --   world    : nothing special armed (the default RTS state)
---   panel    : a HUD panel (Unit Z / Building X / Spell C) is open: slot keys are 1-6
+--   panel    : a HUD panel (Unit Z / Building X / Spell C) is open: slot keys are 1-8
 --   formation: F is held (formation preview)
---   waypoint : Ctrl held, drawing a Ctrl+right-click path (Enter or releasing Ctrl sends it)
---   possess  : controlling one unit directly
+--   waypoint : Ctrl held, drawing a Ctrl+right-click path (releasing Ctrl sends it)
+--   possess  : controlling one unit directly (the stance F-keys are dead here; Z / X / C, Backspace and / still work)
 --   build / power / attack: an armed mode that Q / right click cancels
 -- Escape is never bound: Roblox owns it for its menu. Q is the cancel / close key (formation and possess use Q
 -- for their own things, so Cancel is not live there).
@@ -24,27 +24,22 @@ Keys.Bindings = {
 	AttackMove = { key = "G", contexts = { "world", "attack", "panel" }, label = "Attack-move" },
 	Stop = { key = "R", contexts = { "world", "attack", "panel" }, label = "Stop" },
 	Hold = { key = "H", contexts = { "world", "attack", "panel" }, label = "Hold" },
-	Disperse = { key = "B", contexts = { "world", "attack", "panel" }, label = "Disperse" },
 	Formation = { key = "F", contexts = { "world", "attack", "panel" }, label = "Formation helper (hold F, click to send)" },
 	FormationNext = { key = "E", contexts = { "formation" }, label = "Next formation" },
 	FormationPrev = { key = "Q", contexts = { "formation" }, label = "Previous formation" },
-	WaypointCommit = { key = "Return", contexts = { "waypoint" }, label = "Send the waypoint path (releasing Ctrl also sends it)" },
-	FightersOnly = { key = "V", contexts = { "world", "panel" }, label = "Fighters only: box / double click / Ctrl+A skip miners" },
-	Defend = { key = "J", contexts = { "world", "panel" }, label = "Defend stance" },
-	Center = { key = "M", contexts = { "world", "panel" }, label = "Center stance (march to the Heart)" },
-	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance (assault the enemy base)" },
-	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance (everyone)" },
-	FallBack = { key = "N", contexts = { "world", "panel" }, label = "Fall back: fighters garrison the keep" },
-	MinersHome = { key = "I", contexts = { "world", "panel" }, label = "Miners garrison the keep" },
+	-- stances, F1-F4 in on-screen order (Fall back / Miners home / Fighters only / Disperse / Upgrade are buttons only)
+	Retreat = { key = "F1", contexts = { "world", "panel" }, label = "Retreat stance (everyone)" },
+	Defend = { key = "F2", contexts = { "world", "panel" }, label = "Defend stance" },
+	Center = { key = "F3", contexts = { "world", "panel" }, label = "Center stance (march to the Heart)" },
+	Advance = { key = "F4", contexts = { "world", "panel" }, label = "Advance stance (assault the enemy base)" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },
 	PanelBuilding = { key = "X", contexts = { "world", "panel", "build" }, label = "Building panel" },
 	PanelSpell = { key = "C", contexts = { "world", "panel", "power" }, label = "Spell panel" },
-	PanelSlots = { key = "One..Six", contexts = { "panel" }, label = "Panel slots" },
+	PanelSlots = { key = "One..Eight", contexts = { "panel" }, label = "Panel slots" },
 	PanelUpgrades = { key = "Shift+One..Six", contexts = { "panel" }, label = "Castle upgrades (second row of the panel)" },
-	KeepUpgrade = { key = "U", contexts = { "world", "panel" }, label = "Upgrade keep" },
 	-- possession (Q releases; abilities use E / R / T / mouse buttons, so they only exist in this context)
-	Possess = { key = "P", contexts = { "world", "possess" }, label = "Possess / release a unit" },
+	Possess = { key = "P", contexts = { "world" }, label = "Possess the selected unit (else the one under the pointer)" },
 	PossessRelease = { key = "Q", contexts = { "possess" }, label = "Release the unit" },
 	PossessAbility1 = { key = "E", contexts = { "possess" }, label = "Ability 1" },
 	PossessAbility2 = { key = "R", contexts = { "possess" }, label = "Ability 2" },
@@ -55,8 +50,15 @@ Keys.Bindings = {
 	-- modes
 	Cancel = { key = "Q", contexts = { "world", "panel", "waypoint", "build", "power", "attack" }, label = "Cancel / close (right click also cancels)" },
 	CancelLast = { key = "Backspace", contexts = { "world", "panel" }, label = "Cancel the last queued unit or unfinished build" },
-	Help = { key = "F1", contexts = { "world", "panel" }, label = "Controls" },
+	Help = { key = "Slash", contexts = { "world", "panel" }, label = "Show / hide the controls card" },
 } :: { [string]: Binding & { ctrl: boolean? } }
+
+-- How a binding reads on a key tab ("Ctrl+A", "F1", "/"); nil once the binding is gone (an older baked tab).
+local SHOW: { [string]: string } = { Escape = "Esc", Slash = "/" }
+function Keys.text(bind: string): string?
+	local b = Keys.Bindings[bind]
+	return if b then (if (b :: any).ctrl then "Ctrl+" else "") .. (SHOW[b.key] or b.key) else nil
+end
 
 -- Returns a list of "Key: A vs B" strings for bindings that share a key and a context.
 function Keys.check(): { string }

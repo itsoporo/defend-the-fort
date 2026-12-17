@@ -3,10 +3,10 @@
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = same type within SIMILAR_RADIUS studs,
 -- Ctrl+double click = all of that type on screen), short still right click orders, G arms attack-move for the
--- next left click (G, right click or Q disarms). Keys: R stop, H hold, B disperse, Ctrl+A all fighters,
--- V = fighters-only filter, Q closes the newest popup else clears the selection (Escape is never bound: Roblox owns
+-- next left click (G, right click or Q disarms). Keys: R stop, H hold, Ctrl+A all fighters,
+-- Q closes the newest popup else clears the selection (Escape is never bound: Roblox owns
 -- it), 1-5 control groups (Ctrl+digit saves, digit recalls, double tap centres the camera).
--- Ctrl + right click draws a waypoint path (Input/Waypoints): releasing Ctrl or Enter sends it as one Move with `path`, Q cancels.
+-- Ctrl + right click draws a waypoint path (Input/Waypoints): releasing Ctrl sends it as one Move with `path`, Q cancels.
 -- Hold F: formation preview at the mouse (discs under the slots); wheel or Q / E cycle Line / Column / Wedge /
 -- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; a left click sends the order, releasing F
 -- or a right click just cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
@@ -465,10 +465,6 @@ local function start()
 			elseif ctx ~= "panel" and not Popups.closeTop() then -- an open panel closes itself (HUD)
 				Selection.clear()
 			end
-		elseif hit("WaypointCommit") then
-			Waypoints.commit(team)
-		elseif hit("FightersOnly") then
-			Selection.setFightersOnly(not Selection.fightersOnly)
 		elseif left and ctx == "formation" then
 			local m = pointerPos()
 			formation.anchor = Camera.groundAt(m.X, m.Y) -- F only shows the helper: press plants it, release sends it
@@ -524,9 +520,6 @@ local function start()
 			cycleShape(1)
 		elseif hit("FormationPrev") then
 			cycleShape(-1)
-		elseif hit("Disperse") then
-			armAttack(false)
-			Orders.plain(team, "Disperse")
 		elseif hit("SelectAll") then
 			armAttack(false)
 			local all = {}

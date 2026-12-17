@@ -163,11 +163,9 @@ local function spaced(text: string): string
 	return (string.gsub(string.upper(text), "(.)", "%1 "):gsub(" $", ""))
 end
 
--- Display text of a Config/Keys binding ("Ctrl+A", "Z").
+-- Display text of a Config/Keys binding ("Ctrl+A", "Z", "/").
 local function keyText(bind: string): string
-	local b = Keys.Bindings[bind]
-	local key = b.key
-	return (if (b :: any).ctrl then "Ctrl+" else "") .. key
+	return Keys.text(bind) or ""
 end
 
 -- ImageLabel / ImageButton showing manifest image `key`, 9-sliced when the manifest gives a rect.
@@ -686,6 +684,9 @@ function builders.Templates()
 	marker("MinimapStructure", 6, nil, templates) -- stakes, posts, towers, outposts
 	marker("MinimapWall", 3, nil, templates) -- the runtime sets its length and rotation
 	new("Frame", { Name = "MinimapFog", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(86, 90, 100), BackgroundTransparency = 0.5 }, templates) -- fog of war square (Controllers/Fog sets position, size, alpha)
+	local ping = marker("MinimapPing", 16, { BackgroundTransparency = 1, ZIndex = 4 }, templates) -- under-attack ring: UI/Alerts grows and fades a clone on the minimap
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ping)
+	new("UIStroke", { Color = rgb(255, 170, 60), Thickness = 2 }, ping)
 
 	local control = new("Frame", { Name = "ControlRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26) }, templates)
 	label(control, "KeyLabel", { Size = UDim2.new(0, 124, 1, 0), Font = MONO, TextSize = 17, TextColor3 = T.Title, TextXAlignment = LEFT, Text = "Key" })
@@ -790,8 +791,8 @@ function builders.Dock()
 	for i, item in { { "Defend", "Defend", "Defend" }, { "Center", "Center", "AttackMove" }, { "Advance", "Advance", "Advance" }, { "Retreat", "Retreat", "Retreat" } } do
 		button(tray, item[1] .. "Button", string.upper(item[1]), 18, { LayoutOrder = 4 + i, Size = UDim2.fromOffset(100, 88) }, item[2], "icon_action_" .. item[3])
 	end
-	button(tray, "FallBackButton", "FALL BACK", 18, { LayoutOrder = 10, Size = UDim2.fromOffset(100, 88) }, "FallBack", "icon_action_Retreat")
-	button(tray, "MinersHomeButton", "MINERS HOME", 18, { LayoutOrder = 11, Size = UDim2.fromOffset(100, 88) }, "MinersHome", "icon_action_Garrison")
+	button(tray, "FallBackButton", "FALL BACK", 18, { LayoutOrder = 10, Size = UDim2.fromOffset(100, 88) }, nil, "icon_action_Retreat") -- buttons only, no hotkey
+	button(tray, "MinersHomeButton", "MINERS", 18, { LayoutOrder = 11, Size = UDim2.fromOffset(100, 88) }, nil, "icon_action_Garrison")
 	button(tray, "SelectArmyButton", "SELECT ALL", 18, { LayoutOrder = 9, Size = UDim2.fromOffset(120, 88) }, "SelectAll", "icon_action_Garrison")
 	return tray
 end
@@ -837,10 +838,10 @@ function builders.Groups()
 		shine(b, 8)
 	end
 	-- Fighters-only: box / double-click selection skips miners while ON (UI/Groups, Selection.fightersOnly).
-	local toggle = button(strip, "FightersToggle", "FIGHTERS", 17, { LayoutOrder = 6, Size = UDim2.fromOffset(112, 72) }, "FightersOnly")
+	local toggle = button(strip, "FightersToggle", "FIGHTERS", 17, { LayoutOrder = 6, Size = UDim2.fromOffset(112, 72) }) -- no hotkey; on by default
 	toggle.Caption.Position, toggle.Caption.Size = UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 26)
 	marker("Pip", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(22, 52), Rotation = 45, BackgroundColor3 = T.Secondary }, toggle)
-	label(toggle, "State", { Position = UDim2.fromOffset(36, 38), Size = UDim2.new(1, -44, 0, 28), FontFace = NUM, TextSize = 20, TextXAlignment = LEFT, Text = "OFF" })
+	label(toggle, "State", { Position = UDim2.fromOffset(36, 38), Size = UDim2.new(1, -44, 0, 28), FontFace = NUM, TextSize = 20, TextXAlignment = LEFT, Text = "ON" })
 	return strip
 end
 
@@ -920,7 +921,7 @@ function builders.SelectionPanel()
 	local commands = new("Frame", { Name = "Commands", LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = AUTO_Y }, body)
 	new("UIPadding", { PaddingTop = UDim.new(0, 8) }, commands) -- room for the hotkey tabs
 	new("UIGridLayout", { Name = "Grid", CellPadding = UDim2.fromOffset(GAP, GAP), CellSize = UDim2.new(0.5, -GAP / 2, 0, 66), SortOrder = Enum.SortOrder.LayoutOrder }, commands)
-	for i, item in { { "Stop", "STOP", "Stop" }, { "Hold", "HOLD", "Hold" }, { "Formation", "RANKS", "Formation" }, { "Disperse", "DISPERSE", "Disperse" }, { "Garrison", "GARRISON" } } do
+	for i, item in { { "Stop", "STOP", "Stop" }, { "Hold", "HOLD", "Hold" }, { "Formation", "RANKS", "Formation" }, { "Disperse", "DISPERSE" }, { "Garrison", "GARRISON" } } do
 		button(commands, item[1] .. "Button", item[2], 20, { LayoutOrder = i }, item[3], "icon_action_" .. item[1])
 	end
 	label(body, "AttackTip", { LayoutOrder = 8, Size = UDim2.new(1, 0, 0, 22), Text = "ATTACK-MOVE: G and click", TextSize = 18, TextColor3 = T.Secondary, TextXAlignment = LEFT })
@@ -971,7 +972,7 @@ function builders.InfoPanel()
 		label(b, "Seconds", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 22, TextStrokeTransparency = 0, Visible = false, ZIndex = 3 })
 		label(b, "Cancel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -1, 0, -1), Size = UDim2.fromOffset(18, 18), FontFace = NUM, TextSize = 16, TextColor3 = T.Bad, Text = "x", ZIndex = 4 })
 	end
-	priceButton(p, "UpgradeButton", "UPGRADE", "KeepUpgrade", { LayoutOrder = 8, Visible = false })
+	priceButton(p, "UpgradeButton", "UPGRADE", nil, { LayoutOrder = 8, Visible = false })
 	priceButton(p, "CancelButton", "CANCEL BUILD \u{B7} REFUND", nil, { LayoutOrder = 9, Visible = false })
 	return p
 end
@@ -1067,9 +1068,16 @@ function builders.HintRow()
 	return row
 end
 
+-- A stack of up to three toasts (UI/ToastStack): Row1..Row3, newest at the bottom; the card grows to fit them. Each row's
+-- UIPadding "Slide" lets the newest slide into place. "Label" is the old single toast, kept hidden for older runtimes.
 function builders.Toast()
-	local toast = framed("card", "Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 3 * MARGIN + 44), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_X, Visible = false }, 24, 0)
-	label(toast, "Label", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = AUTO_X, TextSize = 22 })
+	local toast = framed("card", "Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_H + 3 * MARGIN + 44), Size = UDim2.fromOffset(0, 44), AutomaticSize = AUTO_XY, Visible = false }, 24, 5)
+	list(toast, false, 0, { HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center })
+	label(toast, "Label", { Size = UDim2.fromOffset(0, 34), AutomaticSize = AUTO_X, TextSize = 22, Visible = false })
+	for i = 1, 3 do
+		local row = label(toast, "Row" .. i, { LayoutOrder = i, Size = UDim2.fromOffset(0, 34), AutomaticSize = AUTO_X, TextSize = 22, Visible = false })
+		new("UIPadding", { Name = "Slide" }, row)
+	end
 	return toast
 end
 
@@ -1140,7 +1148,7 @@ end
 -- Defend is a round button in the middle; Retreat and Advance tuck in behind it and extrude out to each side. Select all stands
 -- just right of the bottom dock.
 local dockTray = main.Dock
-local DISC, WING_W, WING_H, TUCK = 92, 100, 80, 14
+local DISC, WING_W, WING_H, TUCK = 92, 112, 80, 14 -- 112 px wings: a 14 px tuck still leaves each caption clear of its neighbour (Hud applyLayout mirrors these)
 local rowY = TOP_H + 2 * MARGIN + HEART_H + 10
 for _, name in { "DefendButton", "CenterButton", "AdvanceButton", "RetreatButton", "FallBackButton", "MinersHomeButton", "SelectArmyButton" } do
 	dockTray[name].Parent = main
@@ -1153,7 +1161,7 @@ defend.Size, defend.ZIndex = UDim2.fromOffset(DISC, DISC), 2
 defend.Position = UDim2.new(0.5, -DISC / 2, 0, rowY)
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, defend)
 -- The 9-slice art does not stretch into a circle, so the disc is its own frame (the same top-lit slate gradient as the
--- wings) behind the icon and caption; the button art is hidden. Hud swaps the gradient for crimson while Defend is the stance.
+-- wings) behind the icon and caption; the button art is hidden. Hud swaps the gradient for gold while Defend is the stance.
 defend.ImageTransparency = 1
 local disc = new("Frame", { Name = "Disc", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 0 }, defend)
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)

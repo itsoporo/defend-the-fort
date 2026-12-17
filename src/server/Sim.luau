@@ -6,6 +6,7 @@
 -- pathfinding when walls land (M3).
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -42,6 +43,7 @@ local SEPARATION = 1.1
 local blockers: { Entity } = {} -- built walls
 local underAttack: { [number]: Entity } = {} -- structures an enemy unit hit lately (see damage, defendTarget)
 local heartOwner = 0 -- team holding the Heart (0 = nobody), see stepHeart
+local alertAt: { [string]: number } = {} -- "team/kind" -> Sim.time of the last Alert event (see alert)
 
 local Sim = {
 	entities = {} :: { [number]: Entity },
@@ -397,6 +399,28 @@ function kill(e: Entity, by: Entity?)
 	end
 end
 
+-- Tells the hit team's players that something of theirs is under attack (Alert event), at most every 8 s
+-- per kind (10 s for the Statue).
+local function alert(target: Entity, attacker: Entity?)
+	if not (attacker and attacker.team and attacker.team ~= target.team and Sim.teams[target.team]) then
+		return
+	end
+	local kind = if target.typeId == "Statue" then "Statue"
+		elseif target.kind == "Structure" then "Structure"
+		elseif target.def.role == "Miner" then "Miners"
+		else "Army"
+	local key = `{target.team}/{kind}`
+	if Sim.time < (alertAt[key] or -math.huge) + (if kind == "Statue" then 10 else 8) then
+		return
+	end
+	alertAt[key] = Sim.time
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("Team") == target.team then
+			Net.Event:FireClient(player, "Alert", { team = target.team, kind = kind, position = target.pos })
+		end
+	end
+end
+
 local function damage(target: Entity, amount: number, attacker: Entity?)
 	if target.hp <= 0 or Sim.entities[target.id] ~= target or target.untargetable then -- yard buildings cannot be hurt
 		return
@@ -471,6 +495,9 @@ local function damage(target: Entity, amount: number, attacker: Entity?)
 	if target.kind == "Structure" and attacker and attacker.kind == "Unit" and attacker.team ~= target.team then
 		target.lastAttacker, target.lastHitAt = attacker.id, os.clock() -- nearby idle units answer it (defendTarget)
 		underAttack[target.id] = target
+	end
+	if amount > 0 then
+		alert(target, attacker)
 	end
 	target.hp = math.max(0, target.hp - amount)
 	target.part:SetAttribute("HP", math.ceil(target.hp))

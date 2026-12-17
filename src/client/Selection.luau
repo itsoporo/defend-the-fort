@@ -11,7 +11,7 @@ local Selection = {
 	Changed = changed.Event,
 	groups = {} :: { [number]: { number } }, -- control group number -> unit ids (may hold dead units; prune on recall)
 	GroupsChanged = groupsChanged.Event, -- fires the group number whose members changed
-	fightersOnly = false, -- HUD toggle: box / double-click / Ctrl+A skip miners and builders (kept for the whole match)
+	fightersOnly = true, -- HUD toggle, on by default: box / double-click skip miners and builders (kept for the whole match)
 	FightersChanged = fightersChanged.Event, -- fires the new state
 }
 

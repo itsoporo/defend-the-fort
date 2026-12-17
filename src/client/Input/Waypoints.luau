@@ -1,6 +1,6 @@
 --!strict
 -- Ctrl + right click draws a waypoint path for the selected units: a chevron polyline from the group's
--- centre through numbered nodes. Releasing Ctrl or pressing Enter sends it as ONE Move with `path` (the
+-- centre through numbered nodes. Releasing Ctrl sends it as ONE Move with `path` (the
 -- server queues the legs), Q cancels. Input drives it (add / commit / cancel); InputContext "waypoint" says
 -- the keys are live. Nodes are clones of Assets.Templates.WaypointNode, lines are pooled Beams (Render/Overlays).
 --

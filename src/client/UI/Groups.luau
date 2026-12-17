@@ -2,7 +2,7 @@
 -- Control-group strip (bottom-left, 1-5): each slot shows the saved group's main unit and head count.
 -- Click recalls it (double click centres the camera), Ctrl+click saves the current selection.
 -- The keys themselves (digit / Ctrl+digit) are the input controller's; this is the mouse side.
--- The strip ends with the Fighters-only toggle: box-select and double-click then skip miners (Selection.fightersOnly).
+-- The strip ends with the Fighters-only toggle (on by default): box-select and double-click then skip miners (Selection.fightersOnly).
 
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -15,7 +15,7 @@ local Theme = require(script.Parent.Theme)
 local Ctx = require(script.Parent.Ctx)
 
 type Slot = ImageButton & { Icon: ImageLabel, Empty: TextLabel, CountLabel: TextLabel, Key: TextLabel }
-type Toggle = ImageButton & { Pip: Frame, Caption: TextLabel, State: TextLabel, Key: TextLabel }
+type Toggle = ImageButton & { Pip: Frame, Caption: TextLabel, State: TextLabel }
 
 local DOUBLE = 0.4 -- s between two clicks that centre the camera
 
@@ -124,7 +124,10 @@ function Groups.start(ctx: Ctx.Ctx): () -> ()
 	ctx.tip(toggle, function()
 		return Descriptions.Commands.FightersOnly
 	end)
-	toggle.Key.Visible = not ctx.touch()
+	local oldTab = toggle:FindFirstChild("Key") -- older bakes carry the dropped V tab
+	if oldTab then
+		oldTab:Destroy()
+	end
 	Selection.FightersChanged:Connect(showFighters)
 	showFighters()
 	Selection.GroupsChanged:Connect(refresh)
