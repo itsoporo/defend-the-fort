@@ -161,6 +161,18 @@ Game.Wildkin = {
 	camps = camps,
 }
 
+-- Idle army units (no order, not holding) chase what they aggro only this far from where the fight began (their post), then
+-- walk back; and they help defend a structure an enemy unit is hitting. See "Unit leash and structure defence" in CONTRACTS.md.
+Game.Leash = {
+	chaseMax = 22, -- studs a unit may stray from its post chasing an enemy it aggroed
+	rangedMult = 0.6, -- archers and mages chase this share of that (and of defendRadius)
+	truce = 4, -- seconds a unit that gave up ignores the enemy that outran it, so it does not ping-pong
+	defendRadius = 50, -- idle units this close to a struck structure go after its attacker (their leash is this far too)
+	memory = 4, -- seconds after its last hit that a structure still calls for defence
+	fleeTime = 1.5, -- the attacker is fleeing once its distance from the structure has grown this long without a hit
+	fleeGiveUp = 35, -- ... or at once when it is receding and farther than this from the structure
+}
+
 Game.ResourceRadius = 3
 Game.RichMult = 2.5
 
@@ -195,8 +207,10 @@ Game.Fog = {
 	enabled = true,
 	cell = 4, -- studs per grid square
 	rate = 8, -- grid updates per second
-	alphaUnexplored = 0.55, alphaExplored = 0.3, -- opacity of the gray, 0..1
-	color = Color3.fromRGB(86, 90, 100),
+	alphaUnexplored = 0.7, alphaExplored = 0.3, -- opacity of the gray, 0..1
+	color = Color3.fromRGB(86, 90, 100), -- explored-but-out-of-sight blocks (and the smoke)
+	colorDeep = Color3.fromRGB(38, 41, 50), -- never-explored blocks: darker, deeper in
+	smokeCells = 2, -- the first N squares of fog next to the clear area are smoke (particles) instead of blocks, so the edge has no hard line
 	height = 0.6, -- Y of the bottom of the fog (just above the ground)
 	thickness = 16, -- studs tall: a wall of gray, so it hides what stands in it (props, structures) and reads from the angled camera
 }

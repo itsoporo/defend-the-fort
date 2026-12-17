@@ -54,6 +54,11 @@ function Fog.start()
 	folder.Parent = Workspace
 	local parts: { Part } = {}
 	local alpha = { [1] = cfg.alphaExplored, [2] = cfg.alphaUnexplored }
+	local blockColor = { [1] = cfg.color, [2] = cfg.colorDeep }
+	-- What the WORLD draws: `state`, except the first `smokeCells` squares of fog beside clear ground, which are 3 (smoke particles
+	-- instead of blocks: no hard line where the fog starts). The minimap keeps drawing `state`.
+	local wstate: { number } = table.create(N, 2)
+	local smokeParts: { Part } = {}
 
 	-- Minimap: baked container + template (tools/studio/bake_fog.luau); skipped with a warning when they are not baked yet.
 	local mapFog: Frame? = nil
@@ -105,25 +110,25 @@ function Fog.start()
 	end
 
 	-- Greedy merge of the non-clear squares into rectangles of one state.
-	local function rectangles(): { Rect }
+	local function rectangles(grid: { number }): { Rect }
 		local out: { Rect } = {}
 		table.clear(done)
 		for j = 1, H do
 			for i = 1, W do
 				local idx = (j - 1) * W + i
-				local s = state[idx]
+				local s = grid[idx]
 				if s == 0 or done[idx] then
 					continue
 				end
 				local w = 1
-				while i + w <= W and state[idx + w] == s and not done[idx + w] do
+				while i + w <= W and grid[idx + w] == s and not done[idx + w] do
 					w += 1
 				end
 				local h = 1
 				while j + h <= H do
 					local row, ok = (j + h - 1) * W + i, true
 					for k = 0, w - 1 do
-						if state[row + k] ~= s or done[row + k] then
+						if grid[row + k] ~= s or done[row + k] then
 							ok = false
 							break
 						end
@@ -153,27 +158,69 @@ function Fog.start()
 		return p
 	end
 
-	local function draw(rects: { Rect })
-		for k, r in rects do
-			local p = parts[k]
-			if not p then
-				p = newPart()
-				parts[k] = p
-			end
+	-- An invisible box that breathes gray smoke from its volume: the soft front of the fog.
+	local function newSmoke(): Part
+		local p = newPart()
+		p.Name = "FogSmoke"
+		p.Transparency = 1
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		e.Color = ColorSequence.new(cfg.color)
+		e.LightEmission, e.LightInfluence, e.Drag = 0, 0.6, 1
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 9), NumberSequenceKeypoint.new(1, 15) })
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0.45), NumberSequenceKeypoint.new(0.75, 0.55), NumberSequenceKeypoint.new(1, 1) })
+		e.Lifetime = NumberRange.new(3, 5)
+		e.Speed = NumberRange.new(0.2, 0.9)
+		e.Rotation, e.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-12, 12)
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Shape, e.ShapeStyle, e.ShapeInOut = Enum.ParticleEmitterShape.Box, Enum.ParticleEmitterShapeStyle.Volume, Enum.ParticleEmitterShapeInOut.InAndOut
+		e.Rate = 0
+		e.Parent = p
+		return p
+	end
+
+	local function draw(rects: { Rect }, mapRects: { Rect })
+		local nb, ns = 0, 0
+		for _, r in rects do
 			local x0, z0 = -L + (r.i - 1) * cell, -Z + (r.j - 1) * cell
-			p.Size = Vector3.new(r.w * cell, cfg.thickness, r.h * cell)
-			p.Position = Vector3.new(x0 + r.w * cell / 2, cfg.height + cfg.thickness / 2, z0 + r.h * cell / 2)
-			p.Transparency = 1 - alpha[r.s]
-			if p.Parent ~= folder then
-				p.Parent = folder
+			local size = Vector3.new(r.w * cell, cfg.thickness, r.h * cell)
+			local pos = Vector3.new(x0 + r.w * cell / 2, cfg.height + cfg.thickness / 2, z0 + r.h * cell / 2)
+			if r.s == 3 then
+				ns += 1
+				local p = smokeParts[ns]
+				if not p then
+					p = newSmoke()
+					smokeParts[ns] = p
+				end
+				p.Size, p.Position = size, pos
+				;(p:FindFirstChildOfClass("ParticleEmitter") :: ParticleEmitter).Rate = r.w * r.h * 1.2 -- ~1 puff a second per square
+				if p.Parent ~= folder then
+					p.Parent = folder
+				end
+			else
+				nb += 1
+				local p = parts[nb]
+				if not p then
+					p = newPart()
+					parts[nb] = p
+				end
+				p.Size, p.Position = size, pos
+				p.Color = blockColor[r.s]
+				p.Transparency = 1 - alpha[r.s]
+				if p.Parent ~= folder then
+					p.Parent = folder
+				end
 			end
 		end
-		for k = #rects + 1, #parts do
+		for k = nb + 1, #parts do
 			parts[k].Parent = nil
+		end
+		for k = ns + 1, #smokeParts do
+			smokeParts[k].Parent = nil
 		end
 		local tpl, host = template, mapFog
 		if tpl and host then
-			for k, r in rects do
+			for k, r in mapRects do
 				local f = frames[k]
 				if not f then
 					f = tpl:Clone()
@@ -186,7 +233,7 @@ function Fog.start()
 				f.BackgroundTransparency = 1 - alpha[r.s]
 				f.Visible = true
 			end
-			for k = #rects + 1, #frames do
+			for k = #mapRects + 1, #frames do
 				frames[k].Visible = false
 			end
 		end
@@ -270,7 +317,23 @@ function Fog.start()
 			end
 		end
 		if dirty then
-			draw(rectangles())
+			table.move(state, 1, N, 1, wstate)
+			local band = cfg.smokeCells
+			for j = 1, H do -- fog squares within `band` squares of clear ground become smoke
+				for i = 1, W do
+					if state[(j - 1) * W + i] == 0 then
+						for dj = math.max(1, j - band), math.min(H, j + band) do
+							for di = math.max(1, i - band), math.min(W, i + band) do
+								local at = (dj - 1) * W + di
+								if state[at] ~= 0 then
+									wstate[at] = 3
+								end
+							end
+						end
+					end
+				end
+			end
+			draw(rectangles(wstate), rectangles(state))
 		end
 
 		for _, part in foes do -- enemy and Wildkin units
@@ -279,7 +342,7 @@ function Fog.start()
 		for _, part in enemyStructures do
 			local s = state[cellOf(part.Position.X, part.Position.Z)]
 			tag(part, s)
-			local hide = s == 2
+			local hide = s == 2 and part:GetAttribute("TypeId") ~= "Keep" -- their castle is always in view
 			if hide ~= (hiddenStructures[part] == true) or (hide and ticks % 16 == 0) then -- re-apply now and then: parts may have been added
 				hiddenStructures[part] = if hide then true else nil
 				setStructureHidden(part, hide)

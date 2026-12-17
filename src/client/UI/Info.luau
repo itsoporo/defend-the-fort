@@ -152,7 +152,7 @@ function Info.start(ctx: Ctx.Ctx): Api
 			local tier = Defs.KeepTiers[if own then ctx.attr("KeepTier") else num(ctx.enemy, "KeepTier", 1)]
 			title, iconKey = if tier then tier.name else "Keep", "icon_structure_" .. (if tier then tier.name else "Keep")
 			sub = `{owner} keep, tier {if own then ctx.attr("KeepTier") else num(ctx.enemy, "KeepTier", 1)}`
-			note = if own then "Your production base. Losing it stops training but does not end the match." else "Their production base: a big setback if it falls, but only their Statue ends the match."
+			note = if own then "Your production base. It cannot be destroyed: only your Statue ends the match." else "Their production base. It cannot be destroyed: bring down their Statue to win."
 		elseif isStatue then
 			title, iconKey = Descriptions.Statue.title, ""
 			sub = `{owner} Hero Statue`
@@ -171,7 +171,7 @@ function Info.start(ctx: Ctx.Ctx): Api
 		top.Sub.Position = UDim2.fromOffset(top.Header.Position.X.Offset, 32)
 		top.Header.Text = Theme.spaced(title)
 		top.Sub.Text = sub
-		panel.HpBar.Visible = maxHp > 0
+		panel.HpBar.Visible = maxHp > 0 and not isKeep -- castles cannot be hurt: no health shown
 		panel.HpBar.Fill.ImageColor3 = accent
 		panel.HpBar.Fill.Size = UDim2.fromScale(if maxHp > 0 then math.clamp(hp / maxHp, 0, 1) else 0, 1)
 		panel.HpBar.HpText.Text = `{math.ceil(hp)} / {maxHp}`
