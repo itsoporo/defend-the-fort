@@ -113,7 +113,7 @@ local PANEL_SLOTS = 8 -- the bigger roster (8 units per faction)
 local UP_SLOTS = 6 -- castle upgrades per panel
 local BOT_H = 104 -- dock and control-group strip height
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
-local TOP_W, TOP_H = 1126, 66
+local TOP_W, TOP_H = 1002, 66
 local HEART_W, HEART_H = 340, 60 -- the Heart's own row under the top bar
 local SEL_W, MAP_W = 408, 440 -- selection / info panel width; minimap width (Hud.luau sets the live size)
 local MAP_H = math.min(math.round((MAP_W - 24) * Game.Map.halfWidth / Game.Map.halfLength) + 24, 220) -- the map keeps the lane's proportions (Hud.luau mapHeight)
@@ -742,23 +742,23 @@ function builders.TopBar()
 	local top = framed("card", "TopBar", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, MARGIN), Size = UDim2.fromOffset(TOP_W, TOP_H), Active = true })
 	new("UIScale", { Name = "Scale" }, top)
 	for i, key in { "Gold", "Mana", "Pop" } do
-		local cell = new("Frame", { Name = key, BackgroundTransparency = 1, Position = UDim2.fromOffset(12 + (i - 1) * 160, 0), Size = UDim2.new(0, 160, 1, 0) }, top) -- also the tooltip hover area
+		local cell = new("Frame", { Name = key, BackgroundTransparency = 1, Position = UDim2.fromOffset(12 + (i - 1) * 124, 0), Size = UDim2.new(0, 124, 1, 0) }, top) -- also the tooltip hover area
 		image("ImageLabel", "Icon", "icon_" .. string.lower(key), { Position = UDim2.fromOffset(4, 13), Size = UDim2.fromOffset(40, 40) }, cell)
-		label(cell, "Label", { Position = UDim2.fromOffset(52, 5), Size = UDim2.fromOffset(104, 34), FontFace = NUM, TextSize = 30, TextXAlignment = LEFT, Text = if key == "Gold" then tostring(Game.Start.gold) elseif key == "Mana" then tostring(Game.Start.mana) else `{Game.Start.miners}/{Game.Start.popCap}` })
-		label(cell, "Caption", { Position = UDim2.fromOffset(52, 41), Size = UDim2.fromOffset(104, 18), Text = spaced(key), TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT })
-		label(cell, "Delta", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromOffset(52, 8), Size = UDim2.fromOffset(104, 26), FontFace = NUM, TextSize = 24, TextXAlignment = LEFT, TextStrokeTransparency = 0.1, TextTransparency = 1, ZIndex = 5 }) -- floating +N / -N
+		label(cell, "Label", { Position = UDim2.fromOffset(52, 5), Size = UDim2.fromOffset(68, 34), FontFace = NUM, TextSize = 30, TextXAlignment = LEFT, Text = if key == "Gold" then tostring(Game.Start.gold) elseif key == "Mana" then tostring(Game.Start.mana) else `{Game.Start.miners}/{Game.Start.popCap}` })
+		label(cell, "Caption", { Position = UDim2.fromOffset(52, 41), Size = UDim2.fromOffset(68, 18), Text = spaced(key), TextSize = 17, TextColor3 = T.Secondary, TextXAlignment = LEFT })
+		label(cell, "Delta", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromOffset(52, 8), Size = UDim2.fromOffset(68, 26), FontFace = NUM, TextSize = 24, TextXAlignment = LEFT, TextStrokeTransparency = 0.1, TextTransparency = 1, ZIndex = 5 }) -- floating +N / -N
 		new("NumberValue", { Name = "Value" }, cell) -- tween target for the number
 	end
 	-- Both Statues: the win condition. YOU on top, FOE below.
-	local statues = new("Frame", { Name = "Statues", BackgroundTransparency = 1, Position = UDim2.fromOffset(500, 0), Size = UDim2.new(0, 270, 1, 0) }, top)
+	local statues = new("Frame", { Name = "Statues", BackgroundTransparency = 1, Position = UDim2.fromOffset(392, 0), Size = UDim2.new(0, 270, 1, 0) }, top)
 	for i, item in { { "Own", "YOU", T.Team1 }, { "Enemy", "FOE", T.Team2 } } do
 		local y = 9 + (i - 1) * 25
 		label(statues, item[1] .. "Label", { Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(44, 22), TextSize = 18, TextColor3 = T.Secondary, TextXAlignment = LEFT, Text = item[2] })
 		local b = bar(statues, item[1], item[3], { Position = UDim2.fromOffset(50, y), Size = UDim2.fromOffset(214, 22) }, 1)
 		label(b, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 14, TextStrokeTransparency = 0, ZIndex = 2 })
 	end
-	label(top, "Clock", { Position = UDim2.fromOffset(782, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
-	local idle = button(top, "IdleButton", "IDLE MINERS", 22, { Position = UDim2.fromOffset(892, 10), Size = UDim2.fromOffset(220, 46) })
+	label(top, "Clock", { Position = UDim2.fromOffset(666, 0), Size = UDim2.new(0, 96, 1, 0), FontFace = NUM, TextSize = 28, Text = "0:00" })
+	local idle = button(top, "IdleButton", "IDLE MINERS", 22, { Position = UDim2.fromOffset(770, 10), Size = UDim2.fromOffset(220, 46) })
 	local badge = label(idle, "Badge", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 0, BackgroundColor3 = T.Gold, FontFace = NUM, TextSize = 20, TextColor3 = T.Shade, TextStrokeTransparency = 1, Text = "0", ZIndex = 6 })
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, badge)
 	new("UIStroke", { Color = T.Shade, Thickness = 2 }, badge)
