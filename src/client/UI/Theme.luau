@@ -30,11 +30,13 @@ Theme.Image = {
 }
 local I = Theme.Image
 
+Theme.Size = 1.2 -- the whole HUD runs 20% bigger than its 1080p design pixels: roomier, less cluttered
+
 -- Every HUD is laid out in 1080p design pixels (slots 108 wide, body text 18, costs 22) and shrunk
--- or grown as one piece by a UIScale. This is that scale for a viewport: 1 at 1920x1080, 0.71 at
+-- or grown as one piece by a UIScale. This is that scale for a viewport: 1.2 (Theme.Size) at 1920x1080, 0.85 at
 -- 1366x768. Touch screens never go below 2/3, which keeps a 66 px design button a 44 px target.
 function Theme.scale(viewport: Vector2, touch: boolean): number
-	return math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080), if touch then 2 / 3 else 0.5, 1.5)
+	return math.clamp(math.min(viewport.X / 1920, viewport.Y / 1080) * Theme.Size, if touch then 2 / 3 else 0.5, 1.8)
 end
 
 local TEXT = { Normal = C.Body, Active = C.Title, Disabled = C.Secondary }
