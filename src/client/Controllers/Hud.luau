@@ -130,7 +130,7 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 104
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
-local DISC_OFF, DISC_ON = Theme.DiscOff, Theme.DiscOn
+local DISC_ON = Theme.DiscOn
 local GROUPS_W, DOCK_W = 536, 400 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1002, 66
@@ -1240,7 +1240,20 @@ function Hud.start()
 			local disc = button:FindFirstChild("Disc") -- the round Defend button draws its own face
 			local grad = disc and disc:FindFirstChildOfClass("UIGradient")
 			if grad then
-				grad.Color = if on then DISC_ON else DISC_OFF
+				grad.Color = DISC_ON -- the disc only shows the current stance now (the wheel gives the orders)
+			end
+		end
+		local current = team:GetAttribute("Stance")
+		if type(current) == "string" and Descriptions.Stances[current] then
+			local cap, ico, keyTab = defendButton:FindFirstChild("Caption"), defendButton:FindFirstChild("Icon"), defendButton:FindFirstChild("Key")
+			if cap and cap:IsA("TextLabel") then
+				cap.Text = string.upper(current)
+			end
+			if ico and ico:IsA("ImageLabel") then
+				setIcon(ico, "icon_action_" .. (if current == "Center" then "AttackMove" else current))
+			end
+			if keyTab and keyTab:IsA("TextLabel") then
+				keyTab.Text = Keys.text("StanceWheel")
 			end
 		end
 		if Selection.ids[1] and #Selection.ids == 1 then
@@ -1445,7 +1458,7 @@ function Hud.start()
 		end
 		for _, b in stanceRow do
 			b.Parent = main
-			b.Visible = not spectator and not possessing
+			b.Visible = not spectator and not possessing and (b == defendButton or b == selectArmyButton) -- the stance row is one disc now; the wheel (V / middle mouse) has the rest
 		end
 		for _, b in { defendButton, centerButton, advanceButton, retreatButton, fallBackButton, minersHomeButton } do
 			b.AnchorPoint = Vector2.zero
@@ -1680,14 +1693,21 @@ function Hud.start()
 				end)
 			end
 		end
+		-- the Defend disc only shows the current stance (tooltip below); the wheel and F1-F4 give the orders
 		for stance, button in stanceButtons do
-			click(button, function()
-				setStance(stance)
-			end)
-			tip(button, function()
-				return Descriptions.Stances[stance]
-			end)
+			if button ~= defendButton then
+				click(button, function()
+					setStance(stance)
+				end)
+				tip(button, function()
+					return Descriptions.Stances[stance]
+				end)
+			end
 		end
+		tip(defendButton, function()
+			local cur = tostring(team:GetAttribute("Stance"))
+			return { title = `Stance: {cur}`, text = `Hold {Keys.text("StanceWheel")} or the middle mouse button for the army wheel.\nF1-F4 set a stance directly.` }
+		end)
 		local groupButtons: { { key: string, button: KeyButton, who: string } } = {
 			{ key = "FallBack", button = fallBackButton, who = "Army" }, { key = "MinersHome", button = minersHomeButton, who = "Miners" },
 		}
