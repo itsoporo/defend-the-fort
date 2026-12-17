@@ -67,7 +67,7 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Move` | `unitIds`, `position: Vector3`, optional `path: { Vector3 }` (1-16 points, the waypoint path from Ctrl + right click) | Walk there, ignore enemies. With `path` the units walk the points in order (`position` = the last one; each point gets the unit's formation offset); a bad point refuses the whole command. |
 | `AttackMove` | `unitIds`, `position` | Walk there, fight anything on the way |
 | `Attack` | `unitIds`, `targetId` | Chase and attack an enemy unit or structure |
-| `Gather` | `unitIds`, `resourceId` | Miners only: mine, carry home, repeat |
+| `Gather` | `unitIds`, `resourceId` or `resType` ("Gold"/"Mana": each miner takes the nearest node of that kind) | Miners only: mine, carry home, repeat |
 | `Garrison` | `unitIds`, `structureId` | Enter own keep: heal inside, archers add arrows |
 | `Ungarrison` | `structureId` | Everyone out |
 | `Stop` / `Hold` | `unitIds` | Clear orders / hold ground (attack in range, never chase) |

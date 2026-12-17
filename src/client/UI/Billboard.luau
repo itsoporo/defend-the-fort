@@ -1,6 +1,6 @@
 --!strict
 -- The floating menu over the one selected own unit. TOP row: Attack / Defend / Garrison / Control buttons;
--- below it the card with name, health and passive; a tail points at the unit. One baked BillboardGui
+-- below it the card with name and health; a tail points at the unit. One baked BillboardGui
 -- (Templates.UnitBillboard: constant on-screen size, AlwaysOnTop) cloned once into PlayerGui, adorned to the
 -- unit's root part and popped in whenever the selection changes. Hover bookkeeping is UI/BillboardKit.
 
@@ -15,11 +15,10 @@ local Ctx = require(script.Parent.Ctx)
 type Face = BillboardGui & {
 	Root: CanvasGroup & {
 		Pop: UIScale,
-		Buttons: Frame & { SendButton: ImageButton, RecallButton: ImageButton, GarrisonButton: ImageButton, ControlButton: ImageButton },
+		Buttons: Frame & { SendButton: ImageButton, RecallButton: ImageButton, GarrisonButton: ImageButton, ControlButton: ImageButton, GoldButton: ImageButton, ManaButton: ImageButton },
 		Card: ImageLabel & {
 			Head: Frame & { Icon: ImageLabel }, -- plus a TextLabel called "Name": read it with FindFirstChild (Instance.Name shadows it)
 			HpBar: ImageLabel & { Fill: ImageLabel, HpText: TextLabel },
-			Passive: TextLabel,
 		},
 	},
 }
@@ -69,8 +68,9 @@ function Billboard.start(ctx: Ctx.Ctx): () -> ()
 		nameLabel.Text = Theme.spaced(def.name)
 		ctx.setIcon(card.Head.Icon, "icon_unit_" .. tostring(part:GetAttribute("TypeId")))
 		nameLabel.Position = UDim2.fromOffset(if card.Head.Icon.Visible then 36 else 0, 0)
-		card.Passive.Text = `{def.passive.name}: {def.passive.text}`
-		buttons.SendButton.Visible = def.role ~= "Miner"
+		local miner = def.role == "Miner"
+		buttons.SendButton.Visible, buttons.RecallButton.Visible = not miner, not miner
+		buttons.GoldButton.Visible, buttons.ManaButton.Visible = miner, miner
 		BillboardKit.open(menu, part)
 	end
 
@@ -87,9 +87,11 @@ function Billboard.start(ctx: Ctx.Ctx): () -> ()
 	end
 	order(buttons.SendButton, Orders.send, "This unit cannot attack-move")
 	order(buttons.RecallButton, Orders.recall, "Cannot defend with this unit")
+	order(buttons.GoldButton, function(id) return Orders.mine(id, "Gold") end, "No gold left to mine")
+	order(buttons.ManaButton, function(id) return Orders.mine(id, "Mana") end, "No mana left to mine")
 	order(buttons.GarrisonButton, Orders.garrison, "No room to garrison nearby")
 	order(buttons.ControlButton, Orders.control, "Cannot control this unit")
-	for _, button in { buttons.SendButton, buttons.RecallButton, buttons.GarrisonButton, buttons.ControlButton } do
+	for _, button in { buttons.SendButton, buttons.RecallButton, buttons.GarrisonButton, buttons.ControlButton, buttons.GoldButton, buttons.ManaButton } do
 		Fx.wire(button) -- no tooltip: billboard space is not screen space, and the captions say it
 	end
 

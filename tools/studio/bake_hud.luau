@@ -452,7 +452,7 @@ local builders = {}
 -- health with its passive. A BillboardGui (constant on-screen size, AlwaysOnTop); the runtime parents one clone
 -- to PlayerGui, adorns it to the unit and fades it in (UI/Billboard).
 local function unitBillboard()
-	local gui = new("BillboardGui", { Name = "UnitBillboard", Size = UDim2.fromOffset(380, 238), SizeOffset = Vector2.new(0, 0.5), StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0),
+	local gui = new("BillboardGui", { Name = "UnitBillboard", Size = UDim2.fromOffset(340, 152), SizeOffset = Vector2.new(0, 0.5), StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0),
 		AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 600, Enabled = false, ResetOnSpawn = false, Active = true })
 	local root = new("CanvasGroup", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), GroupTransparency = 1 }, gui)
 	new("UIScale", { Name = "Pop", Scale = 0.6 }, root)
@@ -460,10 +460,10 @@ local function unitBillboard()
 	new("UIStroke", { Color = T.Title, Transparency = 0.45, Thickness = 1.5 }, tail)
 	local row = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62) }, root)
 	list(row, true, 8)
-	for i, item in { { "Send", "ATTACK", "AttackMove" }, { "Recall", "DEFEND", "Defend" }, { "Garrison", "GARRISON", "Garrison" }, { "Control", "CONTROL", "Possess" } } do
-		button(row, item[1] .. "Button", item[2], 16, { LayoutOrder = i, Size = UDim2.new(0.25, -6, 1, 0) }, nil, "icon_action_" .. item[3])
+	for i, item in { { "Send", "ATTACK", "AttackMove" }, { "Recall", "DEFEND", "Defend" }, { "Garrison", "GARRISON", "Garrison" }, { "Control", "CONTROL", "Possess" }, { "Gold", "GOLD", "Gold" }, { "Mana", "MANA", "Mana" } } do
+		button(row, item[1] .. "Button", item[2], 16, { LayoutOrder = if i > 4 then i - 4 else i, Size = UDim2.new(0.25, -6, 1, 0) }, nil, "icon_action_" .. item[3])
 	end
-	local card = framed("card", "Card", { Active = true, Position = UDim2.fromOffset(0, 68), Size = UDim2.new(1, 0, 1, -96) }, 14, 10)
+	local card = framed("card", "Card", { Active = true, Position = UDim2.fromOffset(0, 68), Size = UDim2.new(1, 0, 1, -68) }, 14, 10)
 	card.Parent = root
 	list(card, false, 6)
 	local head = new("Frame", { Name = "Head", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30) }, card)
@@ -471,7 +471,6 @@ local function unitBillboard()
 	title(head, "Name", "", 22, { Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -36, 1, 0), TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
 	local hp = bar(card, "HpBar", T.Hp, { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 18) }, 1)
 	label(hp, "HpText", { Size = UDim2.fromScale(1, 1), FontFace = NUM, TextSize = 14, TextStrokeTransparency = 0, ZIndex = 2 })
-	label(card, "Passive", { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 40), TextSize = 16, TextColor3 = T.Secondary, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true })
 	return gui
 end
 

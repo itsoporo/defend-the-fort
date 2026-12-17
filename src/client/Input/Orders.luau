@@ -185,6 +185,15 @@ function Orders.sendMiner(resource: BasePart): boolean
 	return true
 end
 
+-- Miner billboard Gold / Mana buttons: this miner now works the nearest node of that kind.
+function Orders.mine(unitId: number, resType: string): boolean
+	if not unit(unitId) then
+		return false
+	end
+	send({ type = "Gather", unitIds = { unitId }, resType = resType })
+	return true
+end
+
 -- Build-site billboard "Assign builder": the nearest idle (else any) miner builds it right now.
 function Orders.assignBuilder(site: BasePart): boolean
 	local id = nearestMiner(site.Position)

@@ -1760,13 +1760,18 @@ function handlers.Follow(teamId: number, cmd: any): (boolean, any)
 end
 
 function handlers.Gather(teamId: number, cmd: any): (boolean, any)
-	local res = entityAt(cmd.resourceId)
-	if not res or res.kind ~= "Resource" then
+	-- cmd.resType ("Gold" / "Mana") instead of resourceId: each miner goes to the nearest node of that kind
+	local byType = cmd.resType == "Gold" or cmd.resType == "Mana"
+	local res = if byType then nil else entityAt(cmd.resourceId)
+	if not byType and (not res or res.kind ~= "Resource") then
 		return false, "bad resource"
 	end
 	for _, u in ownUnits(teamId, cmd.unitIds) do
 		if u.def.role == "Miner" then
-			u.order = { type = "Gather", resource = res.id, resType = res.resType }
+			local node = res or nearestResource(u.pos, cmd.resType)
+			if node then
+				u.order = { type = "Gather", resource = node.id, resType = node.resType }
+			end
 		end
 	end
 	return true
