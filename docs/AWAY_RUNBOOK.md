@@ -24,6 +24,15 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   (`git tag stage-<name>-v<n>`) and push tags. `save_place` after every Studio change ("publish" = a saved place version).
 - Treat the owner's name, email and project as private.
 
+## Go easy on the PC (owner request: do not cook it)
+- Before starting agents or heavy work check free RAM: `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB`
+  (GB). Under 3 GB free: no agents, no Blender, code-only work. Under 1.5 GB: just commit/save and stop.
+- At most ONE delegated agent at a time (two only if free RAM > 6 GB and they touch different files). Council members
+  run one after another, not together. No Blender runs while Studio plus an agent is active; render/export one thing at
+  a time, low sample counts. No busy-wait loops (use waits of 20-60 s), no repeated full-project searches, no file watchers.
+- One Studio playtest at a time, stopped as soon as the check is done. Never leave Play running between steps.
+- Prefer small incremental analyzer runs; stop background processes you started (keep only `rojo serve`).
+
 ## Setup facts
 - Repo: `C:\Users\Itsou\Documents\GithubRepos\defend-the-fort` (Rojo; `rojo serve default.project.json` on 34875 keeps
   Studio in sync; start it if the port is not listening).
