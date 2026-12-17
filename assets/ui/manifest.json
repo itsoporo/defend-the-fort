@@ -67,5 +67,17 @@
   "icon_unit_Thrall": {"id": "rbxassetid://84236878962761", "size": [256, 256]},
   "icon_power_Strike": {"id": "rbxassetid://130417748366756", "size": [256, 256]},
   "icon_power_Rally": {"id": "rbxassetid://74608715078373", "size": [256, 256]},
-  "icon_power_Mend": {"id": "rbxassetid://117974635298630", "size": [256, 256]}
+  "icon_power_Mend": {"id": "rbxassetid://117974635298630", "size": [256, 256]},
+  "upgrade_MeleeDamage": {"id": "rbxassetid://123870165056717", "size": [256, 256]},
+  "upgrade_ArcherDamage": {"id": "rbxassetid://88429382015099", "size": [256, 256]},
+  "upgrade_ArcherRange": {"id": "rbxassetid://100868688860220", "size": [256, 256]},
+  "upgrade_UnitHp": {"id": "rbxassetid://91961428802866", "size": [256, 256]},
+  "upgrade_Armor": {"id": "rbxassetid://98794235570169", "size": [256, 256]},
+  "upgrade_GiantsRite": {"id": "rbxassetid://88877141566435", "size": [256, 256]},
+  "upgrade_StakesHp": {"id": "rbxassetid://127343462416674", "size": [256, 256]},
+  "upgrade_PostHp": {"id": "rbxassetid://116949756897333", "size": [256, 256]},
+  "upgrade_WallHp": {"id": "rbxassetid://111828450112975", "size": [256, 256]},
+  "upgrade_TowerHp": {"id": "rbxassetid://88881187325237", "size": [256, 256]},
+  "upgrade_OutpostHp": {"id": "rbxassetid://110901734581378", "size": [256, 256]},
+  "upgrade_WallTier": {"id": "rbxassetid://103388750091986", "size": [256, 256]}
 }
