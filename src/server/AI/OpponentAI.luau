@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
+local Upgrades = require(Shared.Config.Upgrades)
 local Brain = require(script.Parent.Brain)
 local SimModule = require(script.Parent.Parent.Sim) -- for its types; the live Sim is passed to start()
 
@@ -98,6 +99,7 @@ local T = {
 	tierPopGap = 4,
 	tierAfter = { 300, 540 },
 	tierReserve = 100, -- gold kept back on top of the price
+	upgradeReserve = 250, -- castle upgrades (Config.Upgrades) are bought only with this much gold left over
 }
 
 local function near(units: { Entity }, pos: Vector3, radius: number): { Entity }
@@ -543,6 +545,25 @@ local function tick(ai: AI)
 			exec({ type = "Upgrade", structureId = keep.id })
 		else
 			ai.saving = true
+		end
+	end
+
+	-- Castle upgrades: the cheapest next tier whose building is free, bought only from surplus gold (never while
+	-- saving for a keep tier or with enemies at the gates). Soldier upgrades need an army, Mason's ones a line.
+	if not ai.saving and #threats == 0 then
+		local best: Upgrades.UpgradeDef?, bestTier: Upgrades.Tier? = nil, nil
+		for _, id in Upgrades.Order do
+			local def = Upgrades.Defs[id]
+			local tier = (team.upgrades[id] or 0) + 1
+			local t = def.tiers[tier]
+			local useful = if def.building == "MasonYard" then #works >= 3 else #army >= 3
+			if t and useful and not team.research[def.building] and team.tier >= t.keepTier and team.mana >= t.mana
+				and team.gold >= t.gold + T.upgradeReserve and (not bestTier or t.gold < bestTier.gold) then
+				best, bestTier = def, t
+			end
+		end
+		if best then
+			exec({ type = "BuyUpgrade", upgradeId = best.id })
 		end
 	end
 

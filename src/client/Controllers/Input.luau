@@ -264,6 +264,9 @@ local function start()
 	-- Anything in Roblox's TouchGui (thumbstick area, jump button) counts as GUI too.
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	local function overGui(pos: Vector3): boolean
+		if player:GetAttribute("HudHover") then
+			return true -- the pointer is on the floating unit panel (UI/Billboard): a BillboardGui is not in GetGuiObjectsAtPosition
+		end
 		local touchGui = playerGui:FindFirstChild("TouchGui")
 		for _, obj in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
 			if obj.Active or obj:IsA("GuiButton") or (touchGui and obj:IsDescendantOf(touchGui)) then

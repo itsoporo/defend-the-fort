@@ -33,6 +33,7 @@ Keys.Bindings = {
 	PanelBuilding = { key = "X", contexts = { "world", "panel" }, label = "Building panel" },
 	PanelSpell = { key = "C", contexts = { "world", "panel" }, label = "Spell panel" },
 	PanelSlots = { key = "One..Six", contexts = { "panel" }, label = "Panel slots" },
+	PanelUpgrades = { key = "Shift+One..Six", contexts = { "panel" }, label = "Castle upgrades (second row of the panel)" },
 	KeepUpgrade = { key = "U", contexts = { "world", "panel" }, label = "Upgrade keep" },
 	-- possession (abilities use Q / E / R / mouse buttons, so they only exist in this context)
 	Possess = { key = "P", contexts = { "world", "possess" }, label = "Possess / release a unit" },

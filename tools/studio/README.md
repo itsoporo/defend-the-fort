@@ -63,3 +63,10 @@ AuraRage, AuraHeal) from the owner's pack in `ServerStorage.VfxDump`, scaled to 
 `EmitCount` / `Tint` attributes. Run it in Edit mode (command bar or `execute_luau`), then save the place. It replaces
 `Assets.Vfx` and never touches `VfxDump`. `docs/VFX_CATALOG.md` says what is in the pack and why each source was picked;
 `src/client/Vfx/Fx.luau` plays the result. To add an effect: add a line to `SPECS` and re-run.
+
+## bake_castle_yard.luau
+
+Builds the eight castle yard prefabs `Assets.Models.Structures.<Forge|Fletcher|Armory|MasonYard><1|2>` (Oathbound ochre / blue / gold,
+Gravemark basalt / black / crimson) from primitives, ~5 x 5 studs each. Run in Edit mode (execute_luau or the command bar), then save the
+place; re-running replaces them. Parts with attribute `MinLevel = n` appear when the building's `Level` reaches n (banners 1-3, window glow,
+roof trim, finial: `Sim.showLevel`). `MapBuilder` places them at `Game.Teams[n].yard[<TypeId>]`; without the prefab it falls back to a block.

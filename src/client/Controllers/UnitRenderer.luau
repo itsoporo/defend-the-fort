@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Units = require(Config:WaitForChild("Units"))
 local Game = require(Config:WaitForChild("Game"))
+local Upgrades = require(Config:WaitForChild("Upgrades"))
 local Selection = require(script.Parent.Parent.Selection)
 local Render = script.Parent.Parent.Render
 local Looks = require(Render.UnitLooks)
@@ -23,6 +24,7 @@ local Animations = require(Render.Animations)
 local Rig = require(Render.Rig)
 local Overlays = require(Render.Overlays)
 local Highlights = require(Render.Highlights)
+local StructureArchers = require(Render.StructureArchers)
 local Fx = require(script.Parent.Parent.Vfx.Fx)
 
 local SMOOTH = 14 -- 1/s: how hard a rig chases its root (the root steps at 15 Hz)
@@ -313,7 +315,9 @@ local function structureText(part: BasePart, named: boolean): (string?, string?)
 		end
 	end
 	local def = if type(typeId) == "string" then Game.Structures[typeId] else nil
-	return if named and def then def.name else nil, nil
+	local yard = if type(typeId) == "string" then Upgrades.Buildings[typeId] else nil -- Forge, Fletcher, Armory, Mason's Yard
+	local name = if def then def.name elseif yard then yard.name else nil
+	return if named then name else nil, nil
 end
 
 -- A structure only gets a bar while it is damaged, selected, hovered or under construction.
@@ -325,7 +329,7 @@ local function pollStructure(s: Structure)
 	local sel = selected[num(part, "EntityId", 0)] == true
 	Highlights.select(part, Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1), sel and hp > 0)
 	local hovered = hoverPart == part
-	local want = hp > 0 and (building or hp < maxHp or sel or hovered)
+	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and (building or hp < maxHp or sel or hovered) -- castle yard buildings have no bar
 	local bar = s.bar
 	if want and not bar then
 		local B = Looks.Bars.structure
@@ -551,6 +555,7 @@ local function step(dt: number)
 			end
 		end
 	end
+	n = StructureArchers.place(moveParts, moveCFs, n, dt) -- archers standing on keeps, towers, outposts and posts
 	if n > 0 then
 		Workspace:BulkMoveTo(moveParts, moveCFs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
@@ -587,6 +592,7 @@ function UnitRenderer.start()
 	container.Name = "UnitRender"
 	container.Parent = Workspace
 	Overlays.init(container)
+	StructureArchers.init(container)
 
 	watch(Workspace:WaitForChild("Units"), addUnit, removeUnit)
 	watch(Workspace:WaitForChild("Structures"), addStructure, removeStructure)

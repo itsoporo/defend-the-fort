@@ -18,6 +18,8 @@ OUT = os.path.join(ROOT, "assets", "statue")
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 sys.path.insert(0, os.path.join(ROOT, "tools", "blender", "units"))
 import build_units as BU  # noqa: E402  (importing does not build anything)
+sys.path.insert(0, os.path.join(ROOT, "tools", "blender"))
+import mesh_json  # noqa: E402
 from build_units import Geo, arc  # noqa: E402
 
 H = 12.1          # footprint height incl. spear tip (the old block statue was 11.4: the spear now reads taller)
@@ -204,7 +206,7 @@ r3 = lambda v: [round(x, 3) + 0.0 for x in v]
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     os.makedirs(os.path.join(OUT, "previews"), exist_ok=True)
-    colls, pieces = {}, []
+    colls, pieces, allobjs = {}, [], []
     for team, look in LOOKS.items():
         coll = BU.new_collection(f"Statue{team}")
         colls[team] = coll
@@ -218,10 +220,12 @@ def build():
             assert lo.y >= -0.01 and hi.y <= H + 0.01, f"{obj.name} height {lo.y:.2f}..{hi.y:.2f}"
             assert max(abs(lo.x), abs(hi.x), abs(lo.z), abs(hi.z)) <= HALF + 0.75, f"{obj.name} outside footprint"
             objs.append(obj)
+            allobjs.append(obj)
             pieces.append({"name": obj.name, "team": team, "faction": look["name"], "piece": pname, "file": f"Statue{team}.fbx",
                            "material": material, "size": r3(info["size"]), "center": r3(info["center"]),
                            "triangles": info["triangles"], "colors": info["colors"]})
         BU.export_fbx(os.path.join(OUT, f"Statue{team}.fbx"), objs)
+    mesh_json.dump(os.path.join(OUT, "mesh_data.json"), allobjs)
     manifest = {
         "units": "studs",
         "axes": "Roblox: -Z = the statue's front, +Y up. Origin = centre of the 6 x 6 footprint on the ground (plinth bottom).",

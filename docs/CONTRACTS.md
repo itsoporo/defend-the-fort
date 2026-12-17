@@ -19,6 +19,15 @@ WIN CONDITION. The match ends (`Winner`, `MatchEnd`) when a Statue falls; the ke
 training (`Train` fails "your keep has fallen") but does not end the match. Same attributes as other structures (`HP`, `MaxHP`,
 `Team`, `TypeId`, `EntityId`); no `Built`/`Progress`. Prefabs `Assets.Models.Structures.Statue1/2` (tools/studio/bake_statues.luau).
 
+**Castle yard** (`Config.Upgrades`, `Config.Game.Yard`): four mini buildings beside each keep, `TypeId` = `Forge` / `Fletcher` /
+`Armory` / `MasonYard` (prefabs `Assets.Models.Structures.<TypeId><team>`, tools/studio/bake_castle_yard.luau; position
+`Game.Teams[n].yard[TypeId]`, 17.5 studs to either side of the keep, facing the enemy). Structures like the rest (selectable,
+`EntityId` / `Team` / `TypeId`) but invulnerable and never targeted (`Invulnerable` = true, HP 1, no bar). Attributes:
+`Upgrades` ("MeleeDamage" or "ArcherDamage,ArcherRange", ... the upgrade ids sold there), `Level` 0..3 (highest tier
+researched there: banners, glow and trim appear), `Researching` (upgrade id under way, "" when idle).
+Structures that show archers (Keep, Tower, Outpost) carry `Archers` (number: keep = tier arrows + garrisoned archers, Tower = 1 +
+garrisoned archers, Outpost = garrisoned archers); Posts show one lookout (client rule). Walls carry `WallTier` (0 Timber, 1 Reinforced, 2 Stone).
+
 Built structures: `TypeId` = `Tower` / `Wall` / `Outpost` with attributes `Built` (bool) and `Progress` 0..1; the Keep has neither.
 Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points. A miner building has `State` = `Gather`.
 
@@ -36,6 +45,8 @@ Towers shoot, Walls stop enemy ground units, Outposts are miner drop-off points.
 (the team currently ahead, 0 = none) and `HeartProgress` 0..1 (how far the claimant is toward holding it; 1 = held). The holder
 earns x`goldMult` passive gold + `manaPerSec` mana and its units within `radius` of the centre deal x`damageMult`.
 A garrisoned unit's part has `Healing` = true while it regains HP (`Config.Game.GarrisonHeal`: Keep 4 %, Outpost / Tower 2 % of max HP per second).
+`Upgrade_<id>` (tier researched, 0..3, set for every id in `Config.Upgrades.Defs` at start) and `UpgradeProgress_<id>` (0..1
+while that upgrade is being researched, else 0) per castle upgrade: see **Castle upgrades** below.
 `PowerReady_<id>` per overseer power cast at least once (`Config.Powers`): `Workspace:GetServerTimeNow()` when it is ready
 again (absent = ready). A rallied unit's part carries `Buff` = "Rally" until the buff ends.
 
@@ -68,6 +79,8 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Upgrade` | `structureId` | A finished structure whose def has `upgradeTo` (Post -> Tower) becomes that type. It builds itself; the entity id changes (see the `Upgraded` event). Your own **Keep**: buys the next `Config.Game.KeepTiers` entry (`gold` + `mana`), which takes `buildTime` s while the keep keeps fighting and training; then `popCap`, max HP and built-in arrows rise and the keep grows corner towers. Same id. Refused while one is under way or at tier 3. |
 | `Cast` | `power` (key of `Config.Powers.Defs`: `Strike` / `Rally` / `Mend`), `position: Vector3` (clamped to the map) | Overseer power: pays the def's `mana` and starts its `cooldown` (reasons "not ready", "not enough mana"). Strike: after `delay` s, `damage` to every enemy unit and structure (structures x`structureMult`, Wildkin included) within `radius`. Rally: own units within `radius` get x`damageMult` damage and x`speedMult` speed for `duration` s. Mend: own units within `radius` regain `heal` HP over `duration` s. |
 | `CancelTrain` | `index` (1 = the unit in training) | Removes that entry from the training queue and refunds its full gold, mana and population. |
+| `BuyUpgrade` | `upgradeId` (key of `Config.Upgrades.Defs`) | Research the next tier at the yard building that sells it: pays the tier's `gold` + `mana` now, lands after `time` s. Refused (reason) when the id is unknown, "fully upgraded", the building is busy (one research per building: "the Forge is busy"), the keep tier is too low ("needs the Bastion (keep tier 2)"), "not enough resources", or "your keep has fallen". |
+| `CancelUpgrade` | `upgradeId` | Stops the research under way on that upgrade and refunds its whole price. |
 | `CancelBuild` | `structureId` | Abandons your own unfinished structure: refunds `floor(price x (1 - Progress))` gold (walls: price = `ceil(length x goldPerStud)`) and removes it (a `Death` event follows). Refused for a Tower rising from a Post. |
 
 ## Events (server -> all clients)
@@ -85,6 +98,7 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 | `Upgraded` | `from` (old id), `to` (new id), `typeId`, `team`, `position` |
 | `KeepUpgrade` | `team`, `tier` (the tier being bought), `done` (false when it starts, true when it completes), `position` |
 | `Bounty` | `team` (paid), `amount` (gold), `position` (where the Wildkin fell) |
+| `Upgrade` | `team`, `id` (upgrade id), `tier` (the tier being researched / just finished), `building` (yard TypeId), `done` (false when research starts, true when the tier lands), `position` (the building). For smoke / sound / banners. |
 | `Heart` | `owner` (new holder, 0 = nobody holds it now), `previous`, `position` (map centre), `radius`. Fired when the Heart changes hands or is lost. |
 | `Power` | `team` (caster), `power` (id), `position`, `radius`, `phase` = "Telegraph" (Strike only, with `delay` s until the hit: draw the warning) or "Impact"; Rally / Mend impacts add `targets` (unit ids) and `duration` |
 
@@ -102,6 +116,21 @@ before their next blow) or `curse` + `curseTime` (Hexer: the struck take x`curse
 `chainRange` (Mender) or `drain` (Leech: heals only while draining `damage` from an enemy in range). Healers never
 attack or garrison towers; they follow AttackMove orders a few studs behind the nearest own fighter.
 
+## Castle upgrades
+
+`Config.Upgrades` (strict data; add an upgrade = add a `Defs` entry + its id in `Order`): `Defs[id] = { id, name, building, kind, target?, icon, text,
+tiers = { { gold, mana, time, keepTier, value } } }`. `Buildings[TypeId] = { name, text }`, `Upgrades.of(building)` lists a building's ids,
+`Upgrades.tierText(def, tier)` is the "+10% damage" line, `Upgrades.WallSkins` the wall materials. `kind` (value = the multiplier):
+`meleeDamage` (Sword and Spear units), `archerDamage` (Archer units, Tower and Keep arrows), `archerRange` (Archer units, Tower and Keep reach),
+`unitHp` (max HP of army units, not miners: standing units gain the difference at once, new ones spawn with it), `damageTaken` (army units),
+`hp` + `target` (max HP of Stakes / Post / Wall / Tower / Outpost: standing and new ones), `wallTier` (walls: HP and material, Timber -> Reinforced -> Stone;
+standing walls are re-skinned, new ones are born with it). Ids: MeleeDamage (Forge), ArcherDamage, ArcherRange (Fletcher), UnitHp, Armor (Armory),
+StakesHp, PostHp, WallHp, TowerHp, OutpostHp, WallTier (MasonYard). Tier III needs the Bastion (keep tier 2). One research per building at a time.
+UI copy: `UI/Descriptions.Buildings[TypeId]`, `Descriptions.castleUpgrade(id, nextTier)` (title, text, gold, mana), `Descriptions.CancelUpgrade`.
+The AI buys the cheapest affordable next tier from surplus gold (`OpponentAI`, `T.upgradeReserve`).
+Archers on structures (client): `Render/StructureArchers` draws R6 archers (the team's Longbow / Bonebow) from the `Archers` attribute; arrows of a
+structure's `Projectile` event start at their hands.
+
 ## Server API (for AI and other server modules)
 
 `Sim` = `require(ServerScriptService.Server.Sim)`. Passed in to `OpponentAI.start(Sim, teamId, difficulty)`.
@@ -110,7 +139,7 @@ attack or garrison towers; they follow AttackMove orders a few studs behind the 
 - `Sim.entities[id]` — `{ id, kind, team, typeId, pos: Vector3 (Y=0), hp, maxHp, radius }`;
   units add `def` (Config entry), `state`, `order`, `garrisonedIn`, `carry`; resources add `resType`, `amount`, `rich`;
   structures add `garrison` (array; keep, towers, outposts). The Statue has no `sdef` / `garrison`. **Read only.**
-- `Sim.teams[teamId]` — `{ gold, mana, pop, popCap, queue, stance, keepId, statueId, tier, upgrade = { t, total }?, def = Config.Game.Teams[teamId] }` (`def.statue` = the Statue's position). Read only. Only teams 1 and 2.
+- `Sim.teams[teamId]` — `{ gold, mana, pop, popCap, queue, stance, keepId, statueId, tier, upgrade = { t, total }?, upgrades = { [id] = tier }, research = { [building] = { id, tier, t, total } }, yard = { [building] = entity }, def = Config.Game.Teams[teamId] }` (`def.statue` = the Statue's position). Read only. Only teams 1 and 2.
 - `Sim.camps` — Wildkin camps `{ def, pos, members = { unit }, respawnAt? }` (members may be dead: check `Sim.entities[m.id] == m`). Read only.
 - `Sim.unitsOf(teamId)`, `Sim.resources()`, `Sim.enemyTeam(teamId)`, `Sim.nearestResource(pos, "Gold"|"Mana")`, `Sim.running`.
 

@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Units = require(Shared.Config.Units)
+local Upgrades = require(Shared.Config.Upgrades)
 local Net = require(Shared.Net)
 local Formations = require(Shared.Formations)
 
@@ -105,8 +106,96 @@ local function setState(u: Entity, state: string)
 	end
 end
 
+-- Castle upgrades (Config.Upgrades) ----------------------------------------------------------------
+-- team.upgrades[id] = tier bought, team.research[building] = the one under way, team.mods = the
+-- multipliers the rules below read (rebuilt by refreshMods when a tier lands).
+local function refreshMods(team: Team)
+	local mods: { [string]: number } = {}
+	for id, tier in team.upgrades do
+		local def = Upgrades.Defs[id]
+		if tier > 0 then
+			mods[if def.target then `{def.kind}:{def.target}` else def.kind] = def.tiers[tier].value
+		end
+	end
+	team.mods = mods
+end
+
+local function mod(teamId: number?, kind: string, target: string?): number
+	local team = if teamId then Sim.teams[teamId] else nil
+	return team and team.mods[if target then `{kind}:{target}` else kind] or 1
+end
+
+-- Max HP of a structure type for a team: its upgrade tier times, for walls, the material tier's bonus.
+local function structureHpMult(teamId: number, typeId: string): number
+	return mod(teamId, "hp", typeId) * (if typeId == "Wall" then mod(teamId, "wallTier", "Wall") else 1)
+end
+
+-- Unit def HP with the team's Armory bonus (army units only: miners are not soldiers).
+local function unitMaxHp(teamId: number, def: Units.UnitDef): number
+	return math.ceil(def.hp * (if def.role == "Miner" then 1 else mod(teamId, "unitHp")))
+end
+
+-- Raise (never lower) an entity's max HP, giving it the difference as current HP.
+local function setMaxHp(e: Entity, maxHp: number)
+	if maxHp ~= e.maxHp then
+		if e.built ~= false then -- a site still rising keeps its partial HP: building fills the new maximum
+			e.hp = math.clamp(e.hp + maxHp - e.maxHp, 1, maxHp)
+			e.part:SetAttribute("HP", math.ceil(e.hp))
+		end
+		e.maxHp = maxHp
+		e.part:SetAttribute("MaxHP", maxHp)
+	end
+end
+
+-- Walls wear the material of the team's WallTier (tier 0 = the prefab as shipped).
+local function skinWall(part: BasePart, tier: number)
+	part:SetAttribute("WallTier", tier)
+	local skin = Upgrades.WallSkins[tier + 1]
+	if tier > 0 and skin then
+		for _, d in part:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Material, d.Color = (Enum.Material :: any)[skin.material], skin.color
+			end
+		end
+	end
+end
+
+-- A yard building shows its level (0..3, the highest tier researched there): parts with attribute MinLevel = n
+-- appear once the level reaches n (banners, glow, trim; attribute Shown = their visible Transparency, default 0).
+local function showLevel(part: BasePart, level: number)
+	part:SetAttribute("Level", level)
+	for _, d in part:GetDescendants() do
+		local need = d:GetAttribute("MinLevel")
+		if type(need) == "number" and d:IsA("BasePart") then
+			local shown = d:GetAttribute("Shown")
+			d.Transparency = if level >= need then (if type(shown) == "number" then shown else 0) else 1
+		end
+	end
+end
+
+-- Archers visibly standing on a structure (attribute `Archers`, read by client Render/StructureArchers):
+-- the keep's built-in tier archers + garrisoned archers; a Tower's own lookout + archers inside;
+-- an Outpost shows the archers sheltering in it.
+local function syncArchers(s: Entity)
+	local n = 0
+	for _, u in s.garrison or {} do
+		if u.def.ranged then
+			n += 1
+		end
+	end
+	if s.typeId == "Keep" then
+		n += Game.KeepTiers[Sim.teams[s.team].tier].arrows
+	elseif s.typeId == "Tower" then
+		n += 1
+	end
+	s.part:SetAttribute("Archers", n)
+end
+
 local function syncTeam(team: Team)
 	local f = team.folder
+	for _, r in team.research do
+		f:SetAttribute("UpgradeProgress_" .. r.id, math.floor(math.clamp(1 - r.t / r.total, 0, 1) * 100) / 100)
+	end
 	f:SetAttribute("Gold", math.floor(team.gold))
 	f:SetAttribute("Mana", math.floor(team.mana))
 	f:SetAttribute("Pop", team.pop)
@@ -164,7 +253,7 @@ end
 local function nearestEnemy(pos: Vector3, teamId: number, radius: number): Entity?
 	local best, bestD
 	for _, e in Sim.entities do
-		if e.team and e.team ~= teamId and e.hp > 0 and not e.garrisonedIn then
+		if e.team and e.team ~= teamId and e.hp > 0 and not e.garrisonedIn and not e.untargetable then
 			local d = edgeDist(pos, e)
 			if d <= radius and (not bestD or d < bestD) then
 				best, bestD = e, d
@@ -213,6 +302,7 @@ local function ungarrison(structure: Entity)
 	end
 	table.clear(structure.garrison)
 	structure.part:SetAttribute("GarrisonCount", 0)
+	syncArchers(structure)
 end
 
 local kill
@@ -266,8 +356,21 @@ function kill(e: Entity, by: Entity?)
 end
 
 local function damage(target: Entity, amount: number, attacker: Entity?)
-	if target.hp <= 0 or Sim.entities[target.id] ~= target then
+	if target.hp <= 0 or Sim.entities[target.id] ~= target or target.untargetable then -- yard buildings cannot be hurt
 		return
+	end
+	if attacker and attacker.kind == "Unit" and attacker.def then -- castle upgrades (Config.Upgrades)
+		local role = attacker.def.role
+		if role == "Sword" or role == "Spear" then
+			amount *= mod(attacker.team, "meleeDamage")
+		elseif role == "Archer" then
+			amount *= mod(attacker.team, "archerDamage")
+		end
+	elseif attacker and attacker.kind == "Structure" and (attacker.typeId == "Keep" or (attacker.sdef and attacker.sdef.range)) then
+		amount *= mod(attacker.team, "archerDamage") -- keep and tower arrows
+	end
+	if target.kind == "Unit" and target.def.role ~= "Miner" then
+		amount *= mod(target.team, "damageTaken")
 	end
 	if attacker and attacker.def and target.def then
 		local row = Units.Counters[attacker.def.role]
@@ -361,7 +464,7 @@ local function spawnUnit(teamId: number, typeId: string, pos: Vector3): Entity
 	part.CanCollide = false
 	part.Transparency = 1 -- clients draw the rig
 	part.CFrame = CFrame.new(pos + Vector3.new(0, part.Size.Y / 2, 0))
-	local u = register("Unit", teamId, typeId, pos, def.hp, part)
+	local u = register("Unit", teamId, typeId, pos, unitMaxHp(teamId, def), part) -- Armory tiers raise it
 	u.def = def
 	u.cooldown = 0
 	u.scan = math.random() * 0.3
@@ -407,7 +510,8 @@ local function engage(u: Entity, target: Entity, dt: number, holdGround: boolean
 	local def = u.def
 	local at = closest(target, u.pos)
 	local d = dist(u.pos, at) - target.radius
-	if d <= def.range * (if holdGround then def.passive.holdRange or 1 else 1) then
+	local reach = def.range * (if holdGround then def.passive.holdRange or 1 else 1) * (if def.role == "Archer" then mod(u.team, "archerRange") else 1)
+	if d <= reach then
 		face(u, at)
 		setState(u, "Attack")
 		if u.cooldown <= 0 then
@@ -663,6 +767,7 @@ local function advanceBuild(s: Entity, dt: number)
 			s.garrison = {}
 			s.part:SetAttribute("GarrisonCount", 0)
 		end
+		syncArchers(s)
 		Net.Event:FireAllClients("Built", { id = s.id, typeId = s.typeId, team = s.team, position = s.pos })
 	end
 end
@@ -730,6 +835,7 @@ local function stepGarrison(u: Entity, order: any, dt: number)
 	u.garrisonedIn = s.id
 	setState(u, "Garrisoned") -- clients hide the rig
 	s.part:SetAttribute("GarrisonCount", #s.garrison)
+	syncArchers(s)
 end
 
 local function stepUnit(u: Entity, dt: number)
@@ -856,7 +962,7 @@ local function stepKeep(s: Entity, dt: number)
 		return
 	end
 	local K = Game.Keep
-	local target = nearestEnemy(s.pos, s.team, K.range)
+	local target = nearestEnemy(s.pos, s.team, K.range * mod(s.team, "archerRange"))
 	if not target then
 		return
 	end
@@ -945,6 +1051,7 @@ local function raiseKeep(team: Team)
 		keep.part:SetAttribute("MaxHP", T.hp)
 		keep.part:SetAttribute("HP", math.ceil(keep.hp))
 		keep.part:SetAttribute("Tier", team.tier)
+		syncArchers(keep)
 		dressKeep(keep, team.tier, false)
 		Net.Event:FireAllClients("KeepUpgrade", { team = team.id, tier = team.tier, done = true, position = keep.pos })
 	end
@@ -984,6 +1091,38 @@ local function stepCamp(camp: Camp)
 	spawnCamp(camp)
 end
 
+-- A yard research finished: record the tier, rebuild the multipliers and apply it to everything standing
+-- (units and structures made later read the multipliers when they are created).
+local function finishResearch(team: Team, building: string)
+	local r = team.research[building]
+	team.research[building] = nil
+	team.upgrades[r.id] = r.tier
+	refreshMods(team)
+	local def = Upgrades.Defs[r.id]
+	team.folder:SetAttribute("Upgrade_" .. r.id, r.tier)
+	team.folder:SetAttribute("UpgradeProgress_" .. r.id, 0)
+	for _, e in Sim.entities do
+		if e.team ~= team.id then
+			continue
+		elseif def.kind == "unitHp" and e.kind == "Unit" and e.def.role ~= "Miner" then
+			setMaxHp(e, unitMaxHp(team.id, e.def))
+		elseif (def.kind == "hp" or def.kind == "wallTier") and e.kind == "Structure" and e.typeId == def.target and e.baseHp then
+			setMaxHp(e, math.ceil((e.baseHp :: number) * structureHpMult(team.id, e.typeId)))
+			if def.kind == "wallTier" then
+				skinWall(e.part, r.tier)
+			end
+		end
+	end
+	local yard: Entity = team.yard[building]
+	local level = 0
+	for _, id in Upgrades.of(building) do
+		level = math.max(level, team.upgrades[id] or 0)
+	end
+	showLevel(yard.part, level)
+	yard.part:SetAttribute("Researching", "")
+	Net.Event:FireAllClients("Upgrade", { team = team.id, id = r.id, tier = r.tier, building = building, done = true, position = yard.pos })
+end
+
 local function stepTeam(team: Team, dt: number)
 	local holdsHeart = heartOwner == team.id
 	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * (if holdsHeart then Game.Heart.goldMult else 1) * dt
@@ -1014,6 +1153,12 @@ local function stepTeam(team: Team, dt: number)
 		if up.t <= 0 then
 			team.upgrade = nil
 			raiseKeep(team)
+		end
+	end
+	for building, r in team.research do -- yard research: clearing a field mid-loop is fine
+		r.t -= dt
+		if r.t <= 0 then
+			finishResearch(team, building)
 		end
 	end
 	syncTeam(team)
@@ -1091,7 +1236,7 @@ local function step(dt: number)
 			elseif e.sdef.range then -- tower: one lookout, plus every archer manning it
 				e.cooldown = math.max(0, e.cooldown - dt)
 				if e.cooldown <= 0 then
-					local target = nearestEnemy(e.pos, e.team, e.sdef.range)
+					local target = nearestEnemy(e.pos, e.team, e.sdef.range * mod(e.team, "archerRange"))
 					if target then
 						e.cooldown = e.sdef.cooldown
 						local dmg, arrows = e.sdef.damage or 0, 1
@@ -1202,7 +1347,7 @@ end
 
 function handlers.Attack(teamId: number, cmd: any): (boolean, any)
 	local target = entityAt(cmd.targetId)
-	if not target or not target.team or target.team == teamId then
+	if not target or not target.team or target.team == teamId or target.untargetable then
 		return false, "bad target"
 	end
 	for _, u in ownUnits(teamId, cmd.unitIds) do
@@ -1365,6 +1510,8 @@ end
 -- "Segment" child is repeated along it.
 local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number, length: number?): Entity
 	local def = Game.Structures[typeId]
+	local baseHp = hp
+	hp = math.ceil(hp * structureHpMult(teamId, typeId)) -- Mason's Yard tiers
 	local prefab: Instance? = ReplicatedStorage:FindFirstChild("Assets")
 	for _, step in { "Models", "Structures", typeId } do
 		prefab = prefab and prefab:FindFirstChild(step)
@@ -1411,6 +1558,10 @@ local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number
 	local site = register("Structure", teamId, typeId, cf.Position, hp, part)
 	site.sdef = def
 	site.radius = def.radius
+	site.baseHp = baseHp
+	if typeId == "Wall" then
+		skinWall(part, Sim.teams[teamId].upgrades.WallTier or 0)
+	end
 	site.cooldown = 0
 	site.built = false
 	site.progress = 0
@@ -1599,6 +1750,52 @@ function handlers.CancelBuild(teamId: number, cmd: any): (boolean, any)
 	return true
 end
 
+-- Research the next tier of a yard upgrade (Config.Upgrades). One research per building at a time; the
+-- price is paid up front and CancelUpgrade returns all of it. The tier lands after its `time` s (Upgrade event).
+function handlers.BuyUpgrade(teamId: number, cmd: any): (boolean, any)
+	local team = Sim.teams[teamId]
+	local def = if typeof(cmd.upgradeId) == "string" then Upgrades.Defs[cmd.upgradeId] else nil
+	if not def then
+		return false, "bad upgrade"
+	end
+	local yard = team.yard[def.building]
+	local tier = (team.upgrades[def.id] or 0) + 1
+	local t = def.tiers[tier]
+	if not yard or not Sim.entities[team.keepId] then
+		return false, "your keep has fallen"
+	elseif not t then
+		return false, "fully upgraded"
+	elseif team.research[def.building] then
+		return false, `the {Upgrades.Buildings[def.building].name} is busy`
+	elseif team.tier < t.keepTier then
+		return false, `needs the {Game.KeepTiers[t.keepTier].name} (keep tier {t.keepTier})`
+	elseif team.gold < t.gold or team.mana < t.mana then
+		return false, "not enough resources"
+	end
+	team.gold -= t.gold
+	team.mana -= t.mana
+	team.research[def.building] = { id = def.id, tier = tier, t = t.time, total = t.time, gold = t.gold, mana = t.mana }
+	yard.part:SetAttribute("Researching", def.id)
+	Net.Event:FireAllClients("Upgrade", { team = teamId, id = def.id, tier = tier, building = def.building, done = false, position = yard.pos })
+	return true
+end
+
+-- Abandon the research under way for `upgradeId` and get its whole price back.
+function handlers.CancelUpgrade(teamId: number, cmd: any): (boolean, any)
+	local team = Sim.teams[teamId]
+	local def = if typeof(cmd.upgradeId) == "string" then Upgrades.Defs[cmd.upgradeId] else nil
+	local r = def and team.research[def.building]
+	if not def or not r or r.id ~= def.id then
+		return false, "not researching"
+	end
+	team.research[def.building] = nil
+	team.gold += r.gold
+	team.mana += r.mana
+	team.folder:SetAttribute("UpgradeProgress_" .. def.id, 0)
+	team.yard[def.building].part:SetAttribute("Researching", "")
+	return true
+end
+
 function handlers.Cast(teamId: number, cmd: any): (boolean, any) -- overseer powers: src/server/Powers.luau
 	return require(script.Parent.Powers).cast(Sim :: any, teamId, cmd) -- Powers types the slice of Sim it uses
 end
@@ -1619,7 +1816,7 @@ Sim.spawnUnit = spawnUnit
 Sim.damage, Sim.edgeDist, Sim.validPos = damage, edgeDist, validPos -- for Powers.luau
 
 -- map = { keeps = { [teamId] = BasePart }, statues = { [teamId] = BasePart }, resources = { { part = BasePart, def = Game.Resources[i] } } }
-function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: BasePart }, resources: { { part: BasePart, def: Game.ResourceDef } } })
+function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: BasePart }, yard: { [number]: { [string]: BasePart } }, resources: { { part: BasePart, def: Game.ResourceDef } } })
 	folders.Units = folder("Units", Workspace)
 	folders.Structures = folder("Structures", Workspace)
 	folders.Resources = folder("Resources", Workspace)
@@ -1644,6 +1841,7 @@ function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: Ba
 		local team: Team = {
 			id = teamId, def = def, gold = Game.Start.gold, mana = Game.Start.mana, pop = 0, popCap = Game.Start.popCap,
 			queue = {}, stance = "Defend", folder = folder("Team" .. teamId, stateFolder), tier = 1, keepId = 0, dropoffs = {},
+			upgrades = {}, research = {}, mods = {}, yard = {}, -- castle upgrades (Config.Upgrades)
 		}
 		team.folder:SetAttribute("Faction", def.faction)
 		Sim.teams[teamId] = team
@@ -1665,6 +1863,24 @@ function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: Ba
 		team.statueId = statue.id
 		team.folder:SetAttribute("StatueId", statue.id)
 		team.folder:SetAttribute("StatueMaxHP", Game.Statue.hp)
+		syncArchers(keep)
+
+		-- The castle yard: one invulnerable, selectable building per Config.Upgrades.Buildings (not targets, no HP bar)
+		for building, part in map.yard[teamId] do
+			local y = register("Structure", teamId, building, def.yard[building], 1, part)
+			y.radius = Game.Yard.radius
+			y.untargetable = true
+			part:SetAttribute("Invulnerable", true)
+			showLevel(part, 0)
+			part:SetAttribute("Researching", "")
+			part:SetAttribute("Upgrades", table.concat(Upgrades.of(building), ","))
+			part.Parent = folders.Structures
+			team.yard[building] = y
+		end
+		for id in Upgrades.Defs do
+			team.folder:SetAttribute("Upgrade_" .. id, 0)
+			team.folder:SetAttribute("UpgradeProgress_" .. id, 0)
+		end
 
 		local minerType = Units.Roster[def.faction][1]
 		for i = 1, Game.Start.miners do

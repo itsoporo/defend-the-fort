@@ -1,11 +1,14 @@
 --!strict
--- In-match HUD: resources, keep health, clock, train bar and queue, build strip, army stances,
--- selection panel, minimap, tooltips, controls card, floating numbers, end banner.
+-- In-match HUD: resources, both Statues' health, the Heart, clock; the bottom dock (Z / X / C open the
+-- Unit / Building / Spell panel, stances); control groups; selection and structure info panels; minimap;
+-- tooltips; controls card; floating numbers; end banner.
 -- The instances are authored in StarterGui.Hud (tools/studio/bake_hud.luau); the types below list
 -- the part of that tree this controller touches. It only finds them by name, sets properties,
 -- connects events and clones Hud.Templates. Everything is laid out in 1080p design pixels and
 -- MainFrame.Scale (Theme.scale) sizes the whole HUD for the screen; applyLayout() moves the same
--- frames between the desktop arrangement and the compact one for narrow screens and phones.
+-- frames between the desktop arrangement and the compact one for phones. Keys come from Config/Keys.
+-- Depth and motion (hover, press, open, shine, count-up) live in UI/Fx; wipes in UI/Radial; the
+-- helper panels in UI/Groups, UI/Billboard and UI/Info.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,13 +19,24 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Game = require(ReplicatedStorage.Shared.Config.Game)
+local Keys = require(ReplicatedStorage.Shared.Config.Keys)
+local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
+local PowerDefs = require(ReplicatedStorage.Shared.Config.Powers)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Selection = require(script.Parent.Parent.Selection)
 local OrderLog = require(script.Parent.Parent.OrderLog)
 local BuildMode = require(script.Parent.Parent.BuildMode)
+local PowerMode = require(script.Parent.Parent.PowerMode)
+local InputContext = require(script.Parent.Parent.InputContext)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Defs = require(script.Parent.Parent.UI.Defs)
 local Descriptions = require(script.Parent.Parent.UI.Descriptions)
+local Fx = require(script.Parent.Parent.UI.Fx)
+local Radial = require(script.Parent.Parent.UI.Radial)
+local Ctx = require(script.Parent.Parent.UI.Ctx)
+local Groups = require(script.Parent.Parent.UI.Groups)
+local Billboard = require(script.Parent.Parent.UI.Billboard)
+local Info = require(script.Parent.Parent.UI.Info)
 
 type Entry = Descriptions.Entry
 type Bar = ImageLabel & { Fill: ImageLabel }
@@ -30,58 +44,81 @@ type CostRow = Frame & { Icon: ImageLabel, Label: TextLabel }
 type Cost = ImageLabel & { Gold: CostRow, Mana: CostRow }
 type Button = ImageButton & { Caption: TextLabel }
 type KeyButton = Button & { Key: TextLabel }
-type PriceButton = Button & { Cost: Cost }
 type Slot = ImageButton & {
 	Hover: ImageLabel, Icon: ImageLabel, NameLabel: TextLabel, Hotkey: TextLabel, Count: TextLabel, Cost: Cost,
-	Cooldown: Frame, Seconds: TextLabel,
+	Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
 }
-type QueueSlot = ImageButton & { Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Frame, Seconds: TextLabel }
-type Stat = Frame & { Label: TextLabel, Value: NumberValue }
-type SlotBar = ImageLabel & { Scale: UIScale, Slots: Frame }
+type UpSlot = ImageButton & {
+	NameLabel: TextLabel, Tier: TextLabel, Hotkey: TextLabel, Cost: Cost, Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
+}
+type QueueSlot = ImageButton & { Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Radial.Wipe, Seconds: TextLabel }
+type Stat = Frame & { Label: TextLabel, Value: NumberValue, Delta: TextLabel }
 type Note = ImageLabel & { Label: TextLabel }
+type StatueBar = Bar & { HpText: TextLabel }
 type Main = Frame & {
 	Scale: UIScale,
-	TopBar: ImageLabel & { Scale: UIScale, Gold: Stat, Mana: Stat, Pop: Stat, Keeps: Frame & { Own: Bar, Enemy: Bar }, Clock: TextLabel, IdleButton: Button },
-	TrainBar: SlotBar,
-	BuildBar: SlotBar,
+	TopBar: ImageLabel & {
+		Scale: UIScale, Gold: Stat, Mana: Stat, Pop: Stat,
+		Statues: Frame & { Own: StatueBar, Enemy: StatueBar },
+		Heart: Frame & { Ring: Frame & { Progress: Radial.Wipe, Edge: UIStroke & { Shimmer: UIGradient } }, State: TextLabel },
+		Clock: TextLabel,
+		IdleButton: Button & { Badge: TextLabel & { Beat: UIScale } },
+	},
+	Dock: ImageLabel & {
+		Scale: UIScale, TabUnit: KeyButton, TabBuilding: KeyButton, TabSpell: KeyButton,
+		DefendButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton,
+	},
+	ActionPanel: CanvasGroup & { Open: UIScale, Card: ImageLabel & { Header: TextLabel, Slots: Frame, Upgrades: Frame } },
+	Groups: ImageLabel & { Scale: UIScale },
 	QueueBar: ImageLabel,
-	StanceBar: ImageLabel & { DefendButton: KeyButton, AdvanceButton: KeyButton, RetreatButton: KeyButton, SelectArmyButton: KeyButton },
 	Minimap: ImageLabel & { Map: TextButton & { ViewRect: Frame } },
 	SelectionPanel: ImageLabel & {
 		Divider: Frame,
 		Top: Frame & { Icon: ImageLabel, Header: TextLabel },
 		Body: Frame & {
-			SubLabel: TextLabel, Groups: Frame, HpBar: Bar & { HpText: TextLabel }, ProgressBar: Bar & { Text: TextLabel },
-			Commands: Frame & { Grid: UIGridLayout, StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, DisperseButton: KeyButton, GarrisonButton: Button, UngarrisonButton: Button },
-			UpgradeButton: KeyButton & { Cost: Cost }, CancelButton: PriceButton, AttackTip: TextLabel, BuildTip: TextLabel,
+			SubLabel: TextLabel, Groups: Frame, HpBar: Bar & { HpText: TextLabel },
+			Commands: Frame & { Grid: UIGridLayout, StopButton: KeyButton, HoldButton: KeyButton, FormationButton: KeyButton, DisperseButton: KeyButton, GarrisonButton: Button },
+			AttackTip: TextLabel, BuildTip: TextLabel,
 		},
 	},
+	InfoPanel: ImageLabel,
 	ControlsButton: KeyButton,
 	ControlsCard: ImageLabel & { Rows: Frame, Note: TextLabel },
 	HintRow: Note,
 	Toast: Note,
 	EndBanner: ImageLabel & { Header: TextLabel, Title: TextLabel },
-	Tooltip: ImageLabel & { Top: Frame & { Icon: ImageLabel, Header: TextLabel, Role: TextLabel }, Cost: Cost, Body: TextLabel },
+	Tooltip: CanvasGroup & { Card: ImageLabel & { Top: Frame & { Icon: ImageLabel, Header: TextLabel, Role: TextLabel }, Cost: Cost, Body: TextLabel } },
 }
 type GroupRow = Frame & { Icon: ImageLabel, CountLabel: TextLabel, NameLabel: TextLabel }
 type ControlRow = Frame & { KeyLabel: TextLabel, ActionLabel: TextLabel }
 type FloatingText = BillboardGui & { Label: TextLabel, Anchor: Part }
 type Templates = Frame & { GroupRow: GroupRow, ControlRow: ControlRow, FloatingText: FloatingText, WorldFolder: Folder, Icons: Folder }
 type Floater = { gui: FloatingText, anchor: Part, free: boolean }
-type Upgrade = { label: string, gold: number, mana: number }
+type PanelDef = { bind: string, tab: string, title: string }
 
 local C = Theme.Color
 local MAP_X, MAP_Z = Game.Map.halfLength, Game.Map.halfWidth
-local BUILD_KEYS = { "Z", "X", "C", "V" } -- by Game.BuildOrder; clear of WASD
-local STANCE_KEYS: { [string]: string } = { J = "Defend", K = "Advance", L = "Retreat" }
 local MAX_FLOATERS = 20
 local NUMBER_SIZE = 30 -- baked TextSize of the top-bar numbers
+local PANELS: { [string]: PanelDef } = {
+	Unit = { bind = "PanelUnit", tab = "TabUnit", title = "Muster" },
+	Building = { bind = "PanelBuilding", tab = "TabBuilding", title = "Build" },
+	Spell = { bind = "PanelSpell", tab = "TabSpell", title = "Overseer" },
+}
+local PANEL_ORDER = { "Unit", "Building", "Spell" }
+local DIGITS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6 }
+local RMB_TIME, RMB_MOVE = 0.35, 6 -- a right click shorter and stiller than this closes the panel (longer = camera drag)
+local SHINE_EVERY = 3 -- s between shine sweeps across affordable slots
 
 -- Baked metrics in design pixels (keep in step with bake_hud.luau).
-local MARGIN, GAP, SLOT_W = 12, 12, 108
-local PANEL_H, PLATE = 176, 15 -- train / build bar height; how far its title plate sticks out above
-local TRAY_H, TOP_W, TOP_H, PILL_W, PILL_H, QUEUE_H = 90, 1084, 66, 200, 44, 64
-local SEL_W = 408
+local MARGIN, GAP = 12, 12
+local SLOT_W, SLOT_H = 124, 176
+local BOT_H = 92
+local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
+local GROUPS_W, DOCK_W = 416, 844
+local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
+local TOP_W, TOP_H = 1428, 66
+local SEL_W, MAP_W = 408, 245
 -- Minimap panel height for a width: the map inside its 12 px rim keeps the lane's proportions (Game.Map).
 -- shortcut: capped at 220, a lane squarer than about 2:1 is drawn squashed; give it a narrower panel then.
 local function mapHeight(width: number): number
@@ -104,6 +141,17 @@ local function str(instance: Instance, name: string): string
 	return if typeof(value) == "string" then value else ""
 end
 
+-- "Ctrl+A", "Z", "Esc": how a Config/Keys binding reads on a key tab.
+local function keyText(bind: string): string
+	local b = Keys.Bindings[bind]
+	return (if (b :: any).ctrl then "Ctrl+" else "") .. (if b.key == "Escape" then "Esc" else b.key)
+end
+
+local readyAttr: { [string]: string } = {}
+for _, id in PowerDefs.Order do
+	readyAttr[id] = "PowerReady_" .. id
+end
+
 local Hud = {}
 
 function Hud.start()
@@ -119,20 +167,23 @@ function Hud.start()
 	local gui = found :: ScreenGui
 	local main: Main = as(gui:WaitForChild("MainFrame"))
 	local templates: Templates = as(gui:WaitForChild("Templates"))
-	local topBar, trainBar, buildBar, queueBar, stanceBar = main.TopBar, main.TrainBar, main.BuildBar, main.QueueBar, main.StanceBar
-	local minimap, selection, hintRow, toastFrame, banner = main.Minimap, main.SelectionPanel, main.HintRow, main.Toast, main.EndBanner
+	local topBar, dock, panelGroup, queueBar, groupsBar = main.TopBar, main.Dock, main.ActionPanel, main.QueueBar, main.Groups
+	local minimap, selection, infoPanel, hintRow, toastFrame, banner = main.Minimap, main.SelectionPanel, main.InfoPanel, main.HintRow, main.Toast, main.EndBanner
 	local controlsButton, controlsCard, tooltip = main.ControlsButton, main.ControlsCard, main.Tooltip
 	local map, viewRect, body, commands = minimap.Map, minimap.Map.ViewRect, selection.Body, selection.Body.Commands
+	local panelCard = panelGroup.Card
 	local stats: { [string]: Stat } = { Gold = topBar.Gold, Mana = topBar.Mana, Pop = topBar.Pop }
-	local stanceButtons: { [string]: KeyButton } = { Defend = stanceBar.DefendButton, Advance = stanceBar.AdvanceButton, Retreat = stanceBar.RetreatButton }
+	local heart = topBar.Heart
+	local stanceButtons: { [string]: KeyButton } = { Defend = dock.DefendButton, Advance = dock.AdvanceButton, Retreat = dock.RetreatButton }
+	local tabs: { [string]: KeyButton } = { Unit = dock.TabUnit, Building = dock.TabBuilding, Spell = dock.TabSpell }
 	local commandButtons: { [string]: Button } = {
 		Stop = commands.StopButton, Hold = commands.HoldButton, Formation = commands.FormationButton, Disperse = commands.DisperseButton,
-		Garrison = commands.GarrisonButton, Ungarrison = commands.UngarrisonButton,
+		Garrison = commands.GarrisonButton,
 	}
 	-- Buttons with a baked hotkey tab ("Key"): hidden on touch.
 	local keyed: { KeyButton } = {
-		commands.StopButton, commands.HoldButton, commands.FormationButton, commands.DisperseButton, body.UpgradeButton, controlsButton,
-		stanceBar.DefendButton, stanceBar.AdvanceButton, stanceBar.RetreatButton, stanceBar.SelectArmyButton,
+		commands.StopButton, commands.HoldButton, commands.FormationButton, commands.DisperseButton, controlsButton,
+		dock.TabUnit, dock.TabBuilding, dock.TabSpell, dock.DefendButton, dock.AdvanceButton, dock.RetreatButton, dock.SelectArmyButton,
 	}
 
 	while player:GetAttribute("Team") == nil do
@@ -146,7 +197,10 @@ function Hud.start()
 	local team = matchState:WaitForChild("Team" .. shownTeam)
 	local enemy = matchState:WaitForChild("Team" .. (3 - shownTeam))
 	local faction = str(team, "Faction")
-	local roster = Defs.Roster[if faction ~= "" then faction else Game.Teams[shownTeam].faction]
+	if faction == "" then
+		faction = Game.Teams[shownTeam].faction
+	end
+	local roster = Defs.Roster[faction]
 	local folders = {
 		Unit = Workspace:WaitForChild("Units"),
 		Structure = Workspace:WaitForChild("Structures"),
@@ -154,11 +208,16 @@ function Hud.start()
 	}
 
 	local touch = false
-	local attackHeld = false -- G is down: the next click is an attack-move
 	local started = os.clock() -- clock fallback when the server has not published StartTime
 	local drag: InputObject? = nil -- the press currently dragging the minimap
 	local toastToken = 0
-	local trainSlots: { [string]: Slot }, buildSlots: { [string]: Slot } = {}, {}
+	local panelKind: string? = nil -- "Unit" / "Building" / "Spell" while a bottom panel is open
+	local panelSlots: { Slot } = {}
+	local upSlots: { UpSlot } = {}
+	local upIds: { string } = {} -- castle upgrades listed under the open panel
+	local slotIds: { string } = {} -- what each shown slot of the open panel stands for
+	local affordable: { [number]: boolean } = {} -- last state per slot, to pulse the moment one becomes affordable
+	local sinceShine = 0
 	local queueSlots: { QueueSlot } = {}
 	local groupRows: { GroupRow } = {}
 	local markers: { [string]: { Frame } } = { MinimapUnitDot = {}, MinimapKeep = {}, MinimapCrystal = {}, MinimapStructure = {}, MinimapWall = {} }
@@ -168,10 +227,19 @@ function Hud.start()
 	local autoCollapse = true -- close the card once the player has found their feet, unless they toggled it
 	local orders = 0
 	local tipOwner: GuiObject? = nil -- control the tooltip is showing for
+	local tipToken = 0
 	local tipInput: InputObject? = nil -- touch being watched for a long press
 	local suppressUntil = 0 -- a long press must not also click the button
 	local floaters: { Floater } = {}
 	local worldFolder: Folder? = nil
+	local panelHome = UDim2.new() -- where the bottom panel rests (applyLayout)
+	local panelRest = 1 -- its scale when open (compact screens shrink it)
+	local rmb: { time: number, moved: number, open: boolean }? = nil
+	local queued: { string } = {} -- the shown team's training queue, refreshed with the team folder
+	local lastSeconds: { [TextLabel]: number } = {}
+	local heartTween: Tween? = nil
+	local beatTween: Tween? = nil
+	local info: Info.Api
 
 	-- Numeric team attribute (Gold, Mana, Pop, PopCap, QueueProgress, KeepTier, ...).
 	local function attr(name: string): number
@@ -179,9 +247,14 @@ function Hud.start()
 	end
 
 	local function queue(): { string }
-		local text = str(team, "Queue")
-		return if text ~= "" then string.split(text, ",") else {}
+		return queued
 	end
+
+	local function readQueue()
+		local text = str(team, "Queue")
+		queued = if text ~= "" then string.split(text, ",") else {}
+	end
+	readQueue()
 
 	local countOrder: () -> ()
 
@@ -199,13 +272,13 @@ function Hud.start()
 		return icon.Visible
 	end
 
-	-- Fills a baked price chip: coin + gold, crystal + mana when there is any; red when short.
-	-- `lock` replaces the price with a reason ("TIER 2").
-	local function showCost(chip: Cost, gold: number, mana: number, suffix: string?, lock: string?)
-		chip.Gold.Icon.Visible = lock == nil
-		chip.Gold.Label.Text = lock or `{gold}{suffix or ""}`
-		chip.Gold.Label.TextColor3 = if lock or attr("Gold") < gold then C.Bad else C.Gold
-		chip.Mana.Visible = mana > 0 and lock == nil
+	-- Fills a baked price chip: coin + gold (hidden for a spell, which costs mana only), crystal + mana
+	-- when there is any; red when short.
+	local function showCost(chip: Cost, gold: number, mana: number, suffix: string?)
+		chip.Gold.Visible = gold > 0 or mana == 0
+		chip.Gold.Label.Text = `{gold}{suffix or ""}`
+		chip.Gold.Label.TextColor3 = if attr("Gold") < gold then C.Bad else C.Gold
+		chip.Mana.Visible = mana > 0
 		chip.Mana.Label.Text = tostring(mana)
 		chip.Mana.Label.TextColor3 = if attr("Mana") < mana then C.Bad else C.Mana
 	end
@@ -237,23 +310,36 @@ function Hud.start()
 
 	local function hideTip()
 		tipOwner = nil
-		tooltip.Visible = false
+		tipToken += 1
+		local token = tipToken
+		Fx.fade(tooltip, 1)
+		task.delay(0.2, function()
+			if token == tipToken then
+				tooltip.Visible = false
+			end
+		end)
 	end
 
 	local function showTip(owner: GuiObject, entry: Entry)
 		tipOwner = owner
-		local top = tooltip.Top
+		tipToken += 1
+		local card = tooltip.Card
+		local top = card.Top
 		local inset = if setIcon(top.Icon, entry.icon) then 66 else 0
 		top.Header.Text, top.Header.Position = string.upper(entry.title), UDim2.fromOffset(inset, 0)
 		top.Role.Text, top.Role.Position = entry.role or "", UDim2.fromOffset(inset, 32)
 		top.Size = UDim2.new(1, 0, 0, if inset > 0 or entry.role then 56 else 30)
-		tooltip.Cost.Visible = entry.gold ~= nil
-		if entry.gold then
-			showCost(tooltip.Cost, entry.gold, entry.mana or 0, entry.per)
+		card.Cost.Visible = entry.gold ~= nil or entry.mana ~= nil
+		if entry.gold or entry.mana then
+			showCost(card.Cost, entry.gold or 0, entry.mana or 0, entry.per)
 		end
-		tooltip.Body.Text = entry.text
+		card.Body.Text = entry.text
 		placeTip()
-		tooltip.Visible = true
+		if not tooltip.Visible then
+			tooltip.GroupTransparency = 1
+			tooltip.Visible = true
+		end
+		Fx.fade(tooltip, 0)
 		task.defer(placeTip) -- again once the automatic height has settled
 	end
 
@@ -371,8 +457,6 @@ function Hud.start()
 		stat.Value.Changed:Connect(showNumbers)
 	end
 
-	---- Training and building ----
-
 	local function toast(text: string, bad: boolean?)
 		toastToken += 1
 		local token = toastToken
@@ -385,6 +469,8 @@ function Hud.start()
 			end
 		end)
 	end
+
+	---- Training, building and powers: what each costs, what stops it ----
 
 	-- Mirrors the server's Train checks; nil = allowed.
 	local function trainBlock(def: Defs.Unit): string?
@@ -402,7 +488,7 @@ function Hud.start()
 		return nil
 	end
 
-	local function train(unitType: string)
+	local function train(unitType: string): boolean
 		local why = trainBlock(Defs.Units[unitType])
 		if why then
 			toast(why, true)
@@ -410,14 +496,15 @@ function Hud.start()
 				stats.Pop.Label.TextColor3 = C.Bad
 				TweenService:Create(stats.Pop.Label, TweenInfo.new(0.6), { TextColor3 = C.Body }):Play()
 			end
-		else
-			send({ type = "Train", unitType = unitType })
+			return false
 		end
+		send({ type = "Train", unitType = unitType })
+		return true
 	end
 
 	-- Cancels the queued unit at `index` (1 = in training); the server refunds it in full.
 	local function cancelTrain(index: number)
-		local id = queue()[index]
+		local id = queued[index]
 		if id then
 			send({ type = "CancelTrain", index = index })
 			toast(`{Defs.Units[id].name} cancelled \u{B7} refunded`)
@@ -433,97 +520,441 @@ function Hud.start()
 		return if attr("Gold") < buildCost(Defs.Structures[structureType]) then "Not enough gold" else nil
 	end
 
-	local function pickBuild(structureType: string)
-		if BuildMode.current == structureType then
-			BuildMode.set(nil)
-		elseif buildBlock(structureType) then
-			toast("Not enough gold", true)
-		else
-			BuildMode.set(structureType)
+	-- Seconds until the power is ready (0 = ready) and why it cannot be cast now, if it cannot.
+	local function powerStatus(id: string): (number, string?)
+		local left = math.max(0, num(team, readyAttr[id]) - Workspace:GetServerTimeNow())
+		if left > 0 then
+			return left, "Recharging"
+		elseif attr("Mana") < PowerDefs.Defs[id].mana then
+			return 0, "Not enough mana"
 		end
+		return 0, nil
 	end
 
-	-- Status line: what the player is doing right now and how to get out of it.
+	local function nameOfPower(id: string): string
+		return PowerDefs.Defs[id].names[faction] or id
+	end
+
+	---- Status line: what the player is doing right now and how to get out of it ----
+
 	local function refreshHint()
 		local placing = BuildMode.current
 		local def = if placing then Defs.Structures[placing] else nil
+		local aiming = PowerMode.current
 		local text: string? = nil
 		local perRank = player:GetAttribute("FormationPerRow") -- set by Input while F is held
+		local cancel = keyText("Cancel")
 		if def then
 			local how = if touch then (if def.link then "tap one post, then another" else "tap the ground") .. " \u{B7} tap its slot again to cancel"
-				else (if def.link then "click one post, then another" elseif def.thorns then "click to place, drag to lay a row" else "click to place") .. " \u{B7} Right-click / Esc to cancel"
+				else (if def.link then "click one post, then another" elseif def.thorns then "click to place, drag to lay a row" else "click to place") .. ` \u{B7} Right-click / {cancel} to cancel`
 			text = `Placing {def.name} \u{2014} {how}`
-		elseif attackHeld then
-			text = "Attack-move \u{2014} click the ground \u{B7} release G to cancel"
+		elseif aiming then
+			text = if touch then `{nameOfPower(aiming)}: tap the ground to cast \u{2014} tap the slot again to cancel`
+				else `{nameOfPower(aiming)}: click the ground to cast \u{2014} Right-click / {cancel} to cancel`
+		elseif InputContext.get() == "attack" then
+			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
-			text = `Formation: {perRank} per rank \u{B7} Q fewer \u{B7} E more \u{B7} release F`
+			text = `Formation: {perRank} per rank \u{B7} {keyText("FormationPrev")} fewer \u{B7} {keyText("FormationNext")} more \u{B7} release {keyText("Formation")}`
 		end
 		hintRow.Visible = text ~= nil and not spectator
 		hintRow.Label.Text = text or ""
 	end
 
-	-- The dark wipe on a slot drains as its unit trains; the number is the seconds left.
-	local function showTraining(wipe: Frame, seconds: TextLabel, inset: number, id: string?)
-		local left = 1 - math.clamp(attr("QueueProgress"), 0, 1)
-		wipe.Visible, seconds.Visible = id ~= nil, id ~= nil
-		if id then
-			wipe.Size = UDim2.new(1, -2 * inset, left, -2 * inset * left)
-			seconds.Text = tostring(math.ceil(left * (Defs.Units[id].trainTime or 0)))
+	---- The bottom panel (Z Unit / X Building / C Spell) ----
+
+	local function entriesOf(kind: string): { string }
+		return if kind == "Unit" then roster elseif kind == "Building" then Defs.BuildOrder else PowerDefs.Order
+	end
+
+	-- Why this slot cannot be used right now: (lock text for the padlock, plain reason). Both nil = fine.
+	local function blockOf(kind: string, id: string): (string?, string?)
+		if kind == "Unit" then
+			local def = Defs.Units[id]
+			local locked = if (def.tier or 1) > attr("KeepTier") then `KEEP TIER {def.tier}` else nil
+			return locked, trainBlock(def)
+		elseif kind == "Building" then
+			return nil, buildBlock(id)
+		end
+		local _, why = powerStatus(id)
+		return nil, why
+	end
+
+	local function slotTip(i: number): Entry
+		local kind, id = panelKind, slotIds[i]
+		if not kind or not id then
+			return { title = "", text = "" }
+		end
+		local _, why = blockOf(kind, id)
+		if kind == "Unit" then
+			return because(Descriptions.unit(id, i), why)
+		elseif kind == "Building" then
+			return because(Descriptions.structure(id, i), why)
+		end
+		local entry = Descriptions.power(id, faction, i)
+		entry.icon, entry.mana = `icon_power_{id}_{faction}`, PowerDefs.Defs[id].mana
+		return because(entry, if why then `{why}{if why == "Recharging" then `: ready in {math.ceil((powerStatus(id)))} s` else ""}` else nil)
+	end
+
+	local function setSeconds(label: TextLabel, seconds: number)
+		if lastSeconds[label] ~= seconds then
+			lastSeconds[label] = seconds
+			label.Text = tostring(seconds)
 		end
 	end
 
-	local function refreshTeam()
-		for key, stat in stats do
-			local value, target = stat.Value, attr(key)
-			local before = value:GetAttribute("Target")
-			if before ~= target then
-				value:SetAttribute("Target", target)
-				if key ~= "Pop" and typeof(before) == "number" and target - before >= 5 then -- a delivery, not the 1/s trickle: pulse
-					stat.Label.TextSize = NUMBER_SIZE
-					TweenService:Create(stat.Label, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { TextSize = NUMBER_SIZE + 8 }):Play()
+	---- Castle upgrades: the second row of the Unit / Building panel (Forge, Fletcher, Armory / Mason's Yard) ----
+
+	local function upgradeIdsOf(kind: string): { string }
+		local out = {}
+		if kind ~= "Spell" then
+			for _, id in Upgrades.Order do
+				if (Upgrades.Defs[id].building == "MasonYard") == (kind == "Building") then
+					table.insert(out, id)
 				end
-				TweenService:Create(value, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = target }):Play()
 			end
 		end
-		showNumbers()
-		refreshHint()
-		if spectator then
-			return
+		return out
+	end
+
+	local function researching(id: string): boolean
+		return attr("UpgradeProgress_" .. id) > 0
+	end
+
+	-- The tier this upgrade would buy next (nil = maxed), and why it cannot be bought now.
+	local function upgradeState(id: string): (number?, string?, string?)
+		local def = Upgrades.Defs[id]
+		local nextTier = attr("Upgrade_" .. id) + 1
+		local t = def.tiers[nextTier]
+		if not t then
+			return nil, nil, "Fully upgraded"
 		end
-		local queued = queue()
-		for id, slot in trainSlots do
-			local def = Defs.Units[id]
-			Theme.setState(slot, if trainBlock(def) then "Disabled" else "Normal")
-			showCost(slot.Cost, def.gold, def.mana, nil, if (def.tier or 1) > attr("KeepTier") then `TIER {def.tier}` else nil)
-			local count = 0
-			for _, other in queued do
-				count += if other == id then 1 else 0
+		local lock = if t.keepTier > attr("KeepTier") then `KEEP TIER {t.keepTier}` else nil
+		if lock then
+			return nextTier, lock, `Needs keep tier {t.keepTier}`
+		end
+		for _, other in Upgrades.Order do
+			if other ~= id and Upgrades.Defs[other].building == def.building and researching(other) then
+				return nextTier, nil, `The {Upgrades.Buildings[def.building].name} is busy`
 			end
-			slot.Count.Visible = count > 0
-			slot.Count.Text = `x{count}`
-			showTraining(slot.Cooldown, slot.Seconds, 5, if queued[1] == id then id else nil)
 		end
-		for id, slot in buildSlots do
-			local def = Defs.Structures[id]
-			Theme.setState(slot, if BuildMode.current == id then "Active" elseif buildBlock(id) then "Disabled" else "Normal")
-			showCost(slot.Cost, buildCost(def), 0, if def.goldPerStud then "/stud" else nil)
+		if attr("Gold") < t.gold then
+			return nextTier, nil, "Not enough gold"
+		elseif attr("Mana") < t.mana then
+			return nextTier, nil, "Not enough mana"
 		end
-		queueBar.Visible = #queued > 0
-		for i, slot in queueSlots do
-			local id = queued[i]
+		return nextTier, nil, nil
+	end
+
+	local function upgradeTip(i: number): Entry
+		local id = upIds[i]
+		if not id then
+			return { title = "", text = "" }
+		end
+		if researching(id) then
+			local entry = Descriptions.castleUpgrade(id, attr("Upgrade_" .. id) + 1)
+			entry.gold, entry.mana = nil, nil
+			return because(entry, "Researching. Click to cancel and get the price back.")
+		end
+		local nextTier, _, why = upgradeState(id)
+		return because(Descriptions.castleUpgrade(id, nextTier), why)
+	end
+
+	local function fillUpgrades(kind: string)
+		upIds = upgradeIdsOf(kind)
+		panelCard.Upgrades.Visible = #upIds > 0
+		for i, slot in upSlots do
+			local id = upIds[i]
 			slot.Visible = id ~= nil
 			if id then
-				slot.NameLabel.Visible = not setIcon(slot.Icon, "icon_unit_" .. id)
-				slot.NameLabel.Text = string.upper(string.sub(Defs.Units[id].name, 1, 2))
+				slot.NameLabel.Text = string.upper(Upgrades.Defs[id].name)
+				slot.Hotkey.Text = "\u{21E7}" .. i
+				slot.Hotkey.Visible = not touch
+				slot.Cooldown.Visible, slot.Seconds.Visible, slot.Lock.Visible = false, false, false
 			end
-			showTraining(slot.Cooldown, slot.Seconds, 3, if i == 1 then id else nil)
-		end
-		for stance, button in stanceButtons do
-			Theme.setState(button, if team:GetAttribute("Stance") == stance then "Active" else "Normal")
 		end
 	end
 
-	---- Selection panel ----
+	local function refreshUpgrades()
+		for i, id in upIds do
+			local slot = upSlots[i]
+			local def = Upgrades.Defs[id]
+			local nextTier, lock, why = upgradeState(id)
+			local t = if nextTier then def.tiers[nextTier] else nil
+			local busy = researching(id)
+			slot.Tier.Text = if t then `LV {(nextTier :: number) - 1}/{#def.tiers}` else "MAX"
+			slot.Cost.Visible = t ~= nil and not busy
+			if t then
+				showCost(slot.Cost, t.gold, t.mana)
+			end
+			slot.Lock.Visible = lock ~= nil
+			if lock then
+				slot.Lock.Reason.Text = lock
+			end
+			Theme.setState(slot, if busy then "Active" elseif why then "Disabled" else "Normal")
+		end
+	end
+
+	local function tickUpgrades()
+		for i, id in upIds do
+			local slot = upSlots[i]
+			local progress = attr("UpgradeProgress_" .. id)
+			local on = progress > 0
+			slot.Cooldown.Visible, slot.Seconds.Visible = on, on
+			if on then
+				local def = Upgrades.Defs[id]
+				local remaining = 1 - math.clamp(progress, 0, 1)
+				Radial.set(slot.Cooldown, remaining)
+				setSeconds(slot.Seconds, math.ceil(remaining * def.tiers[attr("Upgrade_" .. id) + 1].time))
+			end
+		end
+	end
+
+	local function activateUpgrade(i: number)
+		local id = upIds[i]
+		if not panelKind or not id then
+			return
+		end
+		local slot = upSlots[i]
+		if researching(id) then
+			send({ type = "CancelUpgrade", upgradeId = id })
+			toast(`{Upgrades.Defs[id].name} cancelled \u{B7} refunded`)
+			return
+		end
+		local _, _, why = upgradeState(id)
+		if why then
+			toast(why, true)
+			Fx.shake(slot)
+			return
+		end
+		send({ type = "BuyUpgrade", upgradeId = id })
+		Fx.pulse(slot, 0.08)
+	end
+
+	-- Puts the kind's entries into the six baked slots; slots beyond the list hide.
+	local function fillPanel(kind: string)
+		local ids = entriesOf(kind)
+		slotIds = ids
+		panelCard.Header.Text = Theme.spaced(PANELS[kind].title)
+		fillUpgrades(kind)
+		panelCard.Size = UDim2.fromOffset(math.max(#ids, #upIds) * (SLOT_W + GAP) - GAP + 40, SLOT_H + 52 + if #upIds > 0 then UP_H + 14 else 0)
+		table.clear(affordable)
+		for i, slot in panelSlots do
+			local id = ids[i]
+			slot.Visible = id ~= nil
+			if id then
+				local label, iconKey = "", ""
+				if kind == "Unit" then
+					label, iconKey = Defs.Units[id].name, "icon_unit_" .. id
+				elseif kind == "Building" then
+					label, iconKey = Defs.Structures[id].name, "icon_structure_" .. id
+				else
+					label, iconKey = nameOfPower(id), `icon_power_{id}_{faction}`
+				end
+				slot.NameLabel.Text = string.upper(label)
+				local drawn = setIcon(slot.Icon, iconKey)
+				slot.NameLabel.Position = UDim2.new(0.5, 0, 0, if drawn then 86 else 40)
+				slot.Hotkey.Text = tostring(i)
+				slot.Hotkey.Visible = not touch
+				slot.Cooldown.Visible, slot.Seconds.Visible, slot.Lock.Visible, slot.Count.Visible = false, false, false, false
+				slot:SetAttribute("State", "")
+			end
+		end
+	end
+
+	-- Costs, dimming, padlocks, queued counts and the "just became affordable" pulse for the open panel.
+	local function refreshSlots()
+		local kind = panelKind
+		if not kind then
+			return
+		end
+		refreshUpgrades()
+		local counts: { [string]: number } = {}
+		for _, id in queued do
+			counts[id] = (counts[id] or 0) + 1
+		end
+		for i, id in slotIds do
+			local slot = panelSlots[i]
+			local lock, why = blockOf(kind, id)
+			local active = (kind == "Building" and BuildMode.current == id) or (kind == "Spell" and PowerMode.current == id)
+			if kind == "Unit" then
+				local def = Defs.Units[id]
+				showCost(slot.Cost, def.gold, def.mana)
+			elseif kind == "Building" then
+				local def = Defs.Structures[id]
+				showCost(slot.Cost, buildCost(def), 0, if def.goldPerStud then "/stud" else nil)
+			else
+				showCost(slot.Cost, 0, PowerDefs.Defs[id].mana)
+			end
+			slot.Lock.Visible = lock ~= nil
+			if lock then
+				slot.Lock.Reason.Text = lock
+			end
+			slot.Count.Visible = kind == "Unit" and (counts[id] or 0) > 0
+			slot.Count.Text = `x{counts[id] or 0}`
+			Theme.setState(slot, if active then "Active" elseif why then "Disabled" else "Normal")
+			local ok = why == nil
+			if affordable[i] == false and ok and slot.Visible then
+				Fx.pulse(slot)
+				Fx.flash(slot)
+			end
+			affordable[i] = ok
+		end
+	end
+
+	-- Per frame: radial wipes (the unit in training, a power recharging) and their seconds. A power that
+	-- finishes recharging flashes.
+	local function tickRadials()
+		local kind = panelKind
+		if kind == "Unit" or kind == "Spell" then
+			local first = queued[1]
+			for i, id in slotIds do
+				local slot = panelSlots[i]
+				local remaining, seconds = 0, 0
+				if kind == "Unit" then
+					if first == id then
+						remaining = 1 - math.clamp(attr("QueueProgress"), 0, 1)
+						seconds = math.ceil(remaining * (Defs.Units[id].trainTime or 0))
+					end
+				else
+					local left = powerStatus(id)
+					remaining = math.clamp(left / PowerDefs.Defs[id].cooldown, 0, 1)
+					seconds = math.ceil(left)
+				end
+				local on = remaining > 0
+				if slot.Cooldown.Visible and not on and kind == "Spell" then
+					Fx.flash(slot) -- recharged
+					Fx.pulse(slot)
+				end
+				slot.Cooldown.Visible, slot.Seconds.Visible = on, on
+				if on then
+					Radial.set(slot.Cooldown, remaining)
+					setSeconds(slot.Seconds, seconds)
+				end
+			end
+		end
+		local slot = queueSlots[1]
+		if slot and queueBar.Visible then
+			local on = queued[1] ~= nil
+			slot.Cooldown.Visible, slot.Seconds.Visible = on, on
+			if on then
+				local remaining = 1 - math.clamp(attr("QueueProgress"), 0, 1)
+				Radial.set(slot.Cooldown, remaining)
+				setSeconds(slot.Seconds, math.ceil(remaining * (Defs.Units[queued[1]].trainTime or 0)))
+			end
+		end
+		tickUpgrades()
+		info.tick()
+	end
+
+	local function setPanel(kind: string?)
+		if kind == panelKind then
+			return
+		end
+		local previous = panelKind
+		panelKind = kind
+		InputContext.set("panel", kind ~= nil)
+		for name, tab in tabs do
+			Theme.setState(tab, if name == kind then "Active" else "Normal")
+		end
+		hideTip()
+		if kind then
+			fillPanel(kind)
+			refreshSlots()
+			local tab = tabs[kind]
+			local from = Vector2.new(
+				((tab.AbsolutePosition.X + tab.AbsoluteSize.X / 2) - (main.AbsolutePosition.X + main.AbsoluteSize.X / 2)) / main.Scale.Scale * 0.35,
+				90
+			)
+			Fx.open(panelGroup, if previous then Vector2.new(0, 14) else from, panelHome, panelRest)
+		else
+			Fx.close(panelGroup, Vector2.new(0, 60), panelHome, function()
+				if panelKind == nil then
+					panelGroup.Visible = false
+				end
+			end)
+		end
+	end
+
+	local function togglePanel(kind: string)
+		setPanel(if panelKind == kind then nil else kind)
+	end
+
+	local function togglePower(id: string): boolean
+		if PowerMode.current == id then
+			PowerMode.set(nil) -- the same slot again cancels
+			return false
+		end
+		local left, why = powerStatus(id)
+		if why then
+			toast(if why == "Recharging" then `{nameOfPower(id)} recharging: {math.ceil(left)} s` else why, true)
+			return false
+		end
+		BuildMode.set(nil)
+		if touch then
+			PowerMode.pointer = nil -- no hover on touch: the ring appears where the finger lands
+		end
+		PowerMode.set(id)
+		return true
+	end
+
+	-- A slot of the open panel was clicked or its digit pressed.
+	local function activate(i: number)
+		local kind, id = panelKind, slotIds[i]
+		if not kind or not id then
+			return
+		end
+		local slot = panelSlots[i]
+		local _, why = blockOf(kind, id)
+		local ok = false
+		if kind == "Unit" then
+			ok = train(id)
+		elseif kind == "Building" then
+			if BuildMode.current == id then
+				BuildMode.set(nil)
+			elseif why then
+				toast(why, true)
+			else
+				BuildMode.set(id)
+				ok = true
+			end
+		else
+			ok = togglePower(id)
+		end
+		if ok then
+			Fx.pulse(slot, 0.08)
+			if kind ~= "Unit" then
+				setPanel(nil) -- armed: BuildMode / PowerMode own Esc and right-click now
+			end
+		else
+			Fx.shake(slot) -- the reason was toasted by train / build / power
+		end
+	end
+
+	---- Selection panel (units, crystals, a mixed group); one structure shows the info panel ----
+
+	-- Cancel the last queued unit; else the selected unfinished structure; else the newest unfinished one.
+	local function cancelLast()
+		if info.cancelBuild() then
+			return
+		end
+		if #queued > 0 then
+			cancelTrain(#queued)
+			return
+		end
+		local newest: BasePart?, newestId = nil, -1
+		for _, part in folders.Structure:GetChildren() do
+			local id = num(part, "EntityId")
+			if part:IsA("BasePart") and part:GetAttribute("Team") == teamId and part:GetAttribute("Built") == false and id > newestId then
+				newest, newestId = part, id
+			end
+		end
+		if newest then
+			send({ type = "CancelBuild", structureId = newestId })
+			toast("Build cancelled")
+		else
+			toast("Nothing to cancel", true)
+		end
+	end
 
 	local function findEntity(id: number?): BasePart?
 		local unit = if id then folders.Unit:FindFirstChild(tostring(id)) else nil
@@ -538,63 +969,6 @@ function Hud.start()
 			end
 		end
 		return nil
-	end
-
-	-- The one selected structure of ours, if any (upgrade, cancel and empty act on it).
-	local function ownStructure(): BasePart?
-		local part = if #Selection.ids == 1 then findEntity(Selection.ids[1]) else nil
-		return if part and part:GetAttribute("Kind") == "Structure" and part:GetAttribute("Team") == teamId then part else nil
-	end
-
-	-- What that structure can become: a post's tower or the keep's next tier. Nil = nothing, or busy.
-	local function upgradeFor(part: BasePart?): Upgrade?
-		if not part or part:GetAttribute("Built") == false then
-			return nil
-		end
-		local def = Defs.Structures[str(part, "TypeId")]
-		if def then
-			local to = if def.upgradeTo then Defs.Structures[def.upgradeTo] else nil
-			return if to then { label = `UPGRADE TO {string.upper(to.name)}`, gold = to.gold, mana = 0 } else nil
-		end
-		local nextTier = if part:GetAttribute("EntityId") == team:GetAttribute("KeepId") and attr("KeepUpgradeProgress") == 0
-			then Defs.KeepTiers[attr("KeepTier") + 1]
-			else nil
-		return if nextTier then { label = `UPGRADE KEEP TO {string.upper(nextTier.name)}`, gold = nextTier.gold or 0, mana = nextTier.mana or 0 } else nil
-	end
-
-	local function upgradeBlock(upgrade: Upgrade): string?
-		return if attr("Gold") < upgrade.gold then "Not enough gold" elseif attr("Mana") < upgrade.mana then "Not enough mana" else nil
-	end
-
-	local function tryUpgrade()
-		local part = ownStructure()
-		local upgrade = upgradeFor(part)
-		local why = if upgrade then upgradeBlock(upgrade) else nil
-		if why then
-			toast(why, true)
-		elseif upgrade and part then
-			send({ type = "Upgrade", structureId = part:GetAttribute("EntityId") })
-		end
-	end
-
-	-- Gold back for abandoning that structure now, or nil when it cannot be cancelled (finished,
-	-- or a tower rising from a post). Mirrors the server's CancelBuild.
-	local function refundFor(part: BasePart?): number?
-		local def = if part then Defs.Structures[str(part, "TypeId")] else nil
-		if not part or not def or def.from or part:GetAttribute("Built") ~= false then
-			return nil
-		end
-		local price = if def.goldPerStud then math.ceil(part.Size.X * def.goldPerStud) else def.gold
-		return math.floor(price * (1 - math.clamp(num(part, "Progress"), 0, 1)))
-	end
-
-	local function cancelBuild()
-		local part = ownStructure()
-		local refund = refundFor(part)
-		if part and refund then
-			send({ type = "CancelBuild", structureId = part:GetAttribute("EntityId") })
-			toast(`Build cancelled \u{B7} {refund} gold back`)
-		end
 	end
 
 	local function refreshSelection()
@@ -619,8 +993,14 @@ function Hud.start()
 				miners = miners or (unitDef ~= nil and unitDef.role == "Miner" and part:GetAttribute("Team") == teamId)
 			end
 		end
-		selection.Visible = #parts > 0
 		local first = parts[1]
+		if first and #parts == 1 and str(first, "Kind") == "Structure" then
+			selection.Visible = false
+			info.show(first)
+			return
+		end
+		info.hide()
+		selection.Visible = #parts > 0
 		if not first then
 			return
 		end
@@ -628,22 +1008,7 @@ function Hud.start()
 		local kind, typeId = str(first, "Kind"), str(first, "TypeId")
 		local def = Defs.Units[typeId]
 		local own = first:GetAttribute("Team") == teamId
-		local built = Defs.Structures[typeId] -- nil for the keep
-		local unfinished = first:GetAttribute("Built") == false
 		local many = #parts > 1
-		local isKeep = kind == "Structure" and built == nil
-		local garrison: number? = if first:GetAttribute("GarrisonCount") ~= nil then num(first, "GarrisonCount") else nil -- keep and towers
-		local capacity = if built then built.capacity else Game.Keep.capacity
-		local holds = not many and own and kind == "Structure" and garrison ~= nil and not unfinished
-		local upgrade = upgradeFor(ownStructure())
-		local refund = refundFor(ownStructure())
-		-- 0..1 while it is being built, or while our keep is rising a tier
-		local progress: number? = nil
-		if not many and own and unfinished then
-			progress = num(first, "Progress")
-		elseif not many and own and isKeep and attr("KeepUpgradeProgress") > 0 then
-			progress = attr("KeepUpgradeProgress")
-		end
 		local title, sub = `{#parts} units`, ""
 		local iconKey: string? = nil
 		if many then
@@ -651,22 +1016,6 @@ function Hud.start()
 		elseif kind == "Resource" then
 			title, iconKey = `{typeId} crystal`, "icon_" .. string.lower(typeId)
 			sub = `Amount {num(first, "Amount")}{if first:GetAttribute("Rich") then " (rich)" else ""}`
-		elseif built then
-			title, iconKey = built.name, "icon_structure_" .. typeId
-			sub = if not unfinished then `{if own then "Your" else "Enemy"} structure`
-				elseif own then "Under construction \u{2014} right-click it with miners to help, or cancel for a refund"
-				else "Enemy structure, under construction"
-			if holds then
-				sub = `Garrison {garrison} / {capacity}`
-			end
-		elseif isKeep then
-			local tier = Defs.KeepTiers[if own then attr("KeepTier") else num(enemy, "KeepTier", 1)]
-			title, iconKey = if tier then tier.name else typeId, "icon_structure_" .. (if tier then tier.name else "Keep")
-			sub = `{if own then "Your" else "Enemy"} keep. Garrison {garrison or 0} / {capacity}`
-			local rising = Defs.KeepTiers[attr("KeepTier") + 1]
-			if progress and rising then
-				sub = `Rising to {rising.name}. It keeps fighting and training meanwhile.`
-			end
 		else
 			title, iconKey = if def then def.name else typeId, "icon_unit_" .. typeId
 			sub = `{if own then "" else "Enemy "}{if def then def.role else "Unit"}, {str(first, "State")}`
@@ -674,7 +1023,7 @@ function Hud.start()
 		-- Compact: a short card under the minimap, its title in the health bar and the commands in one row.
 		local top = selection.Top
 		top.Visible, selection.Divider.Visible = not compact, not compact
-		commands.Grid.CellSize = if compact then UDim2.new(0.2, -10, 0, 66) else UDim2.new(0.5, -GAP / 2, 0, 66)
+		commands.Grid.CellSize = if compact then UDim2.new(0.25, -9, 0, 66) else UDim2.new(0.5, -GAP / 2, 0, 66)
 		top.Header.Position = UDim2.fromOffset(if setIcon(top.Icon, iconKey) then 54 else 0, 0)
 		top.Header.Text = Theme.spaced(title)
 		body.SubLabel.Text = sub
@@ -700,35 +1049,17 @@ function Hud.start()
 		body.HpBar.Visible = maxHp > 0
 		body.HpBar.Fill.Size = UDim2.fromScale(if maxHp > 0 then math.clamp(hp / maxHp, 0, 1) else 0, 1)
 		body.HpBar.HpText.Text = `{if compact then title .. "   " else ""}{math.ceil(hp)} / {maxHp}`
-		body.ProgressBar.Visible = progress ~= nil
-		if progress then
-			local clamped = math.clamp(progress, 0, 1)
-			body.ProgressBar.Fill.Size = UDim2.fromScale(clamped, 1)
-			body.ProgressBar.Text.Text = `{if unfinished then "Building" else "Upgrading"} {math.floor(clamped * 100)}%`
-		end
 		body.BuildTip.Visible = miners and not compact
 		body.AttackTip.Visible = own and kind == "Unit" and not touch
 
 		local unitCmds = own and kind == "Unit"
-		for name, button in commandButtons do
-			button.Visible = if name == "Ungarrison" then holds else unitCmds
+		for _, button in commandButtons do
+			button.Visible = unitCmds
 		end
-		commands.UngarrisonButton.Caption.Text = `EMPTY ({garrison or 0})`
-		commands.Visible = unitCmds or holds
-		body.UpgradeButton.Visible = upgrade ~= nil
-		if upgrade then
-			body.UpgradeButton.Caption.Text = upgrade.label
-			showCost(body.UpgradeButton.Cost, upgrade.gold, upgrade.mana)
-			Theme.setState(body.UpgradeButton, if upgradeBlock(upgrade) then "Disabled" else "Normal")
-		end
-		body.CancelButton.Visible = refund ~= nil
-		if refund then
-			showCost(body.CancelButton.Cost, refund, 0)
-			body.CancelButton.Cost.Gold.Label.TextColor3 = C.Gold -- money back, never "too dear"
-		end
+		commands.Visible = unitCmds
 	end
 
-	---- Top bar: keeps, clock, idle miners ----
+	---- Top bar: Statues, the Heart, clock, idle miners ----
 
 	local function idleMiners(): { number }
 		local ids = {}
@@ -741,23 +1072,106 @@ function Hud.start()
 		return ids
 	end
 
-	local function keepHealth(folder: Instance, bar: Bar)
-		local keep = findEntity(num(folder, "KeepId"))
-		local maxHp = if keep then num(keep, "MaxHP") else 0
-		bar.Fill.Size = UDim2.fromScale(if keep and maxHp > 0 then math.clamp(num(keep, "HP") / maxHp, 0, 1) else 0, 1)
+	local function statueBar(folder: Instance, statueBar: StatueBar)
+		local hp, maxHp = num(folder, "StatueHP"), num(folder, "StatueMaxHP")
+		statueBar.Fill.Size = UDim2.fromScale(if maxHp > 0 then math.clamp(hp / maxHp, 0, 1) else 0, 1)
+		statueBar.HpText.Text = if maxHp > 0 then `{math.ceil(hp)} / {maxHp}` else ""
+	end
+
+	-- Ring, tint and text for the Heart: who leads and how far, or who holds it and what it pays.
+	local function refreshHeart()
+		local owner, claimant, progress = num(matchState, "HeartOwner"), num(matchState, "HeartClaimant"), num(matchState, "HeartProgress")
+		local who = if owner == teamId then "you" else "the enemy"
+		local text, color = "Unclaimed", C.Secondary
+		if owner ~= 0 then
+			text, color = `Held by {if spectator then `team {owner}` else who}  {Descriptions.HeartBonus}`, C.Team[owner] or C.Title
+			progress = 1
+		elseif claimant ~= 0 then
+			text, color = `{if spectator then `Team {claimant}` elseif claimant == teamId then "You" else "Enemy"} claiming {math.floor(progress * 100)}%`, C.Team[claimant] or C.Title
+		else
+			progress = 0
+		end
+		Radial.tint(heart.Ring.Progress, color, 0)
+		Radial.set(heart.Ring.Progress, 1 - progress)
+		heart.State.Text = text
+		heart.State.TextColor3 = if owner ~= 0 then C.Title else C.Body
+		-- held: the rim shimmers (a looping gradient turn); otherwise it rests
+		if owner ~= 0 and not heartTween then
+			local t = TweenService:Create(heart.Ring.Edge.Shimmer, TweenInfo.new(2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 })
+			heartTween = t
+			t:Play()
+		elseif owner == 0 and heartTween then
+			heartTween:Cancel()
+			heartTween = nil
+			heart.Ring.Edge.Shimmer.Rotation = 0
+		end
 	end
 
 	local function refreshTop()
-		keepHealth(team, topBar.Keeps.Own)
-		keepHealth(enemy, topBar.Keeps.Enemy)
+		statueBar(team, topBar.Statues.Own)
+		statueBar(enemy, topBar.Statues.Enemy)
+		refreshHeart()
 		if matchState:GetAttribute("Winner") == nil then
 			local start = matchState:GetAttribute("StartTime")
 			local elapsed = math.floor(math.max(0, if typeof(start) == "number" then Workspace:GetServerTimeNow() - start else os.clock() - started))
 			topBar.Clock.Text = string.format("%d:%02d", elapsed // 60, elapsed % 60)
 		end
 		local idle = #idleMiners()
-		topBar.IdleButton.Caption.Text = `IDLE MINERS  {idle}`
+		local badge = topBar.IdleButton.Badge
+		badge.Text = tostring(idle)
+		badge.Visible = idle > 0
+		if idle > 0 and not beatTween then
+			beatTween = Fx.beat(badge.Beat, 0.18)
+		elseif idle == 0 and beatTween then
+			beatTween:Cancel()
+			beatTween = nil
+			badge.Beat.Scale = 1
+		end
 		Theme.setState(topBar.IdleButton, if idle > 0 then "Normal" else "Disabled")
+	end
+
+	local function refreshTeam()
+		readQueue()
+		for key, stat in stats do
+			local value, target = stat.Value, attr(key)
+			local before = value:GetAttribute("Target")
+			if before ~= target then
+				value:SetAttribute("Target", target)
+				if typeof(before) == "number" and key ~= "Pop" then
+					local delta = target - before
+					if math.abs(delta) >= 5 then -- a delivery or a purchase, not the 1/s trickle: pulse and float the change
+						stat.Label.TextSize = NUMBER_SIZE
+						TweenService:Create(stat.Label, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { TextSize = NUMBER_SIZE + 8 }):Play()
+						Fx.delta(stat.Delta, `{if delta > 0 then "+" else "-"}{math.abs(delta)}`, if delta < 0 then C.Bad elseif key == "Mana" then C.Mana else C.Gold)
+					end
+				end
+				TweenService:Create(value, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = target }):Play()
+			end
+		end
+		showNumbers()
+		refreshHint()
+		if spectator then
+			return
+		end
+		refreshSlots()
+		queueBar.Visible = #queued > 0
+		for i, slot in queueSlots do
+			local id = queued[i]
+			slot.Visible = id ~= nil
+			if id then
+				slot.NameLabel.Visible = not setIcon(slot.Icon, "icon_unit_" .. id)
+				slot.NameLabel.Text = string.upper(string.sub(Defs.Units[id].name, 1, 2))
+			end
+			if i > 1 then
+				slot.Cooldown.Visible, slot.Seconds.Visible = false, false
+			end
+		end
+		for stance, button in stanceButtons do
+			Theme.setState(button, if team:GetAttribute("Stance") == stance then "Active" else "Normal")
+		end
+		if Selection.ids[1] and #Selection.ids == 1 then
+			refreshSelection() -- the info panel shows queue, upgrade price, garrison
+		end
 	end
 
 	---- Minimap ----
@@ -859,18 +1273,20 @@ function Hud.start()
 			return
 		end
 		local won = winner == teamId
-		banner.Header.Text = Theme.spaced(if spectator then `Team {winner} wins` elseif won then "The enemy keep has fallen" else "Your keep has fallen")
+		local statue = Descriptions.Statue.title
+		banner.Header.Text = Theme.spaced(if spectator then `Team {winner} wins` elseif won then `The enemy {statue} has fallen` else `Your {statue} has fallen`)
 		banner.Title.Text = Theme.spaced(if spectator then "Match over" elseif won then "Victory" else "Defeat")
 		banner.Title.TextColor3 = if won or spectator then C.Title else C.Bad
 		banner.Visible = true
+		setPanel(nil)
 	end
 
 	---- Layout: one tree, scaled as a whole, arranged for desktop or compact screens ----
 
-	-- Bottom-left: train bar with the build strip above it, then the "?" pill and the queue. Bottom
-	-- centre: the stance tray (the Powers gui sits above it). Bottom-right: the minimap with the
-	-- selection panel standing on it. Compact (narrow or phone): the stance tray takes the bottom-right
-	-- corner, the minimap goes top-right, the top bar slides left and the slot bars shrink to fit.
+	-- Bottom-left: control groups, the "?" pill and the queue above them. Bottom-centre: the dock (panel
+	-- tabs + stances) with the Z / X / C panel standing on it. Bottom-right: the minimap with the
+	-- selection / info panel standing on it. Compact (phones): the minimap goes top-right with the
+	-- selection panel under it, the top bar slides left, and the dock shrinks to fit beside the groups.
 	local function applyLayout()
 		-- The safe area we draw in; the camera's viewport until the gui has been measured.
 		local cam = Workspace.CurrentCamera
@@ -881,33 +1297,34 @@ function Hud.start()
 		main.Size = UDim2.fromScale(1 / g, 1 / g)
 		local width, height = screen.X / g, screen.Y / g
 
-		local trainW, buildW = #roster * (SLOT_W + GAP) + 24, #Defs.BuildOrder * (SLOT_W + GAP) + 24 -- unscaled
-		compact = width < trainW + 532 + SEL_W + 4 * MARGIN
-		local stanceW, armyW = if compact then 100 else 112, if compact then 100 else 136
-		local trayW = 3 * (stanceW + GAP) + armyW + 2 * GAP
-		-- Compact slot bars shrink until they clear the tray and leave half the height to the battlefield.
-		local k = if compact then math.clamp(math.min((width - trayW - 3 * MARGIN) / trainW, (height / 4 - MARGIN) / (PANEL_H + PLATE)), 0.6, 1) else 1
-		local barH = (PANEL_H + PLATE) * k
-		local columnH = 2 * (MARGIN + barH)
-		local leftEnd = if spectator then 0 else MARGIN + trainW * k
-
-		trainBar.Scale.Scale, buildBar.Scale.Scale = k, k
-		trainBar.Size, buildBar.Size = UDim2.fromOffset(trainW, PANEL_H), UDim2.fromOffset(buildW, PANEL_H)
-		trainBar.Position = UDim2.new(0, MARGIN, 1, -MARGIN)
-		buildBar.Position = UDim2.new(0, MARGIN, 1, -(2 * MARGIN + barH))
-		for _, button in stanceButtons do
-			button.Size = UDim2.new(0, stanceW, 1, 0)
+		compact = width < GROUPS_W + DOCK_W + SEL_W + 6 * MARGIN
+		local kg = if compact then 0.8 else 1 -- groups strip scale
+		local groupsEnd = if spectator then 0 else MARGIN + GROUPS_W * kg
+		-- The dock shrinks until it clears the groups strip (and, on desktop, the right-hand column).
+		local rightRoom = if compact then 0 else SEL_W + 2 * MARGIN
+		local k = if compact then math.clamp((width - groupsEnd - rightRoom - 2 * MARGIN) / DOCK_W, 0.55, 1) else 1
+		local dockW = DOCK_W * k
+		local cx = math.clamp(width / 2, groupsEnd + MARGIN + dockW / 2, math.max(groupsEnd + MARGIN + dockW / 2, width - rightRoom - dockW / 2))
+		panelRest = k
+		dock.Scale.Scale = k
+		dock.Position = UDim2.new(0, cx, 1, -MARGIN)
+		panelHome = UDim2.new(0, cx, 1, -(MARGIN + BOT_H * k) + 16)
+		if panelKind then
+			panelGroup.Position = panelHome
+			panelGroup.Open.Scale = k
 		end
-		stanceBar.SelectArmyButton.Size = UDim2.new(0, armyW, 1, 0)
-		stanceBar.Position = if compact then UDim2.new(1, -(MARGIN + trayW), 1, -MARGIN) else UDim2.new(0, math.max(width / 2 - trayW / 2, leftEnd + MARGIN), 1, -MARGIN)
-		local mapW = if compact then 300 else SEL_W
+		groupsBar.Scale.Scale = kg
+		local columnH = 2 * MARGIN + BOT_H * kg -- groups strip and the gap above it
+		local mapW = if compact then 300 else MAP_W
 		local mapH = mapHeight(mapW)
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 		minimap.Position = if compact then UDim2.new(1, -MARGIN, 0, MARGIN) else UDim2.new(1, -MARGIN, 1, -MARGIN)
-		selection.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
-		selection.Position = if compact then UDim2.new(1, -MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, -MARGIN, 1, -(mapH + 2 * MARGIN))
-		selectionRoom = if compact then height - (3 * MARGIN + mapH) - (TRAY_H + 2 * MARGIN) else math.huge
+		for _, panel in { selection :: GuiObject, infoPanel :: GuiObject } do
+			panel.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
+			panel.Position = if compact then UDim2.new(1, -MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, -MARGIN, 1, -(mapH + 2 * MARGIN))
+		end
+		selectionRoom = if compact then height - (3 * MARGIN + mapH) - (BOT_H * k + 2 * MARGIN) else math.huge
 		local topScale = if compact then math.min(1, (width - mapW - 3 * MARGIN) / TOP_W) else 1
 		topBar.Scale.Scale = topScale
 		topBar.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
@@ -919,64 +1336,36 @@ function Hud.start()
 		-- Keyboard help is pointless on touch.
 		controlsButton.Visible = not touch and not spectator
 		controlsCard.Visible = controlsOpen and not touch and not spectator
-		controlsButton.Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN + (QUEUE_H - PILL_H) / 2))
-		queueBar.Position = UDim2.new(0, if touch then MARGIN else 2 * MARGIN + PILL_W, 1, -(columnH + MARGIN))
-		controlsCard.Position = UDim2.new(0, MARGIN, 1, -(columnH + 2 * MARGIN + QUEUE_H))
-		body.BuildTip.Text = if touch then "BUILD: use the build strip" else "BUILD: Z / X / C / V or the build strip"
+		controlsButton.Position = UDim2.new(0, MARGIN, 1, -(columnH + (QUEUE_H - PILL_H) / 2))
+		queueBar.Position = UDim2.new(0, if touch then MARGIN else 2 * MARGIN + PILL_W, 1, -columnH)
+		controlsCard.Position = UDim2.new(0, MARGIN, 1, -(columnH + MARGIN + QUEUE_H))
+		body.BuildTip.Text = if touch then "BUILD: open the Building tab" else `BUILD: {keyText("PanelBuilding")}`
+		body.AttackTip.Text = `ATTACK-MOVE: {keyText("AttackMove")}, then click`
 		for _, button in keyed do
 			button.Key.Visible = not touch -- no keyboard on touch
 		end
-		for _, slots in { trainSlots, buildSlots } do
-			for _, slot in slots do
-				slot.Hotkey.Visible = not touch
-			end
+		for _, slot in panelSlots do
+			slot.Hotkey.Visible = not touch
 		end
 		refreshTeam()
 	end
 
-	-- Compact: the selection card shrinks when its content is taller than the gap between minimap and stance tray.
-	selection:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		local scale = selection:FindFirstChild("Scale") -- baked after the first art pass: a place not re-baked yet has none
-		if not scale or not scale:IsA("UIScale") then
-			return
-		end
-		local natural = selection.AbsoluteSize.Y / (main.Scale.Scale * scale.Scale)
-		local fit = math.clamp(selectionRoom / math.max(natural, 1), 0.6, 1)
-		if math.abs(fit - scale.Scale) > 0.01 then
-			scale.Scale = fit
-		end
-	end)
+	-- Compact: a tall selection / info card shrinks when its content is taller than the gap between minimap and dock.
+	for _, panel in { selection :: GuiObject, infoPanel :: GuiObject } do
+		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			local scale = panel:FindFirstChild("Scale")
+			if not scale or not scale:IsA("UIScale") then
+				return
+			end
+			local natural = panel.AbsoluteSize.Y / (main.Scale.Scale * scale.Scale)
+			local fit = math.clamp(selectionRoom / math.max(natural, 1), 0.6, 1)
+			if math.abs(fit - scale.Scale) > 0.01 then
+				scale.Scale = fit
+			end
+		end)
+	end
 
 	---- Wiring ----
-
-	-- The baked slots of a bar, in order.
-	local function slotsOf(bar: SlotBar): { Slot }
-		local slots: { Slot } = {}
-		for _, child in bar.Slots:GetChildren() do
-			if child:IsA("ImageButton") then
-				table.insert(slots, as(child))
-			end
-		end
-		table.sort(slots, function(a: Slot, b: Slot)
-			return a.LayoutOrder < b.LayoutOrder
-		end)
-		return slots
-	end
-
-	-- Fills a baked slot: picture when the art exists, else the name.
-	local function setSlot(slot: Slot, iconKey: string, name: string, hotkey: string, onClick: () -> ())
-		slot.NameLabel.Text = string.upper(name)
-		slot.NameLabel.Visible = not setIcon(slot.Icon, iconKey)
-		slot.Hotkey.Text = hotkey
-		slot.Visible = true
-		click(slot, onClick)
-		slot.MouseEnter:Connect(function() -- hover glow; press shading is AutoButtonColor
-			slot.Hover.Visible = slot:GetAttribute("State") ~= "Disabled"
-		end)
-		slot.MouseLeave:Connect(function()
-			slot.Hover.Visible = false
-		end)
-	end
 
 	local function toggleControls()
 		autoCollapse = false -- the player has taken charge of it
@@ -1015,64 +1404,74 @@ function Hud.start()
 		send({ type = "Stance", stance = stance })
 	end
 
+	local ctx: Ctx.Ctx = {
+		gui = gui, main = main, templates = templates, player = player, teamId = teamId, team = team, enemy = enemy,
+		units = folders.Unit, structures = folders.Structure,
+		send = send, toast = toast, tip = tip, click = click, setIcon = setIcon, showCost = showCost, findEntity = findEntity,
+		attr = attr, queue = queue, cancelTrain = cancelTrain, touch = function()
+			return touch
+		end,
+	}
+	info = Info.start(ctx)
+
 	for key, stat in stats do
 		tip(stat, function()
 			return Descriptions.Resources[key]
 		end)
 	end
-	tip(topBar.Keeps, function()
+	tip(topBar.Statues, function()
 		return Descriptions.Keeps
+	end)
+	tip(heart, function()
+		return Descriptions.Heart
 	end)
 	tip(map, function()
 		return Descriptions.Minimap
 	end)
-	for _, slot in slotsOf(trainBar) do
-		slot.Visible = false -- until the roster claims it below
+
+	-- Key tabs show the keymap, so a rebinding in Config/Keys is one edit.
+	for _, d in gui:GetDescendants() do
+		local bind = d:GetAttribute("Bind")
+		local tab = if typeof(bind) == "string" then d:FindFirstChild("Key") else nil
+		if tab and tab:IsA("TextLabel") and typeof(bind) == "string" then
+			tab.Text = keyText(bind)
+		end
 	end
 
+	local refreshGroups: () -> () = function() end
+	local refreshBillboard: () -> () = function() end
 	if spectator then
-		local hidden: { GuiObject } = { trainBar, buildBar, queueBar, stanceBar, selection, hintRow, toastFrame, topBar.IdleButton }
+		local hidden: { GuiObject } = { dock, panelGroup, groupsBar, queueBar, selection, infoPanel, hintRow, toastFrame, topBar.IdleButton }
 		for _, frame in hidden do
 			frame.Visible = false
 		end
 	else
-		local baked = slotsOf(trainBar)
-		for i, id in roster do
-			local slot, def = baked[i], Defs.Units[id]
-			if not slot then
-				warn(`[Hud] no baked train slot for {id}: re-run tools/studio/bake_hud.luau`)
-				continue
-			end
-			trainSlots[id] = slot
-			setSlot(slot, "icon_unit_" .. id, def.name, tostring(def.hotkey or i), function()
-				train(id)
-			end)
-			slot.MouseButton2Click:Connect(function() -- right-click: take the last one of these out of the queue
-				local queued = queue()
-				for index = #queued, 1, -1 do
-					if queued[index] == id then
-						cancelTrain(index)
-						break
-					end
-				end
+		for i = 1, 6 do
+			local slot: Slot = as(panelCard.Slots:FindFirstChild("Slot" .. i) :: Instance)
+			panelSlots[i] = slot
+			click(slot, function()
+				activate(i)
 			end)
 			tip(slot, function()
-				return because(Descriptions.unit(id), trainBlock(def))
+				return slotTip(i)
 			end)
 		end
-		baked = slotsOf(buildBar)
-		for i, id in Defs.BuildOrder do
-			local slot = baked[i]
-			if not slot then
-				warn(`[Hud] no baked build slot for {id}: re-run tools/studio/bake_hud.luau`)
-				continue
-			end
-			buildSlots[id] = slot
-			setSlot(slot, "icon_structure_" .. id, Defs.Structures[id].name, BUILD_KEYS[i] or "", function()
-				pickBuild(id)
+		for i = 1, 6 do
+			local slot: UpSlot = as(panelCard.Upgrades:FindFirstChild("Up" .. i) :: Instance)
+			upSlots[i] = slot
+			click(slot, function()
+				activateUpgrade(i)
 			end)
 			tip(slot, function()
-				return because(Descriptions.structure(id, BUILD_KEYS[i]), buildBlock(id))
+				return upgradeTip(i)
+			end)
+		end
+		for kind, tab in tabs do
+			click(tab, function()
+				togglePanel(kind)
+			end)
+			tip(tab, function()
+				return { title = `{PANELS[kind].title} panel`, text = `Press {keyText(PANELS[kind].bind)} to open or close. Then press 1-6 or click a slot.\nEsc or right-click closes it.` }
 			end)
 		end
 		for i = 1, Game.MaxQueue do
@@ -1081,9 +1480,6 @@ function Hud.start()
 				local slot: QueueSlot = as(child)
 				queueSlots[i] = slot
 				click(slot, function()
-					cancelTrain(i)
-				end)
-				slot.MouseButton2Click:Connect(function()
 					cancelTrain(i)
 				end)
 				tip(slot, function()
@@ -1101,31 +1497,12 @@ function Hud.start()
 		end
 		for name, button in commandButtons do
 			click(button, function()
-				if name == "Ungarrison" then -- the selected keep or tower
-					local part = ownStructure()
-					if part then
-						send({ type = name, structureId = part:GetAttribute("EntityId") })
-					end
-				else -- Stop / Hold / Formation / Disperse / Garrison (into the keep)
-					send({ type = name, unitIds = Selection.ids, structureId = if name == "Garrison" then team:GetAttribute("KeepId") else nil })
-				end
+				send({ type = name, unitIds = Selection.ids, structureId = if name == "Garrison" then team:GetAttribute("KeepId") else nil })
 			end)
 			tip(button, function()
 				return Descriptions.Commands[name]
 			end)
 		end
-		click(body.UpgradeButton, tryUpgrade)
-		tip(body.UpgradeButton, function()
-			local part = ownStructure()
-			local upgrade = upgradeFor(part)
-			local typeId = if part then str(part, "TypeId") else ""
-			local def = Defs.Structures[typeId]
-			return because(if def and def.upgradeTo then Descriptions.upgrade(typeId) else Descriptions.KeepUpgrade, if upgrade then upgradeBlock(upgrade) else nil)
-		end)
-		click(body.CancelButton, cancelBuild)
-		tip(body.CancelButton, function()
-			return Descriptions.CancelBuild
-		end)
 		click(topBar.IdleButton, function()
 			Selection.set(idleMiners())
 		end)
@@ -1134,8 +1511,8 @@ function Hud.start()
 		end)
 		controlsCard.Note.Text = Descriptions.KeysNote
 		task.delay(20, collapseControls)
-		click(stanceBar.SelectArmyButton, selectArmy)
-		tip(stanceBar.SelectArmyButton, function()
+		click(dock.SelectArmyButton, selectArmy)
+		tip(dock.SelectArmyButton, function()
 			return Descriptions.Commands.SelectArmy
 		end)
 		click(controlsButton, toggleControls)
@@ -1148,7 +1525,10 @@ function Hud.start()
 			row.KeyLabel.Text, row.ActionLabel.Text = item[1], item[2]
 			row.Parent = controlsCard.Rows
 		end
+		refreshGroups = Groups.start(ctx)
+		refreshBillboard = Billboard.start(ctx)
 	end
+	Fx.wireAll(gui)
 
 	applyLayout()
 	refreshSelection()
@@ -1159,6 +1539,8 @@ function Hud.start()
 	team.AttributeChanged:Connect(refreshTeam)
 	Selection.Changed:Connect(refreshSelection)
 	BuildMode.Changed:Connect(refreshTeam)
+	PowerMode.Changed:Connect(refreshTeam)
+	InputContext.changed:Connect(refreshHint)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyLayout)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 	if Workspace.CurrentCamera then
@@ -1175,14 +1557,19 @@ function Hud.start()
 		if drag and (input == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
 			focusAt(input.Position)
 		end
+		if rmb and input.UserInputType == Enum.UserInputType.MouseMovement then
+			rmb.moved += input.Delta.Magnitude -- the pointer is locked while the camera rotates: count deltas
+		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton2 and #Selection.ids > 0 then
-			countOrder() -- a right click with a selection is, near enough, an order
-		end
-		if input.KeyCode == Enum.KeyCode.G and attackHeld then
-			attackHeld = false
-			refreshHint()
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			local r = rmb
+			rmb = nil
+			if r and r.open and os.clock() - r.time < RMB_TIME and r.moved < RMB_MOVE then
+				setPanel(nil) -- a short still right click closes the open panel, on release (the input controller skips it as an order)
+			elseif #Selection.ids > 0 then
+				countOrder() -- a right click with a selection is, near enough, an order
+			end
 		end
 		if input == tipInput then -- finger lifted: close a long-press tooltip, and swallow the click it would cause
 			tipInput = nil
@@ -1196,38 +1583,54 @@ function Hud.start()
 		end
 	end)
 
-	-- Hotkeys: digits train (def.hotkey), Z/X/C/V pick a structure, J/K/L set the stance, Escape
-	-- cancels placing, F1 toggles the controls card, U upgrades the selected post or keep. Never while
-	-- typing. R / H / F / G / Ctrl+A belong to the input controller (G only shows the hint here) and
-	-- Q / E / T to the powers.
-	-- The `processed` flag is ignored on purpose: other scripts in this place mark keys processed.
+	-- Hotkeys, all from Config/Keys and only in the contexts it lists: Z / X / C open a panel, the digits
+	-- are its slots, J / K / L set the stance, U upgrades, Backspace cancels the last queued unit or
+	-- build, F1 toggles the controls card, Esc closes the panel. Never while typing. R / H / F / G /
+	-- B / Ctrl+A / the groups belong to the input controller. The `processed` flag is ignored on
+	-- purpose: other scripts in this place mark keys processed.
 	UserInputService.InputBegan:Connect(function(input)
-		if spectator or input.UserInputType ~= Enum.UserInputType.Keyboard or UserInputService:GetFocusedTextBox() then
+		if spectator or UserInputService:GetFocusedTextBox() then
 			return
 		end
-		local key = input.KeyCode
-		local stance = STANCE_KEYS[key.Name]
-		if key == Enum.KeyCode.Escape then
-			BuildMode.set(nil)
-		elseif key == Enum.KeyCode.F1 then
-			toggleControls()
-		elseif key == Enum.KeyCode.U then
-			tryUpgrade()
-		elseif key == Enum.KeyCode.G then
-			attackHeld = #Selection.ids > 0
-			refreshHint()
-		elseif stance then
-			setStance(stance)
-		else
-			local digit = key.Value - Enum.KeyCode.Zero.Value
-			for i, id in roster do
-				if (Defs.Units[id].hotkey or i) == digit then
-					train(id)
-				end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			rmb = { time = os.clock(), moved = 0, open = panelKind ~= nil }
+			return
+		elseif input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		local name = input.KeyCode.Name
+		local ctx = InputContext.get()
+		local function hit(bind: string): boolean
+			local b = Keys.Bindings[bind]
+			return name == b.key and table.find(b.contexts, ctx) ~= nil
+		end
+		for _, kind in PANEL_ORDER do
+			if hit(PANELS[kind].bind) then
+				togglePanel(kind)
+				return
 			end
-			local buildType = Defs.BuildOrder[table.find(BUILD_KEYS, key.Name) or 0]
-			if buildType then
-				pickBuild(buildType)
+		end
+		if hit("Cancel") then
+			if ctx == "panel" then
+				setPanel(nil)
+			end
+		elseif hit("Help") then
+			toggleControls()
+		elseif hit("KeepUpgrade") then
+			info.tryUpgrade()
+		elseif hit("CancelLast") then
+			cancelLast()
+		elseif hit("Defend") then
+			setStance("Defend")
+		elseif hit("Advance") then
+			setStance("Advance")
+		elseif hit("Retreat") then
+			setStance("Retreat")
+		elseif ctx == "panel" and DIGITS[input.KeyCode] then
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
+				activateUpgrade(DIGITS[input.KeyCode])
+			else
+				activate(DIGITS[input.KeyCode])
 			end
 		end
 	end)
@@ -1258,10 +1661,13 @@ function Hud.start()
 		end
 	end)
 
-	RunService.PreRender:Connect(refreshView) -- four ray-plane hits: the camera box tracks the camera every frame
+	RunService.PreRender:Connect(function() -- four ray-plane hits: the camera box tracks the camera every frame
+		refreshView()
+		tickRadials()
+	end)
 
 	local beat = 0
-	while true do -- minimap dots at 15 Hz (pooled markers); the live numbers in the top bar and selection panel at 5 Hz
+	while true do -- minimap dots at 15 Hz (pooled markers); the live numbers and panels at 5 Hz
 		task.wait(1 / 15)
 		refreshMap()
 		beat += 1
@@ -1270,6 +1676,20 @@ function Hud.start()
 		end
 		refreshSelection()
 		refreshTop()
+		refreshSlots()
+		refreshGroups()
+		refreshBillboard()
+		sinceShine += 0.2
+		if sinceShine >= SHINE_EVERY then
+			sinceShine = 0
+			if panelKind then
+				for i, ok in affordable do
+					if ok then
+						task.delay((i - 1) * 0.12, Fx.shine, panelSlots[i])
+					end
+				end
+			end
+		end
 		if tipOwner and not shown(tipOwner) then -- its control was hidden under the pointer
 			hideTip()
 		end

@@ -49,8 +49,8 @@ end
 -- Sets a baked ImageButton's look. States: "Normal", "Active", "Disabled" (still clickable, so
 -- callers can explain why). Plain buttons swap their image and let HoverImage / PressedImage give
 -- hover and press feedback. Slots (attribute Kind = "Slot") keep one image: they and their child
--- "Icon" dim when disabled, their child "ActiveFrame" shows when active, and AutoButtonColor shades
--- the press. Child labels "Caption" / "NameLabel" follow the state's text colour.
+-- "Icon" dim when disabled and their child "ActiveFrame" shows when active (UI/Fx scales and
+-- glows them on hover and press). Child labels "Caption" / "NameLabel" follow the state's text colour.
 function Theme.setState(button: ImageButton, state: "Normal" | "Active" | "Disabled")
 	if button:GetAttribute("State") == state then
 		return
@@ -58,8 +58,7 @@ function Theme.setState(button: ImageButton, state: "Normal" | "Active" | "Disab
 	button:SetAttribute("State", state)
 	local tint = if state == "Disabled" then DIMMED else WHITE
 	if button:GetAttribute("Kind") == "Slot" then
-		button.ImageColor3 = tint
-		button.AutoButtonColor = state ~= "Disabled"
+		button.ImageColor3 = tint -- hover and press are UI/Fx tweens, not AutoButtonColor
 		local frame = button:FindFirstChild("ActiveFrame")
 		if frame and frame:IsA("GuiObject") then
 			frame.Visible = state == "Active"

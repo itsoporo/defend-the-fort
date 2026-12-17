@@ -13,6 +13,7 @@ local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Hits = require(script.Parent.Parent.Vfx.Hits)
 local Destruction = require(script.Parent.Parent.Vfx.Destruction)
 local Placement = require(script.Parent.Parent.Vfx.Placement)
+local StructureArchers = require(script.Parent.Parent.Render.StructureArchers)
 
 local MAX_ARROWS = 80 -- flying at once; extra volleys are not drawn
 local MAX_PER_VOLLEY = 12
@@ -70,7 +71,8 @@ end
 local function onProjectile(d: any)
 	local structures = Workspace:FindFirstChild("Structures")
 	local fromKeep = structures ~= nil and structures:FindFirstChild(tostring(d.from)) ~= nil
-	local from: Vector3 = d.fromPos + UP * (if fromKeep then 16 else 2)
+	local hands = if d.kind == "Arrow" then StructureArchers.volley(d.from, d.toPos) else nil -- archers on the structure loose the arrows
+	local from: Vector3 = if hands then hands[1] else d.fromPos + UP * (if fromKeep then 16 else 2)
 	local to: Vector3 = d.toPos + UP * 1.5
 	if not (Flipbook.visible(from) or Flipbook.visible(to)) then
 		return
@@ -97,7 +99,7 @@ local function onProjectile(d: any)
 		local spread = if n == 1 then Vector3.zero else Vector3.new(rng:NextNumber(-1.5, 1.5), 0, rng:NextNumber(-1.5, 1.5))
 		table.insert(arrows, {
 			part = table.remove(freeParts) or arrowPart(),
-			from = from + spread * 0.3,
+			from = if hands then hands[(n - 1) % #hands + 1] else from + spread * 0.3,
 			to = to + spread,
 			t0 = now,
 			time = math.max(d.time or 0.1, 0.05),

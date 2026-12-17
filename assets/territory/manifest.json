@@ -1,0 +1,313 @@
+{
+ "units": "studs",
+ "axes": "Roblox: +Y up. Walls face the lane on +Z. Origin = centre of the footprint on the ground (base at Y = 0).",
+ "notes": "center = bounding-box centre relative to the origin (= MeshPart position relative to the placement point). Vertex colours only: MeshPart.Color stays white (glow pieces may be tinted), no TextureID. glow pieces are Neon MeshParts that share the origin of their *_Stone / flame-bowl partner.",
+ "pieces": [
+  {
+   "name": "Wall_A",
+   "group": "wall",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    15.038,
+    13.987,
+    8.391
+   ],
+   "center": [
+    -0.169,
+    6.357,
+    -0.233
+   ],
+   "triangles": 466,
+   "colors": 29
+  },
+  {
+   "name": "Wall_B",
+   "group": "wall",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    15.501,
+    18.992,
+    8.048
+   ],
+   "center": [
+    -0.287,
+    8.854,
+    0.115
+   ],
+   "triangles": 466,
+   "colors": 29
+  },
+  {
+   "name": "Wall_C",
+   "group": "wall",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    16.01,
+    11.022,
+    8.833
+   ],
+   "center": [
+    0.821,
+    4.839,
+    -0.156
+   ],
+   "triangles": 582,
+   "colors": 30
+  },
+  {
+   "name": "Wall_D",
+   "group": "wall",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    15.591,
+    15.862,
+    7.827
+   ],
+   "center": [
+    0.066,
+    7.419,
+    0.039
+   ],
+   "triangles": 466,
+   "colors": 28
+  },
+  {
+   "name": "Wall_Corner",
+   "group": "wall",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    14.83,
+    18.525,
+    13.652
+   ],
+   "center": [
+    -0.165,
+    8.588,
+    -0.091
+   ],
+   "triangles": 650,
+   "colors": 31
+  },
+  {
+   "name": "Brush_A",
+   "group": "brush",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    7.395,
+    5.603,
+    7.091
+   ],
+   "center": [
+    0.651,
+    2.802,
+    0.302
+   ],
+   "triangles": 572,
+   "colors": 10
+  },
+  {
+   "name": "Brush_B",
+   "group": "brush",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    3.047,
+    4.177,
+    3.741
+   ],
+   "center": [
+    0.571,
+    2.088,
+    -0.277
+   ],
+   "triangles": 264,
+   "colors": 10
+  },
+  {
+   "name": "Brush_Tall",
+   "group": "brush",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    8.447,
+    7.994,
+    7.757
+   ],
+   "center": [
+    0.746,
+    3.997,
+    -0.153
+   ],
+   "triangles": 352,
+   "colors": 10
+  },
+  {
+   "name": "Brazier_Stone",
+   "group": "landmark",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    3.877,
+    3.7,
+    3.815
+   ],
+   "center": [
+    -0.128,
+    1.6,
+    -0.15
+   ],
+   "triangles": 218,
+   "colors": 19
+  },
+  {
+   "name": "Brazier_Flame",
+   "group": "landmark",
+   "material": "Neon",
+   "glow": true,
+   "size": [
+    1.919,
+    2.35,
+    1.654
+   ],
+   "center": [
+    0.091,
+    4.125,
+    0.029
+   ],
+   "triangles": 70,
+   "colors": 6
+  },
+  {
+   "name": "RuneStone_Stone",
+   "group": "landmark",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    4.221,
+    5.6,
+    2.751
+   ],
+   "center": [
+    -0.437,
+    2.5,
+    0.335
+   ],
+   "triangles": 76,
+   "colors": 15
+  },
+  {
+   "name": "RuneStone_Glow",
+   "group": "landmark",
+   "material": "Neon",
+   "glow": true,
+   "size": [
+    1.937,
+    2.697,
+    0.12
+   ],
+   "center": [
+    0.2,
+    2.451,
+    0.87
+   ],
+   "triangles": 72,
+   "colors": 4
+  },
+  {
+   "name": "Obelisk_Stone",
+   "group": "landmark",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    5.969,
+    11.55,
+    5.836
+   ],
+   "center": [
+    -0.021,
+    5.425,
+    0.045
+   ],
+   "triangles": 128,
+   "colors": 19
+  },
+  {
+   "name": "Obelisk_Glow",
+   "group": "landmark",
+   "material": "Neon",
+   "glow": true,
+   "size": [
+    2.0,
+    10.6,
+    2.0
+   ],
+   "center": [
+    0.0,
+    8.9,
+    0.0
+   ],
+   "triangles": 38,
+   "colors": 5
+  },
+  {
+   "name": "Tree_Round",
+   "group": "tree",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    10.597,
+    13.606,
+    9.458
+   ],
+   "center": [
+    -0.276,
+    6.803,
+    0.533
+   ],
+   "triangles": 144,
+   "colors": 18
+  },
+  {
+   "name": "Tree_Pine",
+   "group": "tree",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    10.562,
+    14.9,
+    12.051
+   ],
+   "center": [
+    -0.139,
+    7.45,
+    -0.085
+   ],
+   "triangles": 182,
+   "colors": 11
+  },
+  {
+   "name": "Tree_Twisted",
+   "group": "tree",
+   "material": "SmoothPlastic",
+   "glow": false,
+   "size": [
+    11.6,
+    11.876,
+    7.832
+   ],
+   "center": [
+    0.954,
+    5.938,
+    0.038
+   ],
+   "triangles": 132,
+   "colors": 17
+  }
+ ]
+}

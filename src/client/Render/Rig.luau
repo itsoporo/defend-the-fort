@@ -491,6 +491,9 @@ function Rig.play(rig: RigT, name: string?, speed: number): boolean
 	end
 	local track = if rig.clip then rig.tracks[rig.clip] else nil
 	if track then
+		if not track.IsPlaying then
+			track:Play(0.15) -- the rig was un-parented (garrisoned) and came back: its tracks stopped
+		end
 		track:AdjustSpeed(speed)
 		return true
 	end

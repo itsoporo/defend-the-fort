@@ -6,9 +6,17 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Game = require(ReplicatedStorage.Shared.Config.Game)
+local Keys = require(ReplicatedStorage.Shared.Config.Keys)
+local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local Defs = require(script.Parent.Defs)
 
 local Descriptions = {}
+
+-- A Config/Keys binding as it reads on a key tab ("Z", "Ctrl+A", "Esc"): copy never hard-codes a key.
+local function K(bind: string): string
+	local b = Keys.Bindings[bind]
+	return (if (b :: any).ctrl then "Ctrl+" else "") .. (if b.key == "Escape" then "Esc" else b.key)
+end
 
 export type Entry = { title: string, text: string, icon: string?, role: string?, gold: number?, mana: number?, per: string? }
 
@@ -88,7 +96,8 @@ local function cost(gold: number, mana: number?): string
 	return text
 end
 
-function Descriptions.unit(unitType: string): Entry
+-- `slot`: the digit that trains it in the open Unit panel.
+function Descriptions.unit(unitType: string, slot: number?): Entry
 	local def = Defs.Units[unitType]
 	local lines = { ROLE_TEXT[def.role] or def.role }
 	if TWIST[unitType] then
@@ -109,7 +118,7 @@ function Descriptions.unit(unitType: string): Entry
 		table.insert(lines, `HP {def.hp}   Damage {def.damage}   Range {def.range}   Speed {def.speed}`)
 	end
 	table.insert(lines, `Cost {cost(def.gold, def.mana)}, {def.pop} population. Trains in {def.trainTime} s.`)
-	table.insert(lines, `Hotkey {def.hotkey}`)
+	table.insert(lines, `Press {K("PanelUnit")}, then {slot or def.hotkey}`)
 	local role = `{ROLE_TITLE[def.role] or def.role} \u{B7} {def.pop} population{if (def.tier or 1) > 1 then ` \u{B7} keep tier {def.tier}` else ""}`
 	return { title = def.name, text = table.concat(lines, "\n"), icon = "icon_unit_" .. unitType, role = role, gold = def.gold, mana = def.mana }
 end
@@ -163,13 +172,14 @@ local function structureLines(structureType: string): { string }
 	return lines
 end
 
-function Descriptions.structure(structureType: string, hotkey: string?): Entry
+-- `slot`: the digit that picks it in the open Building panel.
+function Descriptions.structure(structureType: string, slot: number?): Entry
 	local lines = structureLines(structureType)
 	if not S[structureType].from then
 		table.insert(lines, `Needs a miner. Not allowed within {Game.BuildExclusion} studs of the enemy keep.`)
 	end
-	if hotkey and hotkey ~= "" then
-		table.insert(lines, `Hotkey {hotkey}`)
+	if slot then
+		table.insert(lines, `Press {K("PanelBuilding")}, then {slot}`)
 	end
 	local def = S[structureType]
 	return { title = def.name, text = table.concat(lines, "\n"), icon = "icon_structure_" .. structureType, role = "Structure", gold = def.goldPerStud or def.gold, per = if def.goldPerStud then "/stud" else nil }
@@ -180,33 +190,59 @@ function Descriptions.upgrade(structureType: string): Entry
 	local to = S[structureType].upgradeTo :: string
 	local lines = structureLines(to)
 	table.insert(lines, "Walls stay attached while it rises.")
-	table.insert(lines, "Hotkey U")
+	table.insert(lines, `Hotkey {K("KeepUpgrade")}`)
 	return { title = `Upgrade to {S[to].name}`, text = table.concat(lines, "\n"), icon = "icon_structure_" .. to, role = "Upgrade", gold = S[to].gold }
 end
 
-Descriptions.KeepUpgrade = { title = "Upgrade keep", text = "Raises your keep a tier: more population, a tougher keep with more arrows, and the units that need that tier.\nIt keeps fighting and training meanwhile.\nHotkey U" } :: Entry
+Descriptions.KeepUpgrade = { title = "Upgrade keep", text = "Raises your keep a tier: more population, a tougher keep with more arrows, and the units that need that tier.\nIt keeps fighting and training meanwhile.\nHotkey " .. K("KeepUpgrade") } :: Entry
 Descriptions.CancelBuild = { title = "Cancel build", text = "Tears down this unfinished structure and refunds the part of its price not yet built: all of it if no work has been done." } :: Entry
 Descriptions.IdleMiners = { title = "Idle miners", text = "Selects every miner of yours with nothing to do.\nThen right-click a crystal to mine, or pick a structure to build." } :: Entry
 Descriptions.Keeps = { title = "Statues", text = "Health of your Statue and the enemy's. Break theirs to win; lose yours and the match is over.\nThe keep is only your production base: losing it stops training but does not end the match." } :: Entry
+-- Castle yard (Config.Upgrades). `Descriptions.Buildings[typeId]`: the Forge / Fletcher / Armory / MasonYard panel title and
+-- blurb. `Descriptions.castleUpgrade(id, tier)`: the tooltip of an upgrade button, tier = the tier it would buy next
+-- (nil / past the last = fully upgraded). Each carries gold / mana / time so the HUD can draw the price.
+Descriptions.Buildings = {} :: { [string]: Entry }
+for id, b in Upgrades.Buildings do
+	Descriptions.Buildings[id] = { title = b.name, text = `{b.text}\nSelect it to buy upgrades. One research at a time.`, icon = "icon_structure_" .. id, role = "Castle building" }
+end
+
+function Descriptions.castleUpgrade(id: string, tier: number?): Entry
+	local def = Upgrades.Defs[id]
+	local lines = { def.text }
+	for i = 1, #def.tiers do
+		local mark = if tier and i < tier then "[x]" elseif i == tier then ">" else "   "
+		table.insert(lines, `{mark} {i}: {Upgrades.tierText(def, i)}`)
+	end
+	local t = if tier then def.tiers[tier] else nil
+	if not t then
+		return { title = def.name, text = def.text .. "\nFully upgraded.", icon = def.icon, role = "Castle upgrade" }
+	end
+	table.insert(lines, `Takes {t.time} s.` .. (if t.keepTier > 1 then ` Needs the {Game.KeepTiers[t.keepTier].name}.` else ""))
+	return { title = `{def.name} {({ "I", "II", "III" })[tier :: number]}`, text = table.concat(lines, "\n"), icon = def.icon, role = "Castle upgrade", gold = t.gold, mana = if t.mana > 0 then t.mana else nil }
+end
+Descriptions.CancelUpgrade = { title = "Cancel research", text = "Stops this research and returns its whole price." } :: Entry
+
 Descriptions.Statue = { title = "Hero Statue", text = `Your side's monument, {Game.Statue.hp} HP, standing before the keep. Defend it: the match ends when it falls.\nBreak the enemy's to win.` } :: Entry
 Descriptions.Heart = { title = "The Heart", text = `Hold more fighters than the enemy within {Game.Heart.radius} studs of the centre for {Game.Heart.holdTime} s to claim it.\nThe holder earns +{math.round((Game.Heart.goldMult - 1) * 100)}% passive gold, +{Game.Heart.manaPerSec} mana a second and deals +{math.round((Game.Heart.damageMult - 1) * 100)}% damage there.` } :: Entry
-Descriptions.Queue = { title = "Queued unit", text = "Click to cancel it. The full price and its population come back." } :: Entry
+-- Short form of the Heart's reward for the top bar.
+Descriptions.HeartBonus = `+{math.round((Game.Heart.goldMult - 1) * 100)}% gold`
+Descriptions.Queue = { title = "Queued unit", text = `Click to cancel it, or press {K("CancelLast")} to cancel the latest. The full price and its population come back.` } :: Entry
 
 -- Defend / Advance / Retreat (and Hold) always command the WHOLE army, not the selection.
 Descriptions.Stances = {
-	Defend = { title = "Defend", text = "The army rallies in front of your keep and fights whatever comes to it.\nUse it to regroup and hold while your economy grows.\nHotkey J" },
-	Advance = { title = "Advance", text = "The whole army attack-moves down the lane to the enemy Statue, fighting everything on the way.\nHotkey K" },
-	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep (it holds {Game.Keep.capacity}); the rest wait before it. Units heal inside and archers shoot from it.\nHotkey L` },
+	Defend = { title = "Defend", text = `The army rallies in front of your keep and fights whatever comes to it.\nUse it to regroup and hold while your economy grows.\nHotkey {K("Defend")}` },
+	Advance = { title = "Advance", text = `The whole army attack-moves down the lane to the enemy Statue, fighting everything on the way.\nHotkey {K("Advance")}` },
+	Retreat = { title = "Retreat", text = `Everyone falls back and garrisons inside the keep (it holds {Game.Keep.capacity}); the rest wait before it. Units heal inside and archers shoot from it.\nHotkey {K("Retreat")}` },
 } :: { [string]: Entry }
 
 Descriptions.Commands = {
-	Stop = { title = "Stop", text = "Selected units drop their orders and stand where they are.\nHotkey R" },
-	Hold = { title = "Hold ground", text = "Selected units stay put: they attack anything in range but never chase.\nHotkey H" },
-	Formation = { title = "Form ranks", text = "Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHotkey F (forms at the pointer). Hold F and press Q / E for fewer / more units per rank.\nB spreads the selection out (press again to spread further)." },
-	Disperse = { title = "Disperse", text = "Selected units spread out from their centre, keeping their arrangement: less splash damage taken.\nPress again to spread further.\nHotkey B" },
+	Stop = { title = "Stop", text = `Selected units drop their orders and stand where they are.\nHotkey {K("Stop")}` },
+	Hold = { title = "Hold ground", text = `Selected units stay put: they attack anything in range but never chase.\nHotkey {K("Hold")}` },
+	Formation = { title = "Form ranks", text = `Selected units line up facing the enemy and hold: shields and blades in front, archers behind.\nHold {K("Formation")} (forms at the pointer) and press {K("FormationPrev")} / {K("FormationNext")} for another formation. {K("Disperse")} spreads the selection out.` },
+	Disperse = { title = "Disperse", text = `Selected units spread out from their centre, keeping their arrangement: less splash damage taken.\nPress again to spread further.\nHotkey {K("Disperse")}` },
 	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside ({math.round(Game.GarrisonHeal.Keep * 100)}% of max HP a second) and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
 	Ungarrison = { title = "Empty", text = "Everyone inside comes out." },
-	SelectArmy = { title = "Select army", text = "Selects every fighting unit you own. Miners are left alone.\nHotkey Ctrl+A" },
+	SelectArmy = { title = "Select army", text = `Selects every fighting unit you own. Miners are left alone.\nHotkey {K("SelectAll")}` },
 } :: { [string]: Entry }
 
 Descriptions.Resources = {
@@ -216,30 +252,31 @@ Descriptions.Resources = {
 } :: { [string]: Entry }
 
 Descriptions.Minimap = { title = "Map", text = "The whole lane. Dots are units, squares are structures, diamonds are crystals.\nClick or drag to travel there." } :: Entry
-Descriptions.Controls = { title = "Controls", text = "Show or hide the key list.\nHotkey F1" } :: Entry
+Descriptions.Controls = { title = "Controls", text = `Show or hide the key list.\nHotkey {K("Help")}` } :: Entry
 
--- The key map, in the order the controls card lists it.
+-- The key map, in the order the controls card lists it (every key read from Config/Keys).
 Descriptions.Keys = {
 	{ "LMB", "Select" },
 	{ "Drag", "Box-select" },
 	{ "Ctrl+LMB", "Add / remove" },
-	{ "Ctrl+A", "Whole army" },
+	{ K("SelectAll"), "Whole army" },
 	{ "RMB", "Order (drag: rotate camera)" },
-	{ "G+click", "Attack-move" },
-	{ "R", "Stop" },
-	{ "H", "Hold ground" },
-	{ "F", "Form ranks (hold: Q / E per rank)" },
-	{ "B", "Disperse" },
-	{ "1-6", "Train" },
-	{ "Z X C V", "Build" },
-	{ "U", "Upgrade post / keep" },
-	{ "J K L", "Defend / Advance / Retreat" },
-	{ "Q E T", "Overseer powers" },
-	{ "Esc", "Cancel" },
-	{ "F1", "Hide this card" },
+	{ K("AttackMove"), "Attack-move (then click)" },
+	{ K("Stop"), "Stop" },
+	{ K("Hold"), "Hold ground" },
+	{ K("Formation"), `Form ranks (hold: {K("FormationPrev")} / {K("FormationNext")} shape)` },
+	{ K("Disperse"), "Disperse" },
+	{ "1-5", "Control groups (Ctrl+N saves)" },
+	{ `{K("PanelUnit")} {K("PanelBuilding")} {K("PanelSpell")}`, "Unit / Building / Spell panel" },
+	{ "1-6", "Slot of the open panel" },
+	{ K("CancelLast"), "Cancel last queued" },
+	{ K("KeepUpgrade"), "Upgrade post / keep" },
+	{ `{K("Defend")} {K("Advance")} {K("Retreat")}`, "Defend / Advance / Retreat" },
+	{ K("Cancel"), "Close / cancel" },
+	{ K("Help"), "Hide this card" },
 }
 
-Descriptions.KeysNote = "Walls: pick Wall, click two posts"
+Descriptions.KeysNote = "Walls: pick Wall in the Building panel, click two posts"
 
 -- Overseer powers (Config.Powers): the faction's name, then what it does, every number from the def.
 -- The power bar shows the mana cost itself, large, beside the title.
@@ -255,13 +292,14 @@ local POWER_TEXT: { [string]: (def: any) -> string } = {
 	end,
 }
 
-function Descriptions.power(powerId: string, faction: string): Entry
+-- `slot`: the digit that arms it in the open Spell panel.
+function Descriptions.power(powerId: string, faction: string, slot: number?): Entry
 	local def = require(ReplicatedStorage.Shared.Config.Powers).Defs[powerId]
 	local lines = {
 		POWER_TEXT[powerId](def),
 		`Radius {def.radius}   Cooldown {def.cooldown} s`,
 		`Costs {def.mana} mana, mined from mana crystals.`,
-		`Hotkey {def.hotkey}: then click the ground (right-click or Esc cancels)`,
+		`Press {K("PanelSpell")}, then {slot or 1}; then click the ground (right-click or {K("Cancel")} cancels)`,
 	}
 	return { title = def.names[faction] or powerId, text = table.concat(lines, "\n") }
 end

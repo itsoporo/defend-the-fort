@@ -8,7 +8,10 @@ export type StructureDef = {
 	range: number?, damage: number?, cooldown: number?, capacity: number?, garrisonMult: number?,
 	link: boolean?, goldPerStud: number?, hpPerStud: number?, maxLength: number?,
 }
-export type TeamDef = { faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3, statue: Vector3 }
+export type TeamDef = {
+	faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3, statue: Vector3,
+	yard: { [string]: Vector3 }, -- ground position of each castle yard building (Game.Yard)
+}
 export type ResourceDef = { type: string, pos: Vector3, amount: number, rich: boolean? }
 export type CampDef = { name: string, pos: Vector3, members: { { typeId: string, at: Vector3 } } }
 
@@ -64,9 +67,27 @@ Game.Map = {
 -- step from its keep toward the enemy (fwd). The keep prefab's gate (-Z) faces the enemy, so spawn
 -- (inside the courtyard) and gate (the archway, where miners unload) line up with it.
 local KEEP_X = Game.Map.halfLength - 25
+
+-- The castle yard: four upgrade buildings (Config.Upgrades.Buildings) beside each keep, outside the corner
+-- towers of even a Citadel and clear of the gate, spawn and rally lines. Offsets are in the keep's frame
+-- (+X right of the gate, +Z toward the back, -Z = the gate side facing the enemy); the buildings face the
+-- gate like the keep does. radius = footprint for selection / overlap; the prefabs are 5 x 5 studs.
+Game.Yard = {
+	radius = 2.6,
+	offsets = {
+		Forge = Vector3.new(-17.5, 0, -3), Fletcher = Vector3.new(-17.5, 0, 5),
+		Armory = Vector3.new(17.5, 0, -3), MasonYard = Vector3.new(17.5, 0, 5),
+	} :: { [string]: Vector3 },
+}
+
 local function team(faction: string, side: number): TeamDef
 	local keep, fwd = Vector3.new(side * KEEP_X, 0, 0), Vector3.new(-side, 0, 0)
-	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26, statue = keep + fwd * Game.Statue.dist }
+	local frame = CFrame.lookAt(keep, keep + fwd) -- the keep prefab's frame, as MapBuilder places it
+	local yard = {}
+	for building, offset in Game.Yard.offsets do
+		yard[building] = (frame * offset)
+	end
+	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26, statue = keep + fwd * Game.Statue.dist, yard = yard }
 end
 Game.Teams = { [1] = team("Oathbound", -1), [2] = team("Gravemark", 1) } :: { [number]: TeamDef }
 
