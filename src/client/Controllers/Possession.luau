@@ -76,7 +76,7 @@ function Possession.start()
 	local units = Workspace:WaitForChild("Units")
 	local bar = gui.Main.Bar
 	local K = {
-		Possess = keyCode("Possess"), Cancel = keyCode("Cancel"), Block = keyCode("PossessBlock"), Attack = keyCode("PossessAttack"),
+		Possess = keyCode("Possess"), Block = keyCode("PossessBlock"), Attack = keyCode("PossessAttack"),
 		W = Enum.KeyCode.W, A = Enum.KeyCode.A, S = Enum.KeyCode.S, D = Enum.KeyCode.D,
 	}
 	local SLOT_KEYS: { [string]: Enum.KeyCode } = { Q = keyCode("PossessAbility1"), E = keyCode("PossessAbility2"), R = keyCode("PossessAbility3") }
@@ -351,7 +351,7 @@ function Possession.start()
 		bar.Slots.F.Visible = kit.block ~= nil
 		bar.Slots.F.Key.Text = Keys.Bindings.PossessBlock.key
 		bar.Slots.F.NameLabel.Text = "BLOCK"
-		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  {Keys.Bindings.Possess.key} / Esc release`
+		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  {Keys.Bindings.Possess.key} releases`
 	end
 
 	local function updateBar()
@@ -532,7 +532,7 @@ function Possession.start()
 		if t == Enum.UserInputType.Keyboard then
 			local key = input.KeyCode
 			if phase ~= "off" then
-				if key == K.Possess or key == K.Cancel then
+				if key == K.Possess then -- P releases (Q is an ability here, and Escape is never bound)
 					send({ type = "Unpossess" })
 				elseif phase ~= "out" then
 					for slot, code in SLOT_KEYS do

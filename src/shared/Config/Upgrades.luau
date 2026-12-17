@@ -7,6 +7,7 @@
 --   meleeDamage  x damage of Sword and Spear units      archerDamage  x damage of Archers, tower and keep arrows
 --   archerRange  x reach of Archers, tower and keep      unitHp        x max HP of every army unit (not miners)
 --   damageTaken  x damage taken by every army unit       hp (+ target) x max HP of that structure type
+--   unlock       trains the units whose def has `requires` = this id (Giant's Rite)
 --   wallTier     x max HP of walls AND the wall material (tier 0 Timber, 1 Reinforced, 2 Stone: Upgrades.WallSkins)
 -- keepTier = Keep tier needed to start the tier (MatchState.TeamN.KeepTier).
 
@@ -29,10 +30,11 @@ Upgrades.Buildings = {
 } :: { [string]: { name: string, text: string } }
 Upgrades.BuildingOrder = { "Forge", "Fletcher", "Armory", "MasonYard" }
 
+local TIME_SCALE = 1.5 -- V3 pacing: every research takes longer
 local function tiers(rows: { { number } }): { Tier } -- { gold, mana, time, keepTier, value }
 	local out = {}
 	for i, r in rows do
-		out[i] = { gold = r[1], mana = r[2], time = r[3], keepTier = r[4], value = r[5] }
+		out[i] = { gold = r[1], mana = r[2], time = r[3] * TIME_SCALE, keepTier = r[4], value = r[5] }
 	end
 	return out
 end
@@ -56,6 +58,10 @@ Upgrades.Defs = {
 	Armor = { id = "Armor", name = "Plate Armor", building = "Armory", kind = "damageTaken", icon = "upgrade_Armor",
 		text = "Every army unit takes less damage.",
 		tiers = tiers({ { 175, 0, 30, 1, 0.94 }, { 325, 0, 45, 1, 0.87 }, { 550, 100, 65, 2, 0.78 } }) },
+	-- unlock: value is unused; it lets the team train every unit with `requires = id` (the Giants, Config.Units).
+	GiantsRite = { id = "GiantsRite", name = "Giant's Rite", building = "Armory", kind = "unlock", icon = "upgrade_GiantsRite",
+		text = "Unlocks the Giant at your keep: a towering brute that smashes everything around its target and wrecks structures.",
+		tiers = tiers({ { 800, 300, 60, 3, 1 } }) },
 	StakesHp = { id = "StakesHp", name = "Iron-tipped Stakes", building = "MasonYard", kind = "hp", target = "Stakes", icon = "upgrade_StakesHp",
 		text = "Spike Barricades have more health.", tiers = tiers(HP_COST) },
 	PostHp = { id = "PostHp", name = "Braced Posts", building = "MasonYard", kind = "hp", target = "Post", icon = "upgrade_PostHp",
@@ -72,7 +78,7 @@ Upgrades.Defs = {
 } :: { [string]: UpgradeDef }
 
 -- Display order (also the order the HUD lists them under their building).
-Upgrades.Order = { "MeleeDamage", "ArcherDamage", "ArcherRange", "UnitHp", "Armor", "StakesHp", "PostHp", "WallHp", "TowerHp", "OutpostHp", "WallTier" }
+Upgrades.Order = { "MeleeDamage", "ArcherDamage", "ArcherRange", "UnitHp", "Armor", "GiantsRite", "StakesHp", "PostHp", "WallHp", "TowerHp", "OutpostHp", "WallTier" }
 
 -- Wall look by material tier (index = tier + 1: 1 = Timber, as the prefab ships). Tier 0 is left untouched. The
 -- prefab's mesh carries a baked wood texture (MeshPart.TextureID), which would hide Material and Color, so a tier
@@ -107,6 +113,8 @@ function Upgrades.tierText(def: UpgradeDef, tier: number): string
 		return `{math.round((1 - t.value) * 100)}% less damage taken`
 	elseif k == "archerRange" then
 		return `+{pct}% range`
+	elseif k == "unlock" then
+		return "Unlocks the Giant"
 	elseif k == "wallTier" then
 		return `{Upgrades.WallSkins[tier + 1].name} walls, +{pct}% wall health`
 	elseif k == "hp" or k == "unitHp" then

@@ -4,7 +4,8 @@
 --   Workspace.Map.Heart       the mid-map landmark: a rune dais under the rich mana crystal and a ring
 --                             of standing stones, kept off the road and clear of every crystal node
 --   Workspace.Map.Props.Lane  unit-scale clutter (fences, carts, crates, banners, waymarkers, tufts,
---                             rocks) along the lane edges and the road side, never on the walking line
+--                             rocks) along the lane edges and the road side, never on the walking line. Grass tufts are
+--                             not placed any more: shrubs are block Parts (tools/studio/bake_shrubs.luau)
 -- Every prop is a clone of a MeshPart in ReplicatedStorage.Assets.Models.Props, anchored and with
 -- CanCollide / CanQuery / CanTouch off, so it never blocks units or clicks. Deterministic (fixed seed).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,10 +42,10 @@ local function place(parent: Instance, name: string, x: number, z: number, yaw: 
 	return p
 end
 
--- spots the clutter must leave alone: keeps (courtyard and gate), crystal nodes, the Heart, Wildkin dens
+-- spots the clutter must leave alone: keeps (courtyard 30 x 26, gate, Statue), crystal nodes, the Heart, Wildkin dens
 local avoid: { { pos: Vector3, r: number } } = {}
 for _, t in Game.Teams do
-	table.insert(avoid, { pos = t.keep, r = 24 })
+	table.insert(avoid, { pos = t.keep, r = 34 })
 end
 for _, r in Game.Resources do
 	table.insert(avoid, { pos = r.pos, r = 8 })
@@ -134,16 +135,12 @@ for _, s in { -1, 1 } do
 		try("Banner", rng:NextNumber(-L + 25, L - 25), s * (W - rng:NextNumber(4, 14)), rng:NextNumber(0, 2 * math.pi), rng:NextNumber(1, 1.2), rng:NextNumber(-0.15, 0.15))
 	end
 end
--- grass tufts and small rocks: thick near the lane edges, sparse up to the road side
-for _ = 1, 260 do
+-- small rocks: thick near the lane edges, sparse up to the road side
+for _ = 1, 70 do
 	local x = rng:NextNumber(-L + 4, L - 4)
 	local edge = rng:NextNumber() < 0.7
 	local z = if edge then (if rng:NextNumber() < 0.5 then -1 else 1) * (W - rng:NextNumber(-2, 10)) else rng:NextNumber(-W, W)
-	if rng:NextNumber() < 0.78 then
-		try("Tuft", x, z, rng:NextNumber(0, 2 * math.pi), rng:NextNumber(0.8, 1.3))
-	else
-		try("Rocks", x, z, rng:NextNumber(0, 2 * math.pi), rng:NextNumber(0.7, 1.3))
-	end
+	try("Rocks", x, z, rng:NextNumber(0, 2 * math.pi), rng:NextNumber(0.7, 1.3))
 end
 
 return string.format("Heart: %d parts, Lane: %d props", #heart:GetChildren(), count)

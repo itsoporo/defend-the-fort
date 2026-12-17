@@ -5,10 +5,11 @@
 -- world CFrame), cloned from ReplicatedStorage.Assets.Templates.Ring when it exists. They grow with
 -- camera distance (Overlays.scaleAt) so they stay readable from far away.
 --
--- HP bars are clones of the owner's Assets.Templates.HealthBar (BillboardGui, from his HealthTagger):
--- Fill coloured by side, InbetweenFill = a trailing chip that eases down 0.5 s after a 0.1 s delay,
--- a tick every 100 HP (Templates.HealthTick), Top.UnitName / Top.Level. A bar follows its adornee
--- by itself, so nothing moves it per frame; only bars whose chip is moving are touched.
+-- HP bars are clones of Assets.Templates.HpBar (BillboardGui, tools/studio/bake_world_ui.luau): a dark bevelled
+-- frame of red segments (one per ~100 HP, fewer when the bar is narrow), a pale chip behind each segment that
+-- eases down 0.5 s after a 0.1 s delay (the owner's HealthTagger timing), a white flash over the frame on a hit,
+-- a diamond in the team colour, and Top.UnitName / Top.Level above. A bar follows its adornee by itself, so
+-- nothing moves it per frame; only bars whose chip or flash is moving are touched.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -20,36 +21,58 @@ local Overlays = {}
 
 export type Ring = { a: CylinderHandleAdornment, radius: number, thickness: number, scale: number }
 export type BarSpec = { studs: number, px: number, bar: number, name: number }
+type Segment = { fill: Frame, chip: Frame }
 export type Bar = {
 	gui: BillboardGui,
 	frame: Frame,
 	top: Frame,
-	stroke: UIStroke?,
-	fill: Frame,
-	chip: Frame,
-	ticks: Frame,
-	tickList: { GuiObject },
+	segments: Frame,
+	proto: Frame,
+	flash: Frame,
+	pip: Frame,
+	list: { Segment }, -- pooled; the first `count` are shown
+	count: number,
+	px: number, -- width the bar was asked for: caps how many segments fit
 	name: TextLabel,
 	level: TextLabel,
 	frac: number, -- -1 = fresh from the pool
-	color: Color3?,
+	fillColor: Color3?,
+	chipShare: number, -- what the chips show now
 	chipFrom: number,
 	chipTo: number,
 	chipAt: number,
-	tickMax: number,
+	flashAt: number,
 }
 
 local parent: Instance = Workspace
 local rings: { CylinderHandleAdornment } = {}
 local bars: { Bar } = {}
 local chipping: { [Bar]: true } = {}
+local flashing: { [Bar]: true } = {}
 local RING_ROT = CFrame.Angles(math.pi / 2, 0, 0) -- cylinder axis (Z) up
 local CHIP_DELAY, CHIP_TIME = 0.1, 0.5 -- the owner's INBETWEEN_TWEEN: Quad Out, 0.5 s, 0.1 s delay
+local FLASH_TIME, FLASH_ALPHA = 0.25, 0.4 -- white flash over a bar that just lost health
+local HP_PER_SEGMENT, SEGMENT_PX, MIN_SEGMENTS = 100, 6, 3
+local HP_RED = Color3.fromRGB(214, 72, 62)
 
+-- A baked prototype from ReplicatedStorage.Assets.Templates (nil while the bake has not been run).
 local function template(name: string): Instance?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local folder = assets and assets:FindFirstChild("Templates")
 	return folder and folder:FindFirstChild(name)
+end
+Overlays.template = template
+
+-- Segment i of n shows the share of [0, 1] that falls inside its slice, as 0..1 of its own width.
+local function segmentFill(share: number, i: number, n: number): number
+	return math.clamp(share * n - (i - 1), 0, 1)
+end
+
+local function setChip(bar: Bar, share: number)
+	bar.chipShare = share
+	for i = 1, bar.count do
+		bar.list[i].chip.Size = UDim2.fromScale(segmentFill(share, i, bar.count), 1)
+	end
 end
 
 local function chipStep()
@@ -57,9 +80,16 @@ local function chipStep()
 	for bar in chipping do
 		local t = math.clamp((now - bar.chipAt - CHIP_DELAY) / CHIP_TIME, 0, 1)
 		local k = 1 - (1 - t) * (1 - t)
-		bar.chip.Size = UDim2.fromScale(bar.chipFrom + (bar.chipTo - bar.chipFrom) * k, 1)
+		setChip(bar, bar.chipFrom + (bar.chipTo - bar.chipFrom) * k)
 		if t >= 1 then
 			chipping[bar] = nil
+		end
+	end
+	for bar in flashing do
+		local t = math.clamp((now - bar.flashAt) / FLASH_TIME, 0, 1)
+		bar.flash.BackgroundTransparency = FLASH_ALPHA + (1 - FLASH_ALPHA) * t
+		if t >= 1 then
+			flashing[bar] = nil
 		end
 	end
 end
@@ -106,6 +136,15 @@ function Overlays.moveRing(ring: Ring, ground: Vector3, scale: number)
 		ring.a.InnerRadius = math.max(r - ring.thickness * scale, 0)
 	end
 	ring.a.CFrame = CFrame.new(ground.X, ground.Y + 0.1, ground.Z) * RING_ROT
+end
+
+-- A ring that is already placed gets another colour, size and transparency (hover / selection plates).
+function Overlays.restyleRing(ring: Ring, color: Color3, radius: number, transparency: number)
+	ring.a.Color3, ring.a.Transparency = color, transparency
+	if radius ~= ring.radius then
+		ring.radius, ring.thickness, ring.scale = radius, radius, 0 -- drawn at its new size by the next moveRing
+		ring.a.Radius, ring.a.InnerRadius = radius, 0
+	end
 end
 
 function Overlays.freeRing(ring: Ring)
@@ -310,107 +349,132 @@ end
 ---- HP bars ----
 
 local function newBar(): Bar
-	local t = template("HealthBar")
-	assert(t and t:IsA("BillboardGui"), "ReplicatedStorage.Assets.Templates.HealthBar (BillboardGui) is missing")
+	local t = template("HpBar")
+	assert(t and t:IsA("BillboardGui"), "ReplicatedStorage.Assets.Templates.HpBar (BillboardGui) is missing: run tools/studio/bake_world_ui.luau")
 	local gui = t:Clone()
-	local frame = gui:FindFirstChild("HealthBar") :: Frame
+	local frame = gui:FindFirstChild("Bar") :: Frame
 	local top = gui:FindFirstChild("Top") :: Frame
+	local segments = frame:FindFirstChild("Segments") :: Frame
+	local proto = segments:FindFirstChild("Proto") :: Frame
 	gui.AlwaysOnTop = true -- a bar hidden behind another unit's body says nothing
 	gui.LightInfluence = 0
 	gui.MaxDistance = 300
 	gui.ClipsDescendants = false
 	gui.StudsOffset = Vector3.zero
 	gui.SizeOffset = Vector2.new(0, 0.5) -- bottom edge at the anchor: the bar sits just above the head
-	-- bar at the bottom, name line above it, both in pixels (the template splits the gui's height)
+	-- bar at the bottom, name line above it, both in pixels
 	frame.AnchorPoint = Vector2.new(0.5, 1)
 	top.AnchorPoint = Vector2.new(0.5, 1)
+	proto.Visible = false
 	return {
 		gui = gui,
 		frame = frame,
 		top = top,
-		stroke = frame:FindFirstChildOfClass("UIStroke"),
-		fill = frame:FindFirstChild("Fill") :: Frame,
-		chip = frame:FindFirstChild("InbetweenFill") :: Frame,
-		ticks = frame:FindFirstChild("Ticks") :: Frame,
-		tickList = {},
+		segments = segments,
+		proto = proto,
+		flash = frame:FindFirstChild("Flash") :: Frame,
+		pip = frame:FindFirstChild("Pip") :: Frame,
+		list = {},
+		count = 0,
+		px = 0,
 		name = top:FindFirstChild("UnitName") :: TextLabel,
 		level = top:FindFirstChild("Level") :: TextLabel,
 		frac = -1,
-		color = nil,
+		fillColor = nil,
+		chipShare = 1,
 		chipFrom = 1,
 		chipTo = 1,
 		chipAt = 0,
-		tickMax = -1,
+		flashAt = 0,
 	}
 end
 
 -- A bar over `adornee`, `lift` studs above its centre (world up). Call setBar before it shows.
 function Overlays.bar(adornee: BasePart, spec: BarSpec, lift: number): Bar
 	local bar = table.remove(bars) or newBar()
-	local gui, frame, top, stroke = bar.gui, bar.frame, bar.top, bar.stroke
-	gui.Size = UDim2.new(spec.studs, spec.px, 0, spec.bar + spec.name + 6)
-	frame.Size = UDim2.new(1, 0, 0, spec.bar)
+	local gui, frame, top = bar.gui, bar.frame, bar.top
+	local height = spec.bar + 4 -- the bevel
+	gui.Size = UDim2.new(spec.studs, spec.px, 0, height + spec.name + 6)
+	frame.Size = UDim2.new(1, 0, 0, height)
 	frame.Position = UDim2.new(0.5, 0, 1, -2)
 	top.Size = UDim2.new(1, 0, 0, spec.name)
-	top.Position = UDim2.new(0.5, 0, 1, -(spec.bar + 4))
-	if stroke then
-		stroke.Thickness = math.min(3.4, spec.bar * 0.3) -- the owner's 3.4 px edge, thinner on a small bar
-	end
+	top.Position = UDim2.new(0.5, 0, 1, -(height + 4))
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
 	gui.Adornee = adornee
 	bar.name.Visible = false
 	bar.level.Visible = false
+	bar.px = spec.px
 	bar.frac = -1
+	bar.count = 0
+	bar.flash.BackgroundTransparency = 1
 	gui.Enabled = true
 	gui.Parent = parent
 	return bar
 end
 
--- frac 0..1 of the bar; maxHp places the ticks. The chip trails the fill like HealthTagger's tween.
-function Overlays.setBar(bar: Bar, frac: number, maxHp: number, color: Color3)
+-- (Re)builds the row of segments: one per HP_PER_SEGMENT, at least MIN_SEGMENTS, at most what fits in the pixels.
+local function layoutSegments(bar: Bar, maxHp: number)
+	local n = math.clamp(math.round(maxHp / HP_PER_SEGMENT), MIN_SEGMENTS, math.max(MIN_SEGMENTS, math.floor(bar.px / SEGMENT_PX)))
+	if n == bar.count then
+		return
+	end
+	bar.count = n
+	for i = 1, n do
+		local seg = bar.list[i]
+		if not seg then
+			local root = bar.proto:Clone()
+			root.Name = "Segment"
+			root.Visible = true
+			root.Parent = bar.segments
+			seg = { fill = root:FindFirstChild("Fill") :: Frame, chip = root:FindFirstChild("Chip") :: Frame }
+			bar.list[i] = seg
+		end
+		local root = seg.fill.Parent :: Frame
+		root.Visible = true
+		root.Position = UDim2.fromScale((i - 1) / n, 0)
+		root.Size = UDim2.new(1 / n, -1, 1, 0) -- 1 px between segments
+	end
+	for i = n + 1, #bar.list do
+		(bar.list[i].fill.Parent :: Frame).Visible = false
+	end
+	bar.frac = -1 -- refill every segment below
+end
+
+-- frac 0..1 of the bar; maxHp sets how many segments it has. `color` is the unit's team colour (the pip);
+-- `fillColor` replaces the red of the segments (blue while a structure is being built).
+function Overlays.setBar(bar: Bar, frac: number, maxHp: number, color: Color3, fillColor: Color3?)
 	frac = math.clamp(frac, 0, 1)
-	if color ~= bar.color then
-		bar.color = color
-		bar.fill.BackgroundColor3 = color
-	end
-	if frac ~= bar.frac then
-		bar.fill.Size = UDim2.fromScale(frac, 1)
-		if bar.frac < 0 then
-			bar.chip.Size = UDim2.fromScale(frac, 1)
-			bar.chipFrom, bar.chipTo = frac, frac
-			chipping[bar] = nil
-		else
-			bar.chipFrom = bar.chip.Size.X.Scale
-			bar.chipTo = frac
-			bar.chipAt = os.clock()
-			chipping[bar] = true
-		end
-		bar.frac = frac
-	end
-	if maxHp ~= bar.tickMax then
-		bar.tickMax = maxHp
-		local B = Looks.Bars
-		local every = if maxHp / B.tickEvery > B.maxTicks then B.tickEvery * 10 else B.tickEvery
-		local n = 0
-		for at = every, maxHp, every do
-			n += 1
-			local tick = bar.tickList[n]
-			if not tick then
-				local t = template("HealthTick")
-				if not (t and t:IsA("GuiObject")) then
-					break
-				end
-				tick = t:Clone()
-				tick.Parent = bar.ticks
-				bar.tickList[n] = tick
-			end
-			tick.Position = UDim2.fromScale(at / maxHp, 0)
-			tick.Visible = true
-		end
-		for i = n + 1, #bar.tickList do
-			bar.tickList[i].Visible = false
+	layoutSegments(bar, maxHp)
+	bar.pip.BackgroundColor3 = color
+	local paint = fillColor or HP_RED
+	if paint ~= bar.fillColor then
+		bar.fillColor = paint
+		for i = 1, bar.count do
+			bar.list[i].fill.BackgroundColor3 = paint
 		end
 	end
+	if frac == bar.frac then
+		return
+	end
+	local fresh = bar.frac < 0
+	for i = 1, bar.count do
+		bar.list[i].fill.Size = UDim2.fromScale(segmentFill(frac, i, bar.count), 1)
+	end
+	if fresh then
+		setChip(bar, frac)
+		bar.chipFrom, bar.chipTo = frac, frac
+		chipping[bar] = nil
+	else
+		bar.chipFrom = bar.chipShare
+		bar.chipTo = frac
+		bar.chipAt = os.clock()
+		chipping[bar] = true
+		if frac < bar.frac then
+			bar.flashAt = os.clock()
+			flashing[bar] = true
+		end
+	end
+	bar.frac = frac
 end
 
 -- nil hides a label.
@@ -427,6 +491,7 @@ end
 
 function Overlays.freeBar(bar: Bar)
 	chipping[bar] = nil
+	flashing[bar] = nil
 	bar.gui.Enabled = false
 	bar.gui.Adornee = Workspace.Terrain -- drop the old adornee (Adornee is typed non-optional)
 	table.insert(bars, bar)

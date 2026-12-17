@@ -8,9 +8,10 @@
 --    a Mesh asset (AssetService:CreatePlatformContentAsync; Open Cloud upload is broken here). Ids are cached in
 --    assets/territory/mesh_ids.json ({piece = {sig, id}}); the script returns the JSON of any NEW ids, merge them
 --    in. Source MeshParts live in ReplicatedStorage.Assets.Models.Territory (attribute Center = bbox centre).
--- 2. Placement (deterministic, fixed seed) into Workspace.Map.Territory.{Walls,Brush,Landmarks,Trees}: jungle wall
---    along both long sides outside the lane (and across both ends), brush patches, braziers / rune stones /
---    obelisks with soft lights, trees behind the walls. Everything is anchored with CanCollide / CanQuery /
+-- 2. Placement (deterministic, fixed seed) into Workspace.Map.Territory.{Walls,Landmarks,Trees}: dark wall
+--    along both long sides outside the lane (and across both ends), braziers / rune stones /
+--    obelisks with soft lights, trees behind the walls. (The bright brush patches are gone: Workspace.Map.Props.Shrubs,
+--    tools/studio/bake_shrubs.luau, replaces them with block hedges.) Everything is anchored with CanCollide / CanQuery /
 --    CanTouch off, so nothing blocks units or clicks. The playable rectangle (Game.Map) is never entered.
 -- 3. World-art props that clash with the wall band (Props.Edge and any Chunk prop in the band) are moved, not
 --    deleted, to Assets.Models._Replaced.PropsClash_old.
@@ -30,7 +31,28 @@ local okIds, idsRaw = pcall(HttpService.GetAsync, HttpService, BASE .. "mesh_ids
 local known = okIds and HttpService:JSONDecode(idsRaw) or {}
 local fresh = {}
 
-local function signature(piece): string -- geometry AND colours (a recolour must re-upload)
+-- Battleground look: the kit was painted in saturated jungle colours. Every vertex colour is dulled here (scorched grass
+-- and ash instead of picnic green, slate warmed towards dust); glow pieces (braziers, runes) keep their colour.
+local glowPiece = {}
+for _, p in manifest.pieces do
+	glowPiece[p.name] = p.glow
+end
+local DULL_VERSION = 2 -- bump to force a re-upload when the transform below changes
+local function dull(hex: string): Color3
+	local h, s, v = Color3.fromHex(hex):ToHSV()
+	if h > 0.17 and h < 0.5 then -- greens drift to dry olive / straw
+		h = h + (0.115 - h) * 0.65
+		s *= 0.42
+	else
+		s *= 0.4
+	end
+	return Color3.fromHSV(h, s, v * 0.82):Lerp(Color3.fromRGB(104, 98, 88), 0.14)
+end
+local function colorOf(name: string, hex: string): Color3
+	return if glowPiece[name] then Color3.fromHex(hex) else dull(hex)
+end
+
+local function signature(name: string, piece): string -- geometry AND colours (a recolour must re-upload)
 	local sum, ch = 0, 0
 	for _, x in piece.v do
 		sum += x
@@ -38,11 +60,11 @@ local function signature(piece): string -- geometry AND colours (a recolour must
 	for _, ci in piece.c do
 		ch = (ch * 31 + tonumber(string.sub(data.palette[ci + 1], 2), 16)) % 1000003
 	end
-	return string.format("%d:%d:%.2f:%d", #piece.v, #piece.f, sum, ch)
+	return string.format("%d:%d:%.2f:%d:%s", #piece.v, #piece.f, sum, ch, if glowPiece[name] then "glow" else "dull" .. DULL_VERSION)
 end
 
 local function meshContent(name: string, piece): Content
-	local sig = signature(piece)
+	local sig = signature(name, piece)
 	if known[name] and known[name].sig == sig then
 		return Content.fromAssetId(known[name].id)
 	end
@@ -56,7 +78,7 @@ local function meshContent(name: string, piece): Content
 	end
 	local colors = {}
 	for i, hex in data.palette do
-		colors[i] = em:AddColor(Color3.fromHex(hex), 1)
+		colors[i] = em:AddColor(colorOf(name, hex), 1)
 	end
 	for t = 1, #c do
 		local a, b, d = f[3 * t - 2] + 1, f[3 * t - 1] + 1, f[3 * t] + 1
@@ -92,7 +114,7 @@ for _, p in manifest.pieces do
 	mp.Color = Color3.new(1, 1, 1)
 	mp.Material = Enum.Material[p.material]
 	mp.Anchored, mp.CanCollide, mp.CanTouch, mp.CanQuery, mp.Massless = true, false, false, false, true
-	mp.CastShadow = not p.glow and p.group ~= "brush"
+	mp.CastShadow = not p.glow
 	mp.CFrame = CFrame.new(piece.o[1], piece.o[2], piece.o[3])
 	mp:SetAttribute("Center", Vector3.new(p.center[1], p.center[2], p.center[3]))
 	mp.Parent = kit
@@ -120,7 +142,7 @@ local root = Instance.new("Folder")
 root.Name = "Territory"
 root.Parent = map
 local groups = {}
-for _, n in { "Walls", "Brush", "Landmarks", "Trees" } do
+for _, n in { "Walls", "Landmarks", "Trees" } do
 	local f = Instance.new("Folder")
 	f.Name = n
 	f.Parent = root
@@ -175,7 +197,7 @@ end
 -- spots to keep clear: keeps, crystal nodes, the Heart, Wildkin dens, the road
 local avoid = {}
 for _, t in Game.Teams do
-	table.insert(avoid, { pos = t.keep, r = 22 })
+	table.insert(avoid, { pos = t.keep, r = 30 }) -- the courtyard keep is 30 x 26
 end
 for _, r in Game.Resources do
 	table.insert(avoid, { pos = r.pos, r = 5 })
@@ -201,41 +223,7 @@ local function light(parent: BasePart, color: Color3, range: number, brightness:
 	l.Parent = parent
 end
 
--- 2b. brush: bright tall-grass patches along the lane sides and tucked beside the crystal nodes
-local function brush(name: string, x: number, z: number, s: number?)
-	put("Brush", name, x, ground(x, z), z, rng:NextNumber(0, 6.28), s or rng:NextNumber(0.9, 1.25))
-end
-for _, side in { -1, 1 } do
-	local x = -L + 14 + rng:NextNumber(0, 12)
-	while x < L - 14 do
-		local z = side * (W - rng:NextNumber(2.5, 6))
-		if free(x, z, 1) then
-			brush("Brush_A", x, z)
-			brush("Brush_B", x + rng:NextNumber(-4.5, 4.5), z + side * rng:NextNumber(0.5, 2.5) * -1)
-		end
-		x += rng:NextNumber(30, 44)
-	end
-	local wx = -L + 8 + rng:NextNumber(0, 10) -- tall brush at the foot of the wall
-	while wx < L - 8 do
-		if math.abs(wx) < L - 6 then
-			put("Brush", "Brush_Tall", wx, ground(wx, side * (W + 1.5)), side * (W + 1.5), rng:NextNumber(0, 6.28), rng:NextNumber(0.85, 1.1))
-		end
-		wx += rng:NextNumber(48, 64)
-	end
-end
-for i, r in Game.Resources do
-	if math.abs(r.pos.Z) > 10 then
-		local out = if r.pos.Z > 0 then 1 else -1
-		for k = 1, 2 do
-			local x, z = r.pos.X + (k == 1 and -4.5 or 4.5), r.pos.Z + out * rng:NextNumber(5.5, 7)
-			if math.abs(z) < W - 1 then
-				brush("Brush_B", x, z, rng:NextNumber(0.9, 1.15))
-			end
-		end
-	end
-end
-
--- 2c. landmarks: braziers flanking each base, rune stones along the lane edge, obelisks near the Heart
+-- 2b. landmarks: braziers flanking each base, rune stones along the lane edge, obelisks near the Heart
 local FIRE, RUNE = Color3.fromRGB(255, 170, 70), Color3.fromRGB(120, 255, 235)
 local function brazier(x: number, z: number)
 	local y = ground(x, z)
@@ -246,9 +234,9 @@ local function brazier(x: number, z: number)
 end
 for _, t in Game.Teams do
 	local fwd = if t.keep.X < 0 then 1 else -1
-	for _, dx in { 10, 26 } do
+	for _, dx in { 19, 36 } do -- beyond the keep's front wall and the Statue
 		for _, sz in { -1, 1 } do
-			brazier(t.keep.X + fwd * dx, sz * 15)
+			brazier(t.keep.X + fwd * dx, sz * 16)
 		end
 	end
 end
@@ -273,7 +261,7 @@ for _, sx in { -1, 1 } do
 	end
 end
 
--- 2d. chunky trees behind the walls
+-- 2c. chunky trees behind the walls
 local treeNames = { "Tree_Round", "Tree_Pine", "Tree_Twisted" }
 for _, side in { -1, 1 } do
 	local x = -L + rng:NextNumber(0, 14)
@@ -299,7 +287,7 @@ local function posOf(i: Instance): Vector3?
 	return nil
 end
 for _, folder in map.Props:GetChildren() do
-	if folder.Name ~= "Lane" then
+	if folder.Name ~= "Lane" and folder.Name ~= "Shrubs" then
 		for _, c in folder:GetChildren() do
 			local p = posOf(c)
 			if p and (folder.Name == "Edge" or (math.abs(p.Z) >= W - 1 and math.abs(p.Z) <= W + 19 and math.abs(p.X) <= EX + 12)) then
@@ -310,6 +298,6 @@ for _, folder in map.Props:GetChildren() do
 	end
 end
 game:GetService("ChangeHistoryService"):SetWaypoint("Territory kit")
-return string.format("Territory: %d MeshParts (walls %d, brush %d, landmarks %d, trees %d); %d props moved to _Replaced.PropsClash_old | new ids: %s",
-	count, #groups.Walls:GetChildren(), #groups.Brush:GetChildren(), #groups.Landmarks:GetChildren(), #groups.Trees:GetChildren(), moved,
+return string.format("Territory: %d MeshParts (walls %d, landmarks %d, trees %d); %d props moved to _Replaced.PropsClash_old | new ids: %s",
+	count, #groups.Walls:GetChildren(), #groups.Landmarks:GetChildren(), #groups.Trees:GetChildren(), moved,
 	HttpService:JSONEncode(fresh))

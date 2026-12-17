@@ -41,6 +41,7 @@ local COLOR = {
 	neutral = rgb(228, 222, 206), -- Wildkin
 	heal = Looks.Side.own, -- the owner's ally green
 }
+local CRIT = rgb(255, 246, 200) -- a hit of HUGE share of MaxHP, whoever deals it
 
 type Label = {
 	part: Part,
@@ -140,6 +141,9 @@ local function setText(label: Label, maxHp: number)
 	label.amount.Text = (if label.heal then "+" else "-") .. tostring(math.floor(label.value + 0.5))
 	label.gui.Size = if label.value >= maxHp * BIG then SIZE_BIG else SIZE
 	label.huge = not label.heal and label.value >= maxHp * HUGE
+	if label.huge then
+		label.amount.TextColor3 = CRIT -- a crushing blow reads differently from the side colours
+	end
 end
 
 local function show(part: BasePart, delta: number, maxHp: number)

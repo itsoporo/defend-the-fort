@@ -9,6 +9,7 @@ local Game = require(ReplicatedStorage.Shared.Config.Game)
 local Keys = require(ReplicatedStorage.Shared.Config.Keys)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local Defs = require(script.Parent.Defs)
+local Theme = require(script.Parent.Theme)
 
 local Descriptions = {}
 
@@ -20,17 +21,28 @@ end
 
 export type Entry = { title: string, text: string, icon: string?, role: string?, gold: number?, mana: number?, per: string? }
 
+-- A disabled control's tooltip opens with the reason, in red.
+function Descriptions.because(entry: Entry, why: string?): Entry
+	local copy = table.clone(entry)
+	if why then
+		copy.text = `<font color="#{Theme.Color.Bad:ToHex()}">{why}</font>\n{entry.text}`
+	end
+	return copy
+end
+
 -- What a role is for, in one line. New units pick this up from their role.
 local ROLE_TEXT = {
-	Miner = "Mines crystal nodes and carries each load home. Raises structures. Cannot fight.",
+	Miner = "Mines crystal nodes and carries each load home. Raises structures. Fights back only when cornered, struck by a melee unit, or when a swordsman is on top of it.",
 	Sword = "Fast line infantry. Runs down archers and miners before they can get away.",
 	Archer = "Shoots from far off. Fragile up close; adds arrows to the keep's volleys when garrisoned.",
 	Spear = "Slow, heavily armoured shield line. Soaks arrows and breaks swordsmen.",
 	Mage = "Shrine caster. Its bolts burst where they land, hurting every enemy close together.",
 	Healer = "Shrine caster. Never fights: mends the most hurt ally in reach and keeps behind the line.",
+	Flyer = "Hovers above the ground and flies over walls and stakes. Melee units cannot reach it: only archers, mages, towers and the keep's arrows can.",
+	Giant = "A towering siege brute. Slow, enormous health, and each blow splashes everything around the target. Wrecks structures.",
 }
-local ROLE_TITLE = { Miner = "Worker", Sword = "Infantry", Archer = "Ranged", Spear = "Shield line", Mage = "Caster", Healer = "Healer" }
-local ROLE_PLURAL = { Miner = "miners", Sword = "swordsmen", Archer = "archers", Spear = "spearmen", Mage = "mages", Healer = "healers" }
+local ROLE_TITLE = { Miner = "Worker", Sword = "Infantry", Archer = "Ranged", Spear = "Shield line", Mage = "Caster", Healer = "Healer", Flyer = "Flyer", Giant = "Giant" }
+local ROLE_PLURAL = { Miner = "miners", Sword = "swordsmen", Archer = "archers", Spear = "spearmen", Mage = "mages", Healer = "healers", Flyer = "flyers", Giant = "giants" }
 
 -- Each unit's own twist, one line. Numbers come from Config.Units.
 local TWIST: { [string]: (def: any) -> string } = {
@@ -45,6 +57,18 @@ local TWIST: { [string]: (def: any) -> string } = {
 	end,
 	Leech = function(def)
 		return `Drains {def.damage} from an enemy in reach to heal an ally. Without a victim it cannot heal.`
+	end,
+	Angel = function(def)
+		return `Smite: a bolt that bursts for {def.damage} within {def.splash} studs. Hovers {def.hover} studs up; only ranged units and arrows can hit it.`
+	end,
+	Demon = function(def)
+		return `Fire bolt: bursts for {def.damage} within {def.splash} studs. Hovers {def.hover} studs up; only ranged units and arrows can hit it.`
+	end,
+	Colossus = function(def)
+		return `Each blow splashes {def.cleave} studs for 60% damage and deals {def.structureMult}x to structures. Needs the Giant's Rite (Armory).`
+	end,
+	Gravelord = function(def)
+		return `Each blow splashes {def.cleave} studs for 60% damage and deals {def.structureMult}x to structures. Needs the Giant's Rite (Armory).`
 	end,
 }
 
@@ -153,6 +177,12 @@ local STRUCTURE_TEXT: { [string]: () -> { string } } = {
 	Outpost = function()
 		return { "Forward drop-off: miners unload here instead of walking back to the keep." }
 	end,
+	Barracks = function()
+		return {
+			"A second production queue for your infantry (swords and shield line), nearer the front, with its own rally point.",
+			"Only one per team. Trained units gather in front of it; swords and spears queue here instead of at the keep.",
+		}
+	end,
 }
 
 local function structureLines(structureType: string): { string }
@@ -243,6 +273,7 @@ Descriptions.Commands = {
 	Garrison = { title = "Garrison", text = `Selected units enter your keep. They heal inside ({math.round(Game.GarrisonHeal.Keep * 100)}% of max HP a second) and archers add arrows to its volleys.\nThe keep holds {Game.Keep.capacity}. Archers can also man a {Game.Structures.Tower.name}: right-click it.` },
 	Ungarrison = { title = "Empty", text = "Everyone inside comes out." },
 	SelectArmy = { title = "Select army", text = `Selects every fighting unit you own. Miners are left alone.\nHotkey {K("SelectAll")}` },
+	FightersOnly = { title = "Fighters only", text = `While on, drag-select, double click and {K("SelectAll")} leave miners and builders out, so a box over the army never grabs a worker.\nClicking one unit still selects it. Stays on for the match.\nHotkey {K("FightersOnly")}` },
 } :: { [string]: Entry }
 
 Descriptions.Resources = {
@@ -250,6 +281,9 @@ Descriptions.Resources = {
 	Mana = { title = "Mana", text = `Miners carry it home from mana crystals; the rich one sits in the middle of the lane.\nHeavy units cost mana on top of gold.` },
 	Pop = { title = "Population", text = `Units alive against your cap of {Game.Start.popCap}. Heavy units take 2.\nAt the cap nothing new can be trained until something falls.` },
 } :: { [string]: Entry }
+
+-- Billboard buttons (UI/Billboard, UI/EntityMenus): shown as the button's own caption; the text is for the controls card.
+Descriptions.Crystal = { title = "Crystal", text = "Click it to see how much is left. Right-click it with miners to mine, or use Send miner." } :: Entry
 
 Descriptions.Minimap = { title = "Map", text = "The whole lane. Dots are units, squares are structures, diamonds are crystals.\nClick or drag to travel there." } :: Entry
 Descriptions.Controls = { title = "Controls", text = `Show or hide the key list.\nHotkey {K("Help")}` } :: Entry
@@ -261,6 +295,8 @@ Descriptions.Keys = {
 	{ "Ctrl+LMB", "Add / remove" },
 	{ K("SelectAll"), "Whole army" },
 	{ "RMB", "Order (drag: rotate camera)" },
+	{ "Ctrl+RMB", `Waypoint path: release Ctrl or Enter sends it, {K("Cancel")} cancels` },
+	{ K("FightersOnly"), "Fighters only: box / double click skip miners" },
 	{ K("AttackMove"), "Attack-move (then click)" },
 	{ K("Stop"), "Stop" },
 	{ K("Hold"), "Hold ground" },

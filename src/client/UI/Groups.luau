@@ -2,17 +2,20 @@
 -- Control-group strip (bottom-left, 1-5): each slot shows the saved group's main unit and head count.
 -- Click recalls it (double click centres the camera), Ctrl+click saves the current selection.
 -- The keys themselves (digit / Ctrl+digit) are the input controller's; this is the mouse side.
+-- The strip ends with the Fighters-only toggle: box-select and double-click then skip miners (Selection.fightersOnly).
 
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Selection = require(script.Parent.Parent.Selection)
+local Descriptions = require(script.Parent.Descriptions)
 local Orders = require(script.Parent.Parent.Input.Orders)
 local Fx = require(script.Parent.Fx)
 local Theme = require(script.Parent.Theme)
 local Ctx = require(script.Parent.Ctx)
 
 type Slot = ImageButton & { Icon: ImageLabel, Empty: TextLabel, CountLabel: TextLabel, Key: TextLabel }
+type Toggle = ImageButton & { Pip: Frame, Caption: TextLabel, State: TextLabel, Key: TextLabel }
 
 local DOUBLE = 0.4 -- s between two clicks that centre the camera
 
@@ -107,6 +110,23 @@ function Groups.start(ctx: Ctx.Ctx): () -> ()
 		end)
 		slot.Key.Visible = not ctx.touch()
 	end
+	local toggle: Toggle = strip.FightersToggle
+	local function showFighters()
+		local on = Selection.fightersOnly
+		toggle.State.Text = if on then "ON" else "OFF"
+		toggle.Pip.BackgroundColor3 = if on then Theme.Color.Gold else Theme.Color.Secondary
+		Theme.setState(toggle, if on then "Active" else "Normal")
+	end
+	ctx.click(toggle, function()
+		Selection.setFightersOnly(not Selection.fightersOnly)
+		Fx.pulse(toggle, 0.08)
+	end)
+	ctx.tip(toggle, function()
+		return Descriptions.Commands.FightersOnly
+	end)
+	toggle.Key.Visible = not ctx.touch()
+	Selection.FightersChanged:Connect(showFighters)
+	showFighters()
 	Selection.GroupsChanged:Connect(refresh)
 	refresh()
 	return refresh

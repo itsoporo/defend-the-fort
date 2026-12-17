@@ -1,8 +1,8 @@
 --!strict
 -- What the keyboard / mouse currently mean, so no two actions fight over a key (see Config/Keys).
---   "world" | "panel" | "formation" | "possess" | "build" | "power" | "attack"
+--   "world" | "panel" | "formation" | "waypoint" | "possess" | "build" | "power" | "attack"
 -- build and power come from BuildMode / PowerMode by themselves. The Input controller sets "attack" (G armed)
--- and "formation" (F held); the HUD sets "panel" while a Z / X / C panel is open; the possession code sets
+-- "formation" (F held) and "waypoint" (Ctrl+right-click path being drawn); the HUD sets "panel" while a Z / X / C panel is open; the possession code sets
 -- "possess". `set(name, on)` toggles one of those flags; get() returns the highest-priority one that is on.
 
 local BuildMode = require(script.Parent.BuildMode)
@@ -10,7 +10,7 @@ local PowerMode = require(script.Parent.PowerMode)
 
 local changed = Instance.new("BindableEvent")
 
-local PRIORITY = { "possess", "formation", "power", "build", "attack", "panel" }
+local PRIORITY = { "possess", "formation", "waypoint", "power", "build", "attack", "panel" }
 local flags: { [string]: boolean } = {}
 
 local InputContext = {
@@ -36,7 +36,7 @@ local function refresh()
 	end
 end
 
--- Turns the flag `name` ("attack" / "formation" / "panel" / "possess") on or off (on defaults to true).
+-- Turns the flag `name` ("attack" / "formation" / "waypoint" / "panel" / "possess") on or off (on defaults to true).
 function InputContext.set(name: string, on: boolean?)
 	assert(table.find(PRIORITY, name) and name ~= "power" and name ~= "build", "InputContext.set: bad flag " .. name)
 	flags[name] = if on == nil then true else on

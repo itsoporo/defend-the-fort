@@ -50,11 +50,25 @@ Both read `ReplicatedStorage.Shared.Config.Game` (Rojo-synced), so after changin
 1. `build_terrain.luau` clears and rewrites `Workspace.Terrain`: flat lane at Y = 0, one dirt road
    keep to keep, mountains on the flanks.
 2. `dress_map.luau` rebuilds `Workspace.Map.Heart` (rune dais and standing stones) and
-   `Workspace.Map.Props.Lane` (fences, carts, crates, banners, waymarkers, tufts, rocks) from the
+   `Workspace.Map.Props.Lane` (fences, carts, crates, banners, waymarkers, rocks) from the
    MeshParts in `ReplicatedStorage.Assets.Models.Props`. Props never collide or take clicks.
+3. `bake_shrubs.luau` rebuilds `Workspace.Map.Props.Shrubs`: bushes and hedges as plain rectangle Parts
+   (Material.Grass, muted colour, slightly rotated), no grass meshes anywhere. Deterministic, kept off the road,
+   crystals, dens, the Heart and the keeps.
+4. `bake_look.luau` sets the battleground palette (muted dust / ash / scorched grass terrain colours, dull Lighting,
+   heavy Atmosphere haze, ColorCorrection). `build_terrain.luau` ends with the same terrain palette.
 
 The trees, boulders and ruins in `Workspace.Map.Props.Chunk*` / `Edge` were placed by hand; they are
 not moved by either script.
+
+## bake_keep_courtyard.luau
+
+Re-lays-out the keep prefabs `Assets.Models.Structures.Keep1` / `Keep2` (the same Blender meshes, spread and stretched; no
+Blender run) into a 30 x 26 footprint with a big courtyard: corner towers, a front wall either side of the gate arch, side
+walls (the archers' walkways), the donjon against the back wall. The four castle yard buildings stand inside it
+(`Game.Yard.offsets`, x = +-9.6, z = -4.5 / +1.5) and the gate -> donjon lane stays clear for spawn / gate / rally. The root box
+has CanQuery off so clicks reach the yard buildings. Idempotent (`OrigSize` / `OrigRootSize` attributes); run in Edit mode, save
+the place. The Sim keep radius (`Game.Keep.radius` 14), the Statue distance (21), the gate point (11) and the rally (30) follow it.
 
 ## bake_vfx.luau
 
@@ -73,3 +87,12 @@ roof trim, finial: `Sim.showLevel`). `MapBuilder` places them at `Game.Teams[n].
 
 ## bake_possession.luau
 Builds `StarterGui.Possession` (the star `BillboardGui` template and the "Possessing" bar with Q/E/R/F slots and radial cooldowns). Run it in Studio in Edit mode (paste into the command bar), then save the place. It deletes and recreates the `Possession` ScreenGui, so it is safe to re-run.
+
+## bake_world_ui.luau
+
+Builds the world-space UI prototypes the client clones, in `ReplicatedStorage.Assets.Templates`:
+`OrderMarker` (the arrow-into-circle order effect), `WaypointNode` (numbered Ctrl+right-click path nodes)
+and `HpBar` (the segmented health bar; its name line is copied from the owner's `HealthBar`). Edit mode, paste
+into the command bar, save the place. Re-running replaces only those three. `bake_hud.luau` also bakes the
+crystal / build-site / research billboards, the crystal panel, the yard research panel and the Fighters-only
+toggle; re-run it after any change to those.

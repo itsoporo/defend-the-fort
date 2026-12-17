@@ -27,16 +27,25 @@ function OrderLog.push(cmd: { [string]: any })
 	local key = TARGET[kind]
 	local target = if key and type(cmd[key]) == "number" then cmd[key] :: number else nil
 	local pos = if typeof(cmd.position) == "Vector3" then cmd.position :: Vector3 else nil
-	if not target and not pos then
+	local legs: { Leg } = {}
+	if kind == "Move" and type(cmd.path) == "table" then -- a waypoint path: one leg per node, walked in order
+		for _, point in cmd.path :: { Vector3 } do
+			table.insert(legs, { type = kind, pos = point, target = nil, t = os.clock() })
+		end
+	elseif target or pos then
+		table.insert(legs, { type = kind, pos = pos, target = target, t = os.clock() })
+	end
+	if #legs == 0 then
 		return -- nothing to point at (wall links, upgrades, ...)
 	end
-	local leg: Leg = { type = kind, pos = pos, target = target, t = os.clock() }
 	for _, id in ids do
 		local list = OrderLog.legs[id]
-		if cmd.queue == true and list then
+		if cmd.queue ~= true or not list then
+			list = {}
+			OrderLog.legs[id] = list
+		end
+		for _, leg in legs do
 			table.insert(list, leg)
-		else
-			OrderLog.legs[id] = { leg }
 		end
 	end
 end

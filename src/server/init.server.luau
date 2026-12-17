@@ -74,6 +74,10 @@ if RunService:IsStudio() then
 		mana = function(teamId: number, n: number)
 			Sim.teams[teamId].mana += n
 		end,
+		tier = function(teamId: number, n: number) -- jump to keep tier n (pop cap only: no model change), for testing tier-gated units
+			local team = Sim.teams[teamId]
+			team.tier, team.popCap = n, require(ReplicatedStorage.Shared.Config.Game).KeepTiers[n].popCap
+		end,
 		spawn = function(teamId: number, typeId: string, n: number, x: number, z: number) -- n units in a block around (x, z)
 			for i = 1, n do
 				local u = Sim.spawnUnit(teamId, typeId, Vector3.new(x + (i % 4) * 2, 0, z + math.floor(i / 4) * 2))

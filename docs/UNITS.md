@@ -72,3 +72,17 @@ casters need the Bastion (`tier = 2` in `Config.Units`).
 
 Head piece + weapon + one faction-color cloth item. Must be identifiable at overseer zoom
 (roughly 12 px tall on a phone) in grayscale.
+
+## V3 roster additions (what the game ships)
+
+Rosters are `Config.Units.Roster` (8 units per faction). Numbers in `Config.Units`; the older Colossus Pit / Aerie lines above are superseded by these.
+
+| Unit | Faction | Role | Cost | Pop | HP | Dmg | Notes |
+|---|---|---|---|---|---|---|---|
+| **Angel** | Oathbound | Flyer | 400 / 150 | 2 | 160 | 12 smite (2.5 splash, range 22) | Hovers 5 studs, ignores walls, only ranged units / arrows hit it. Passive Benediction heals allies (3 HP / 4 s within 9). Keep tier 2. |
+| **Demon** | Gravemark | Flyer | 375 / 150 | 2 | 150 | 16 fire bolt (3 splash, range 22) | Same flight rules. Passive Dark Wings (+10% speed). Keep tier 2. |
+| **Colossus** | Oathbound | Giant | 900 / 250 | 5 | 1400 | 45 splash 4 studs, x3 vs structures | Scale 2.2, slow. Needs the *Giant's Rite* (Armory, Citadel). |
+| **Gravelord** | Gravemark | Giant | 850 / 250 | 5 | 1350 | 48 splash 4 studs, x3 vs structures | Same unlock. Passive Grave Spikes (reflects 10% melee). |
+
+Miners now carry a small blade (6 damage) and fight back only when cornered (see CONTRACTS "V3 additions"). The **Barracks** (Building panel,
+300 gold, one per team) trains the infantry (Bladesworn / Reaver, Bulwark / Dreadguard) as a second queue closer to the front.

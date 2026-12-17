@@ -29,7 +29,7 @@ type AI = {
 	state: string, stateAt: number, startAt: number, siege: boolean, wantMana: boolean,
 	since: { [string]: number? }, alive: boolean, forward: number, plan: Plan, dead: { [string]: boolean? },
 	defBudget: number, lastGold: number, pressedUntil: number, saving: boolean, manaGoal: number,
-	progressAt: number, best: number?, focusId: number?,
+	progressAt: number, best: number?, focusId: number?, barracksTries: number,
 }
 
 local OpponentAI = {}
@@ -57,7 +57,10 @@ OpponentAI.Difficulty = {
 } :: { [string]: Difficulty }
 
 local T = {
-	base = { Sword = 1, Archer = 0.9, Spear = 0.8, Mage = 0.7 }, -- composition weights with no enemy in sight
+	-- composition weights with no enemy in sight (a role is only picked once the keep tier / castle upgrade its unit needs is there)
+	base = { Sword = 1, Archer = 0.9, Spear = 0.8, Mage = 0.7, Flyer = 0.55, Giant = 0.4 },
+	barracksAfter = 120, -- a Barracks is built from surplus gold once the match is this old (s)...
+	barracksReserve = 100, -- ...and only with this much gold left over
 	fightersPerHealer = 5, -- one healer per this many other army units...
 	maxHealers = 3, -- ...up to this many
 	defendRadius = 60, -- enemies this close to the own keep trigger Defend
@@ -567,6 +570,35 @@ local function tick(ai: AI)
 		end
 	end
 
+	-- Barracks: a second infantry queue near the front, built once from surplus gold (never while saving or under attack).
+	local barracksSite: Entity? = nil
+	for _, s in works do
+		if s.typeId == "Barracks" then
+			barracksSite = s
+		end
+	end
+	local function buildHands(pos: Vector3): { number }
+		local hands: { Entity } = {}
+		for _, m in miners do
+			if not m.garrisonedIn and (not m.order or m.order.type == "Gather") then
+				table.insert(hands, m)
+			end
+		end
+		table.sort(hands, function(a: Entity, b: Entity)
+			return (a.pos - pos).Magnitude < (b.pos - pos).Magnitude
+		end)
+		return ids(table.move(hands, 1, math.min(2, #hands), 1, {}))
+	end
+	if barracksSite and barracksSite.built == false and builders == 0 and #threats == 0 then -- its builders died or were called away
+		exec({ type = "Build", structureId = barracksSite.id, unitIds = buildHands(barracksSite.pos) })
+	elseif not barracksSite and not ai.saving and #threats == 0 and ai.barracksTries < 4 and now - ai.startAt >= T.barracksAfter
+		and team.gold >= Game.Structures.Barracks.gold + T.barracksReserve then
+		ai.barracksTries += 1
+		-- beside the lane, a little in front of the keep; the other side when that spot is taken
+		local pos = Vector3.new(home.rally.X, 0, if ai.barracksTries % 2 == 1 then 20 else -20)
+		exec({ type = "Build", structureType = "Barracks", position = pos, unitIds = buildHands(pos) })
+	end
+
 	-- Training ----------------------------------------------------------------------------------
 	local minerCount = #miners
 	local planned: { { def: Units.UnitDef } } = {} -- the army plus the queue: queued units count towards the mix
@@ -589,9 +621,12 @@ local function tick(ai: AI)
 	local teamFolder = stateFolder and stateFolder:FindFirstChild("Team" .. ai.teamId)
 	local keepTier: number = teamFolder and teamFolder:GetAttribute("KeepTier") :: number? or 1
 	local base: { [string]: number } = {}
+	local function unlocked(def: Units.UnitDef): boolean -- keep tier and, for Giants, the castle upgrade
+		return (def.tier or 1) <= keepTier and (not def.requires or (team.upgrades[def.requires] or 0) > 0)
+	end
 	for role, weight in T.base :: { [string]: number } do
 		local def = ai.byRole[role] and Units.Defs[ai.byRole[role]]
-		if def and (def.tier or 1) <= keepTier then
+		if def and unlocked(def) then
 			base[role] = weight
 		end
 	end
@@ -604,7 +639,7 @@ local function tick(ai: AI)
 		if ai.saving and not urgent then
 			break -- saving for the keep tier
 		end
-		if #team.queue >= (team.gold > T.richGold and Game.MaxQueue or 2) then
+		if #team.queue + #team.queue2 >= (team.gold > T.richGold and Game.MaxQueue or 2) then
 			break
 		end
 		local typeId
@@ -739,7 +774,7 @@ function OpponentAI.start(Sim: SimApi, teamId: number, difficulty: string?): () 
 		forward = forward, plan = Brain.planLine(home.rally, forward, line) :: Plan,
 		dead = {}, -- [plan slot key] = true: never (re)build that piece
 		defBudget = 0, lastGold = Sim.teams[teamId].gold, pressedUntil = 0, saving = false, manaGoal = 0,
-		progressAt = now, best = nil :: number?, focusId = nil :: number?,
+		progressAt = now, best = nil :: number?, focusId = nil :: number?, barracksTries = 0,
 	}
 	if d.incomeMult ~= 1 and Sim.setIncomeMult then
 		Sim.setIncomeMult(teamId, d.incomeMult)

@@ -523,6 +523,47 @@ def knob_club(c):
     part(c, disc(218, 82, 26), BONE, hi=1.25, lo=0.55)
 
 
+def wings(color, trim, ragged=False, shade_c=None):
+    """A pair of feathered wings behind the shoulders, rimmed in `trim`; `ragged` = torn, jagged feather tips."""
+    def f(c):
+        for side in (1, -1):
+            def X(x):
+                return x if side < 0 else 256 - x
+            n = 7
+            lead = bez((94, 170), (60, 140), (44, 66), 18)
+            lower = bez((44, 66), (-6, 170), (94, 220), n * 2 + 1)
+            if ragged:
+                lower = [(x + (10 if i % 2 else -4), y + (12 if i % 2 else -6)) for i, (x, y) in enumerate(lower)]
+            else:
+                lower = [(x + (6 if i % 2 else 0), y + (4 if i % 2 else 0)) for i, (x, y) in enumerate(lower)]
+            m = soften(poly_mask([(X(x), y) for x, y in lead + lower[1:] + [(92, 206)]]), 0.8 if ragged else 1.5)
+            part(c, m, color, hi=1.25, lo=0.6)
+            c.alpha_composite(solid(trim, cut(m, erode(m, 5)), 0.95))
+            for t in (0.3, 0.5, 0.7):  # feather ribs
+                i = int(t * (len(lower) - 1))
+                x1, y1 = lower[i]
+                c.alpha_composite(solid(mulc(shade_c or color, 0.55), ImageChops.multiply(rmask([(X(88), 180), (X(x1 + 6), y1 - 6)], 2.4), m), 0.7))
+    return f
+
+
+def hammer(c):
+    part(c, rmask(line((208, 264), (196, 84)), 12), WOOD, cyl=True)
+    head = soften(rrect_mask((150, 44, 246, 112), 5), 1)
+    part(c, head, STEEL, hi=1.4, lo=0.55)
+    c.alpha_composite(solid((90, 98, 110), rrect_mask((152, 100, 244, 111), 3), 0.7))
+    part(c, rrect_mask((190, 40, 206, 118), 3), GOLDC, outline=1.6, hi=1.4)  # gold collar band through the head
+    part(c, rrect_mask((148, 52, 160, 104), 3), (196, 204, 214), outline=1.4, hi=1.3)  # striking face
+
+
+def great_axe(c):
+    part(c, rmask(line((200, 264), (186, 66)), 11), ASH, cyl=True)
+    blade = soften(poly_mask([(188, 76), (216, 52), (238, 80), (234, 138), (208, 166), (188, 132)]), 2)
+    part(c, blade, IRON, hi=1.6, lo=0.7)
+    c.alpha_composite(solid((206, 210, 218), ImageChops.multiply(rmask(bez((214, 56), (242, 100), (210, 164)), 5), blade), 0.85))
+    part(c, rmask(line((186, 130), (186, 80)), 12), (40, 40, 46), outline=1.4)  # iron socket
+    skull(c, 186, 46, 0.55)
+
+
 UNITS = {
     # Oathbound
     "Delver": dict(fac="Oathbound", torso=(58, 98, 150), hat=hat_dome(GOLDC), front=[pickaxe(WOOD, STEEL)]),
@@ -534,6 +575,9 @@ UNITS = {
                   front=[staff(GOLDC, (255, 244, 190), rays((255, 240, 170)))]),
     "Mender": dict(fac="Oathbound", torso=(196, 214, 236), hat=hat_halo(GOLDC),
                    front=[staff(WOOD, (150, 255, 180), sparkles((150, 255, 190)))]),
+    "Angel": dict(fac="Oathbound", torso=(238, 230, 200), hat=hat_halo((255, 226, 120)), back=[wings((246, 244, 236), GOLDC)],
+                  front=[staff(GOLDC, (255, 250, 225))]),
+    "Colossus": dict(fac="Oathbound", torso=(52, 88, 140), hat=hat_cap(GOLDC, 14), giant=True, front=[hammer]),
     # Gravemark
     "Thrall": dict(fac="Gravemark", torso=(139, 35, 35), hat=hat_cap(BLACK, 9, tilt=-10), front=[pickaxe(ASH, IRON, False)]),
     "Reaver": dict(fac="Gravemark", torso=(184, 29, 36), hat=hat_fin(BONE), front=[cleaver]),
@@ -544,6 +588,9 @@ UNITS = {
                   front=[staff(IRON, (140, 230, 70), wisps((150, 240, 80)))]),
     "Leech": dict(fac="Gravemark", torso=(176, 30, 44), hat=hat_dome(BONE, sockets=True),
                   front=[staff(BONE, (255, 50, 70), drain)]),
+    "Demon": dict(fac="Gravemark", torso=(112, 18, 30), head=(168, 112, 100), arms=(36, 26, 30), hat=hat_fin(BLACK),
+                  back=[wings((46, 16, 24), CRIMSON, ragged=True)], front=[staff(IRON, (255, 110, 30))]),
+    "Gravelord": dict(fac="Gravemark", torso=(96, 18, 26), hat=hat_fin(BONE), giant=True, front=[great_axe]),
     # Wildkin (neutral camps)
     "Gnasher": dict(fac="Wildkin", torso=MOSS, head=AMBER, arms=BARK, hat=hat_fin(BONE), front=[bone_knife]),
     "Thornslinger": dict(fac="Wildkin", torso=(132, 162, 74), head=BONE, arms=BARK, hat=hat_wedge(AMBER), back=[quiver],
@@ -773,8 +820,30 @@ def s_citadel(c):
     merlons(c, 60, 200, 174, 8, 4, (126, 124, 130), n=7)
 
 
+def s_barracks(c):
+    ground_shadow(c, 14, 226, 216)
+    box3(c, 28, 150, 176, 214, 24, 12, (162, 118, 74))
+    for x in (28, 102, 176):  # corner and bay posts
+        c.alpha_composite(solid(WOODD, rmask(line((x + 1, 152), (x + 1, 212)), 5), 0.85))
+    c.alpha_composite(solid(WOODD, rmask(line((28, 172), (176, 172)), 3), 0.5))
+    for xm in (65, 139):  # two doors
+        part(c, union(rrect_mask((xm - 15, 186, xm + 15, 214), 0), disc(xm, 186, 15)), (44, 30, 22), outline=1.6, hi=1.0, lo=0.6)
+        c.alpha_composite(solid(INK, rmask(line((xm, 172), (xm, 214)), 2), 0.8))
+    part(c, poly_mask([(176, 154), (200, 142), (190, 92)]), (110, 44, 34), hi=1.0, lo=0.7)  # gable end
+    part(c, poly_mask([(16, 156), (178, 156), (190, 92), (30, 92)]), (150, 58, 44), hi=1.25, lo=0.65)  # front roof slope
+    for t in (0.33, 0.66):
+        y = 92 + (156 - 92) * t
+        c.alpha_composite(solid((90, 34, 28), rmask(line((30 - 14 * t, y), (190 - 12 * t, y)), 1.6), 0.6))
+    part(c, rmask(line((30, 92), (190, 92)), 6), (110, 44, 34), outline=1.4)  # ridge
+    part(c, rmask(line((36, 94), (36, 34)), 4), (60, 50, 40), outline=1.2)
+    part(c, poly_mask([(37, 34), (66, 40), (55, 47), (66, 54), (37, 58)]), (60, 110, 200), outline=1.4)
+    box3(c, 208, 190, 230, 214, 6, 4, (130, 96, 60))  # weapon crate
+    c.alpha_composite(solid(STEEL, rmask(line((214, 190), (211, 170)), 3), 0.95))
+    c.alpha_composite(solid(STEEL, rmask(line((224, 190), (228, 166)), 3), 0.95))
+
+
 STRUCTURES = {"Stakes": s_stakes, "Post": s_post, "Wall": s_wall, "Tower": s_tower, "Outpost": s_outpost,
-              "Keep": s_keep, "Bastion": s_bastion, "Citadel": s_citadel}
+              "Keep": s_keep, "Bastion": s_bastion, "Citadel": s_citadel, "Barracks": s_barracks}
 
 
 def structure(tid, fn):
@@ -1088,11 +1157,11 @@ def main(only=None):
     groups = []
     units = [portrait(t, u) for t, u in UNITS.items() if not only or t in only]
     groups.append(("units", units))
+    groups.append(("structures", [structure(t, f) for t, f in STRUCTURES.items() if not only or t in only]))
     if not only:
-        groups.append(("structures", [structure(t, f) for t, f in STRUCTURES.items()]))
         groups.append(("powers", [power(p, f, fn) for (p, f), fn in POWERS.items()]))
         groups.append(("actions", [gild(n, m, cs) for n, (m, cs) in actions().items()]))
-    sheet(groups)
+        sheet(groups)  # a partial run must not overwrite the full contact sheet
     print("wrote", sum(len(g[1]) for g in groups), "icons")
 
 

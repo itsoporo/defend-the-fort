@@ -12,6 +12,9 @@ local Units = require(Shared.Config.Units)
 local Flipbook = require(script.Parent.Parent.Vfx.Flipbook)
 local Hits = require(script.Parent.Parent.Vfx.Hits)
 local Destruction = require(script.Parent.Parent.Vfx.Destruction)
+local Stuck = require(script.Parent.Parent.Vfx.Stuck)
+local Shake = require(script.Parent.Parent.Vfx.Shake)
+local UnitRenderer = require(script.Parent.UnitRenderer)
 local Placement = require(script.Parent.Parent.Vfx.Placement)
 local StructureArchers = require(script.Parent.Parent.Render.StructureArchers)
 
@@ -34,7 +37,7 @@ local CAST_COLOR = { -- the glow at the staff head on each cast, matching UnitLo
 	Lumen = rgb(255, 244, 190), Mender = HEAL_COLOR, Hexer = rgb(140, 230, 70), Leech = DRAIN_COLOR,
 } :: { [string]: Color3 }
 
-type Arrow = { part: Part, from: Vector3, to: Vector3, t0: number, time: number, arc: number, spark: boolean, bolt: string? }
+type Arrow = { part: Part, from: Vector3, to: Vector3, t0: number, time: number, arc: number, spark: boolean, bolt: string?, target: number? }
 
 local arrows: { Arrow } = {}
 local freeParts: { Part } = {}
@@ -105,8 +108,32 @@ local function onProjectile(d: any)
 			time = math.max(d.time or 0.1, 0.05),
 			arc = distance * rng:NextNumber(0.1, 0.16),
 			spark = n == 1, -- one impact per volley
+			target = d.to,
 		})
 	end
+end
+
+-- An arrow that lands stays embedded in the unit or structure it was shot at (Vfx/Stuck). False = no target to hold it.
+local function stickArrow(a: Arrow): boolean
+	local id = a.target
+	if not id then
+		return false
+	end
+	local owner: Instance? = nil
+	local parts: { BasePart }? = nil
+	local units = Workspace:FindFirstChild("Units")
+	owner = units and units:FindFirstChild(tostring(id))
+	if owner then
+		parts = UnitRenderer.rigParts(owner)
+	else
+		local structures = Workspace:FindFirstChild("Structures")
+		owner = structures and structures:FindFirstChild(tostring(id))
+		parts = if owner and owner:IsA("BasePart") then Stuck.visibleParts(owner) else nil
+	end
+	if not parts or not owner or not owner:IsA("BasePart") then
+		return false
+	end
+	return Stuck.stick(a.part, owner :: BasePart, parts, (a.to - a.from) - UP * (a.arc * 4)) -- the flight direction at the end
 end
 
 local function stepArrows()
@@ -131,7 +158,9 @@ local function stepArrows()
 					Flipbook.emit(fx[1], ground + UP * fx[4], { scale = fx[2], color = fx[3], transparency = 0.35 })
 				end
 			else
-				table.insert(freeParts, a.part)
+				if not stickArrow(a) then
+					table.insert(freeParts, a.part)
+				end
 				if a.spark then
 					Flipbook.emit("impact_spark", a.to)
 					Hits.arrow(a.to)
@@ -233,12 +262,24 @@ function Vfx.start()
 			onHeal(data)
 		elseif name == "Death" then
 			if data.kind == "Structure" then -- shake, then crumble with debris, dust and a puff (Vfx/Destruction)
+				local structures = Workspace:FindFirstChild("Structures")
+				local hitRoot = structures and structures:FindFirstChild(tostring(data.id))
+				if hitRoot and hitRoot:IsA("BasePart") then
+					Shake.cancel(hitRoot) -- a hit shake in progress: parts back at rest before the collapse captures them
+				end
 				Destruction.collapse(data)
-			elseif not crowded(data.position) then
-				Flipbook.emit("dust_puff", data.position + UP * 0.5, { scale = 0.28, transparency = 0.5 })
+			else
+				local units = Workspace:FindFirstChild("Units")
+				local root = units and units:FindFirstChild(tostring(data.id))
+				local at = if root and root:IsA("BasePart") then root.Position else data.position -- a flier dies where it hovers
+				Hits.death(at, if root and root:IsA("BasePart") then root else nil, data.typeId)
+				if not crowded(data.position) then
+					Flipbook.emit("dust_puff", data.position + UP * 0.5, { scale = 0.28, transparency = 0.5 })
+				end
 			end
 		end
 	end)
+	Stuck.init(freeParts)
 	RunService.PreRender:Connect(stepArrows)
 	Placement.start()
 

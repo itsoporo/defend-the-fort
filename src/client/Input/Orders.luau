@@ -1,15 +1,16 @@
 --!strict
--- Turns a click target into commands for the selected own units, and marks where the order landed.
+-- Turns a click target into commands for the selected own units, and marks where the order landed
+-- (Input/MoveFx: an arrow drops into a ring, green for moves, red for attacks).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Game = require(ReplicatedStorage.Shared.Config.Game)
 local UnitDefs = require(ReplicatedStorage.Shared.Config.Units).Defs
 local Selection = require(script.Parent.Parent.Selection)
 local OrderLog = require(script.Parent.Parent.OrderLog)
+local MoveFx = require(script.Parent.MoveFx)
 
 local unitsFolder = workspace:WaitForChild("Units")
 local structuresFolder = workspace:WaitForChild("Structures")
@@ -23,59 +24,14 @@ local COLORS = {
 	Build = Color3.fromRGB(232, 220, 190),
 	Formation = Color3.fromRGB(150, 220, 130),
 }
-local MARKER_SIZE = 7
-local MARKER_TIME = 0.45
 
 local Orders = {}
-
-local marker: Part?
-local stroke: UIStroke
-
--- Flat ring on the ground that shrinks away. One part, reused.
-local function ping(pos: Vector3, color: Color3)
-	local part = marker
-	if not part then
-		part = Instance.new("Part")
-		part.Name = "OrderMarker"
-		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
-		part.Transparency = 1
-		local gui = Instance.new("SurfaceGui")
-		gui.Face = Enum.NormalId.Top
-		gui.CanvasSize = Vector2.new(200, 200)
-		gui.LightInfluence = 0
-		local ring = Instance.new("Frame")
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.Position = UDim2.fromScale(0.5, 0.5)
-		ring.Size = UDim2.fromScale(0.8, 0.8)
-		ring.BackgroundTransparency = 1
-		Instance.new("UICorner", ring).CornerRadius = UDim.new(0.5, 0)
-		stroke = Instance.new("UIStroke")
-		stroke.Thickness = 14
-		stroke.Parent = ring
-		ring.Parent = gui
-		gui.Parent = part
-		marker = part
-	end
-	assert(part)
-	local shown: Part = part
-	stroke.Color = color
-	part.Size = Vector3.new(MARKER_SIZE, 0.1, MARKER_SIZE)
-	part.Position = Vector3.new(pos.X, 0.15, pos.Z)
-	part.Parent = workspace
-	local tween = TweenService:Create(part, TweenInfo.new(MARKER_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = Vector3.new(0.5, 0.1, 0.5) })
-	tween.Completed:Connect(function(state)
-		if state == Enum.PlaybackState.Completed then -- a newer ping cancels this tween and keeps the part
-			shown.Parent = nil
-		end
-	end)
-	tween:Play()
-end
 
 local function send(cmd: { [string]: any }, at: Vector3?)
 	Net.Command:FireServer(cmd)
 	OrderLog.push(cmd) -- path lines
 	if at then
-		ping(at, COLORS[cmd.type])
+		MoveFx.play(at, COLORS[cmd.type])
 	end
 end
 
@@ -100,6 +56,17 @@ function Orders.split(ids: { number }): ({ number }, { number })
 		table.insert(if def and def.role == "Miner" then miners else others, id)
 	end
 	return miners, others
+end
+
+-- Ctrl + right click path: the selected units walk the points in order (one Move with `path`; the server queues the legs).
+function Orders.path(team: number, points: { Vector3 }): boolean
+	local ids = Orders.ownUnits(team)
+	local last = points[#points]
+	if #ids == 0 or not last then
+		return false
+	end
+	send({ type = "Move", unitIds = ids, position = last, path = points }, last)
+	return true
 end
 
 -- Stop / Hold / Disperse.
@@ -185,6 +152,54 @@ function Orders.garrison(unitId: number): boolean
 		return false
 	end
 	send({ type = "Garrison", unitIds = { unitId }, structureId = best:GetAttribute("EntityId") }, Vector3.new(best.Position.X, 0, best.Position.Z))
+	return true
+end
+
+-- The own miner nearest to `at`: an idle one if any, else any living one (not garrisoned).
+local function nearestMiner(at: Vector3): number?
+	local team = myTeam()
+	local best, bestDist, idle = nil, math.huge, false
+	for _, part in unitsFolder:GetChildren() do
+		local def = UnitDefs[part:GetAttribute("TypeId") :: string]
+		local state = part:GetAttribute("State")
+		if part:IsA("BasePart") and part:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" then
+			local free = state == "Idle"
+			local d = (part.Position - at).Magnitude
+			if (free and not idle) or (free == idle and d < bestDist) then
+				best, bestDist, idle = part:GetAttribute("EntityId") :: number, d, free
+			end
+		end
+	end
+	return best
+end
+
+-- Crystal billboard "Send miner": the nearest idle (else any) miner mines it.
+function Orders.sendMiner(resource: BasePart): boolean
+	local id = nearestMiner(resource.Position)
+	if not id then
+		return false
+	end
+	send({ type = "Gather", unitIds = { id }, resourceId = resource:GetAttribute("EntityId") }, Vector3.new(resource.Position.X, 0, resource.Position.Z))
+	return true
+end
+
+-- Build-site billboard "Assign builder": the nearest idle (else any) miner builds it right now.
+function Orders.assignBuilder(site: BasePart): boolean
+	local id = nearestMiner(site.Position)
+	if not id then
+		return false
+	end
+	send({ type = "Build", unitIds = { id }, structureId = site:GetAttribute("EntityId") }, Vector3.new(site.Position.X, 0, site.Position.Z))
+	return true
+end
+
+-- Unit billboard "Control": take direct control of this unit (same command as the P key).
+function Orders.control(unitId: number): boolean
+	local part = unit(unitId)
+	if not part then
+		return false
+	end
+	Net.Command:FireServer({ type = "Possess", unitId = unitId })
 	return true
 end
 

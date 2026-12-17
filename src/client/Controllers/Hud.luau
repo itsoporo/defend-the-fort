@@ -8,8 +8,11 @@
 -- MainFrame.Scale (Theme.scale) sizes the whole HUD for the screen; applyLayout() moves the same
 -- frames between the desktop arrangement and the compact one for phones. Keys come from Config/Keys.
 -- Depth and motion (hover, press, open, shine, count-up) live in UI/Fx; wipes in UI/Radial; the
--- helper panels in UI/Groups, UI/Billboard and UI/Info.
+-- helper panels in UI/Groups, UI/Billboard, UI/EntityMenus, UI/Info, UI/Resource and UI/YardPanel; open popups
+-- (the Z / X / C panel, the controls card) are tracked in UI/Popups: Q or a click outside closes them.
+-- The tooltip follows the mouse.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -37,6 +40,11 @@ local Ctx = require(script.Parent.Parent.UI.Ctx)
 local Groups = require(script.Parent.Parent.UI.Groups)
 local Billboard = require(script.Parent.Parent.UI.Billboard)
 local Info = require(script.Parent.Parent.UI.Info)
+local Popups = require(script.Parent.Parent.UI.Popups)
+local Research = require(script.Parent.Parent.UI.Research)
+local Resource = require(script.Parent.Parent.UI.Resource)
+local YardPanel = require(script.Parent.Parent.UI.YardPanel)
+local EntityMenus = require(script.Parent.Parent.UI.EntityMenus)
 
 type Entry = Descriptions.Entry
 type Bar = ImageLabel & { Fill: ImageLabel }
@@ -46,12 +54,12 @@ type Button = ImageButton & { Caption: TextLabel }
 type KeyButton = Button & { Key: TextLabel }
 type Slot = ImageButton & {
 	Hover: ImageLabel, Icon: ImageLabel, NameLabel: TextLabel, Hotkey: TextLabel, Count: TextLabel, Cost: Cost,
-	Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
+	Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel }, Grey: Frame,
 }
 type UpSlot = ImageButton & {
 	NameLabel: TextLabel, Tier: TextLabel, Hotkey: TextLabel, Cost: Cost, Cooldown: Radial.Wipe, Seconds: TextLabel, Lock: Frame & { Reason: TextLabel },
 }
-type QueueSlot = ImageButton & { Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Radial.Wipe, Seconds: TextLabel }
+type QueueSlot = ImageButton & { Icon: ImageLabel, NameLabel: TextLabel, Cooldown: Radial.Wipe, Seconds: TextLabel, Grey: Frame }
 type Stat = Frame & { Label: TextLabel, Value: NumberValue, Delta: TextLabel }
 type Note = ImageLabel & { Label: TextLabel }
 type StatueBar = Bar & { HpText: TextLabel }
@@ -82,6 +90,8 @@ type Main = Frame & {
 		},
 	},
 	InfoPanel: ImageLabel,
+	ResourcePanel: ImageLabel,
+	YardPanel: ImageLabel,
 	ControlsButton: KeyButton,
 	ControlsCard: ImageLabel & { Rows: Frame, Note: TextLabel },
 	HintRow: Note,
@@ -108,6 +118,8 @@ local PANELS: { [string]: PanelDef } = {
 local PANEL_ORDER = { "Unit", "Building", "Spell" }
 local DIGITS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6 }
 local RMB_TIME, RMB_MOVE = 0.35, 6 -- a right click shorter and stiller than this closes the panel (longer = camera drag)
+local TIP_DX, TIP_DY = 18, 26 -- design px from the pointer to the tooltip's corner
+local PENDING_TIME = 1 -- s an optimistic queue change waits for the server before it is forgotten
 local SHINE_EVERY = 3 -- s between shine sweeps across affordable slots
 
 -- Baked metrics in design pixels (keep in step with bake_hud.luau).
@@ -115,7 +127,7 @@ local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176
 local BOT_H = 92
 local UP_H = 112 -- baked height of a castle-upgrade slot (bake_hud.luau)
-local GROUPS_W, DOCK_W = 416, 844
+local GROUPS_W, DOCK_W = 536, 844 -- the groups strip includes the Fighters-only toggle
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1428, 66
 local SEL_W, MAP_W = 408, 245
@@ -240,6 +252,15 @@ function Hud.start()
 	local heartTween: Tween? = nil
 	local beatTween: Tween? = nil
 	local info: Info.Api
+	local resource: Resource.Api
+	local yard: YardPanel.Api
+	local ctx: Ctx.Ctx
+	local refreshTeam: () -> ()
+	-- Queue changes the player just made, shown before the server's Queue attribute catches up:
+	-- { add = unit type } waits for the queue to grow past `len`, { del = index } for it to shrink below.
+	local ops: { { add: string?, del: number?, len: number, t: number } } = {}
+	local panelPopup: Popups.Popup -- the Z / X / C panel and the controls card, for Q and click-outside (UI/Popups)
+	local controlsPopup: Popups.Popup
 
 	-- Numeric team attribute (Gold, Mana, Pop, PopCap, QueueProgress, KeepTier, ...).
 	local function attr(name: string): number
@@ -250,9 +271,25 @@ function Hud.start()
 		return queued
 	end
 
+	-- The server's queue plus the changes the player made that it has not confirmed yet (see `ops`).
 	local function readQueue()
 		local text = str(team, "Queue")
-		queued = if text ~= "" then string.split(text, ",") else {}
+		local list = if text ~= "" then string.split(text, ",") else {}
+		local serverLen, now = #list, os.clock()
+		local keep = {}
+		for _, op in ops do
+			local confirmed = if op.add then serverLen > op.len else serverLen < op.len
+			if not confirmed and now - op.t < PENDING_TIME then
+				table.insert(keep, op)
+				if op.add then
+					table.insert(list, op.add)
+				elseif op.del and list[op.del] then
+					table.remove(list, op.del)
+				end
+			end
+		end
+		ops = keep
+		queued = list
 	end
 	readQueue()
 
@@ -285,8 +322,9 @@ function Hud.start()
 
 	---- Tooltip: hover with a mouse, long-press on touch ----
 
-	-- Pinned to the hovered control (centred above it, below when there is no room, beside it as a
-	-- last resort), never the pointer and never over the control. Offsets are design pixels.
+	-- Follows the mouse (below and right of the pointer, flipped to stay on screen), moved every frame by the
+	-- loop at the bottom. Touch has no pointer: there it is pinned to the pressed control (centred above it,
+	-- below when there is no room, beside it as a last resort). Offsets are design pixels.
 	local function placeTip()
 		local owner = tipOwner
 		if not owner then
@@ -294,12 +332,25 @@ function Hud.start()
 		end
 		local g = main.Scale.Scale
 		local size, screen = tooltip.AbsoluteSize / g, main.AbsoluteSize / g
-		local at, own = (owner.AbsolutePosition - main.AbsolutePosition) / g, owner.AbsoluteSize / g
-		local x, y = at.X + (own.X - size.X) / 2, at.Y - size.Y - 10
-		if y < 6 then
-			y = at.Y + own.Y + 10
+		local x, y
+		if touch then
+			local at, own = (owner.AbsolutePosition - main.AbsolutePosition) / g, owner.AbsoluteSize / g
+			x, y = at.X + (own.X - size.X) / 2, at.Y - size.Y - 10
+			if y < 6 then
+				y = at.Y + own.Y + 10
+				if y + size.Y > screen.Y - 6 then
+					x, y = if at.X - size.X - 10 >= 6 then at.X - size.X - 10 else at.X + own.X + 10, at.Y
+				end
+			end
+		else
+			local loc = UserInputService:GetMouseLocation()
+			local p = (Vector2.new(loc.X, loc.Y - GuiService:GetGuiInset().Y) - main.AbsolutePosition) / g
+			x, y = p.X + TIP_DX, p.Y + TIP_DY
+			if x + size.X > screen.X - 6 then
+				x = p.X - TIP_DX - size.X
+			end
 			if y + size.Y > screen.Y - 6 then
-				x, y = if at.X - size.X - 10 >= 6 then at.X - size.X - 10 else at.X + own.X + 10, at.Y
+				y = p.Y - TIP_DY - size.Y
 			end
 		end
 		tooltip.Position = UDim2.fromOffset(
@@ -368,14 +419,7 @@ function Hud.start()
 		end)
 	end
 
-	-- A disabled control's tooltip opens with the reason, in red.
-	local function because(entry: Entry, why: string?): Entry
-		local copy = table.clone(entry)
-		if why then
-			copy.text = `<font color="#{C.Bad:ToHex()}">{why}</font>\n{entry.text}`
-		end
-		return copy
-	end
+	local because = Descriptions.because -- a disabled control's tooltip opens with the reason, in red
 
 	-- Button click that a tooltip long-press does not trigger.
 	local function click(button: GuiButton, action: () -> ())
@@ -498,7 +542,9 @@ function Hud.start()
 			end
 			return false
 		end
+		table.insert(ops, { add = unitType, len = #queued, t = os.clock() }) -- the queue bar shows it now, not a round trip later
 		send({ type = "Train", unitType = unitType })
+		refreshTeam()
 		return true
 	end
 
@@ -506,8 +552,10 @@ function Hud.start()
 	local function cancelTrain(index: number)
 		local id = queued[index]
 		if id then
+			table.insert(ops, { del = index, len = #queued, t = os.clock() })
 			send({ type = "CancelTrain", index = index })
 			toast(`{Defs.Units[id].name} cancelled \u{B7} refunded`)
+			refreshTeam()
 		end
 	end
 
@@ -551,6 +599,8 @@ function Hud.start()
 		elseif aiming then
 			text = if touch then `{nameOfPower(aiming)}: tap the ground to cast \u{2014} tap the slot again to cancel`
 				else `{nameOfPower(aiming)}: click the ground to cast \u{2014} Right-click / {cancel} to cancel`
+		elseif InputContext.get() == "waypoint" then
+			text = `Path \u{2014} Ctrl + right-click adds a point \u{B7} release Ctrl or {keyText("WaypointCommit")} sends it \u{B7} {cancel} cancels`
 		elseif InputContext.get() == "attack" then
 			text = `Attack-move \u{2014} click the ground \u{B7} {keyText("AttackMove")} or Right-click / {cancel} to cancel`
 		elseif typeof(perRank) == "number" then
@@ -616,49 +666,6 @@ function Hud.start()
 		return out
 	end
 
-	local function researching(id: string): boolean
-		return attr("UpgradeProgress_" .. id) > 0
-	end
-
-	-- The tier this upgrade would buy next (nil = maxed), and why it cannot be bought now.
-	local function upgradeState(id: string): (number?, string?, string?)
-		local def = Upgrades.Defs[id]
-		local nextTier = attr("Upgrade_" .. id) + 1
-		local t = def.tiers[nextTier]
-		if not t then
-			return nil, nil, "Fully upgraded"
-		end
-		local lock = if t.keepTier > attr("KeepTier") then `KEEP TIER {t.keepTier}` else nil
-		if lock then
-			return nextTier, lock, `Needs keep tier {t.keepTier}`
-		end
-		for _, other in Upgrades.Order do
-			if other ~= id and Upgrades.Defs[other].building == def.building and researching(other) then
-				return nextTier, nil, `The {Upgrades.Buildings[def.building].name} is busy`
-			end
-		end
-		if attr("Gold") < t.gold then
-			return nextTier, nil, "Not enough gold"
-		elseif attr("Mana") < t.mana then
-			return nextTier, nil, "Not enough mana"
-		end
-		return nextTier, nil, nil
-	end
-
-	local function upgradeTip(i: number): Entry
-		local id = upIds[i]
-		if not id then
-			return { title = "", text = "" }
-		end
-		if researching(id) then
-			local entry = Descriptions.castleUpgrade(id, attr("Upgrade_" .. id) + 1)
-			entry.gold, entry.mana = nil, nil
-			return because(entry, "Researching. Click to cancel and get the price back.")
-		end
-		local nextTier, _, why = upgradeState(id)
-		return because(Descriptions.castleUpgrade(id, nextTier), why)
-	end
-
 	local function fillUpgrades(kind: string)
 		upIds = upgradeIdsOf(kind)
 		panelCard.Upgrades.Visible = #upIds > 0
@@ -678,9 +685,9 @@ function Hud.start()
 		for i, id in upIds do
 			local slot = upSlots[i]
 			local def = Upgrades.Defs[id]
-			local nextTier, lock, why = upgradeState(id)
+			local nextTier, lock, why = Research.state(ctx, id)
 			local t = if nextTier then def.tiers[nextTier] else nil
-			local busy = researching(id)
+			local busy = Research.busy(ctx, id)
 			slot.Tier.Text = if t then `LV {(nextTier :: number) - 1}/{#def.tiers}` else "MAX"
 			slot.Cost.Visible = t ~= nil and not busy
 			if t then
@@ -707,27 +714,6 @@ function Hud.start()
 				setSeconds(slot.Seconds, math.ceil(remaining * def.tiers[attr("Upgrade_" .. id) + 1].time))
 			end
 		end
-	end
-
-	local function activateUpgrade(i: number)
-		local id = upIds[i]
-		if not panelKind or not id then
-			return
-		end
-		local slot = upSlots[i]
-		if researching(id) then
-			send({ type = "CancelUpgrade", upgradeId = id })
-			toast(`{Upgrades.Defs[id].name} cancelled \u{B7} refunded`)
-			return
-		end
-		local _, _, why = upgradeState(id)
-		if why then
-			toast(why, true)
-			Fx.shake(slot)
-			return
-		end
-		send({ type = "BuyUpgrade", upgradeId = id })
-		Fx.pulse(slot, 0.08)
 	end
 
 	-- Puts the kind's entries into the six baked slots; slots beyond the list hide.
@@ -790,6 +776,7 @@ function Hud.start()
 				slot.Lock.Reason.Text = lock
 			end
 			slot.Count.Visible = kind == "Unit" and (counts[id] or 0) > 0
+			slot.Grey.Visible = kind == "Unit" and ((counts[id] or 0) > 0 or attr("QueueCount") >= Game.MaxQueue)
 			slot.Count.Text = `x{counts[id] or 0}`
 			Theme.setState(slot, if active then "Active" elseif why then "Disabled" else "Normal")
 			local ok = why == nil
@@ -844,6 +831,7 @@ function Hud.start()
 		end
 		tickUpgrades()
 		info.tick()
+		yard.tick()
 	end
 
 	local function setPanel(kind: string?)
@@ -858,6 +846,7 @@ function Hud.start()
 		end
 		hideTip()
 		if kind then
+			Popups.opened(panelPopup)
 			fillPanel(kind)
 			refreshSlots()
 			local tab = tabs[kind]
@@ -874,6 +863,19 @@ function Hud.start()
 			end)
 		end
 	end
+
+	panelPopup = {
+		isOpen = function()
+			return panelKind ~= nil
+		end,
+		close = function()
+			setPanel(nil)
+		end,
+		inside = function()
+			return { panelGroup :: GuiObject, dock :: GuiObject }
+		end,
+	}
+	Popups.register(panelPopup)
 
 	local function togglePanel(kind: string)
 		setPanel(if panelKind == kind then nil else kind)
@@ -923,7 +925,7 @@ function Hud.start()
 		if ok then
 			Fx.pulse(slot, 0.08)
 			if kind ~= "Unit" then
-				setPanel(nil) -- armed: BuildMode / PowerMode own Esc and right-click now
+				setPanel(nil) -- armed: BuildMode / PowerMode own Q and right-click now
 			end
 		else
 			Fx.shake(slot) -- the reason was toasted by train / build / power
@@ -994,12 +996,23 @@ function Hud.start()
 			end
 		end
 		local first = parts[1]
-		if first and #parts == 1 and str(first, "Kind") == "Structure" then
+		local single = if first and #parts == 1 then str(first, "Kind") else ""
+		info.hide()
+		yard.hide()
+		resource.hide()
+		if single == "Structure" then
 			selection.Visible = false
-			info.show(first)
+			if first:GetAttribute("Team") == teamId and Upgrades.Buildings[str(first, "TypeId")] then
+				yard.show(first)
+			else
+				info.show(first)
+			end
+			return
+		elseif single == "Resource" then
+			selection.Visible = false
+			resource.show(first)
 			return
 		end
-		info.hide()
 		selection.Visible = #parts > 0
 		if not first then
 			return
@@ -1013,9 +1026,6 @@ function Hud.start()
 		local iconKey: string? = nil
 		if many then
 			-- one GroupRow per unit type, below
-		elseif kind == "Resource" then
-			title, iconKey = `{typeId} crystal`, "icon_" .. string.lower(typeId)
-			sub = `Amount {num(first, "Amount")}{if first:GetAttribute("Rich") then " (rich)" else ""}`
 		else
 			title, iconKey = if def then def.name else typeId, "icon_unit_" .. typeId
 			sub = `{if own then "" else "Enemy "}{if def then def.role else "Unit"}, {str(first, "State")}`
@@ -1130,7 +1140,7 @@ function Hud.start()
 		Theme.setState(topBar.IdleButton, if idle > 0 then "Normal" else "Disabled")
 	end
 
-	local function refreshTeam()
+	function refreshTeam()
 		readQueue()
 		for key, stat in stats do
 			local value, target = stat.Value, attr(key)
@@ -1154,6 +1164,7 @@ function Hud.start()
 			return
 		end
 		refreshSlots()
+		yard.refresh()
 		queueBar.Visible = #queued > 0
 		for i, slot in queueSlots do
 			local id = queued[i]
@@ -1162,6 +1173,7 @@ function Hud.start()
 				slot.NameLabel.Visible = not setIcon(slot.Icon, "icon_unit_" .. id)
 				slot.NameLabel.Text = string.upper(string.sub(Defs.Units[id].name, 1, 2))
 			end
+			slot.Grey.Visible = i > 1 -- waiting its turn
 			if i > 1 then
 				slot.Cooldown.Visible, slot.Seconds.Visible = false, false
 			end
@@ -1287,6 +1299,7 @@ function Hud.start()
 	-- tabs + stances) with the Z / X / C panel standing on it. Bottom-right: the minimap with the
 	-- selection / info panel standing on it. Compact (phones): the minimap goes top-right with the
 	-- selection panel under it, the top bar slides left, and the dock shrinks to fit beside the groups.
+	local sidePanels: { GuiObject } = { selection, infoPanel, main.ResourcePanel, main.YardPanel } -- they share the slot above the minimap
 	local function applyLayout()
 		-- The safe area we draw in; the camera's viewport until the gui has been measured.
 		local cam = Workspace.CurrentCamera
@@ -1320,7 +1333,7 @@ function Hud.start()
 		minimap.Size = UDim2.fromOffset(mapW, mapH)
 		minimap.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 		minimap.Position = if compact then UDim2.new(1, -MARGIN, 0, MARGIN) else UDim2.new(1, -MARGIN, 1, -MARGIN)
-		for _, panel in { selection :: GuiObject, infoPanel :: GuiObject } do
+		for _, panel in sidePanels do
 			panel.AnchorPoint = if compact then Vector2.new(1, 0) else Vector2.new(1, 1)
 			panel.Position = if compact then UDim2.new(1, -MARGIN, 0, 2 * MARGIN + mapH) else UDim2.new(1, -MARGIN, 1, -(mapH + 2 * MARGIN))
 		end
@@ -1351,7 +1364,7 @@ function Hud.start()
 	end
 
 	-- Compact: a tall selection / info card shrinks when its content is taller than the gap between minimap and dock.
-	for _, panel in { selection :: GuiObject, infoPanel :: GuiObject } do
+	for _, panel in sidePanels do
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			local scale = panel:FindFirstChild("Scale")
 			if not scale or not scale:IsA("UIScale") then
@@ -1371,7 +1384,25 @@ function Hud.start()
 		autoCollapse = false -- the player has taken charge of it
 		controlsOpen = not controlsOpen
 		controlsCard.Visible = controlsOpen and not touch
+		if controlsCard.Visible then
+			Popups.opened(controlsPopup)
+		end
 	end
+
+	controlsPopup = {
+		isOpen = function()
+			return controlsCard.Visible and not autoCollapse
+		end,
+		close = function()
+			controlsOpen = false
+			autoCollapse = false
+			controlsCard.Visible = false
+		end,
+		inside = function()
+			return { controlsCard :: GuiObject, controlsButton :: GuiObject }
+		end,
+	}
+	Popups.register(controlsPopup)
 
 	-- The card covers the lower-left battlefield: fold it away once the player is under way.
 	local function collapseControls()
@@ -1404,7 +1435,7 @@ function Hud.start()
 		send({ type = "Stance", stance = stance })
 	end
 
-	local ctx: Ctx.Ctx = {
+	ctx = {
 		gui = gui, main = main, templates = templates, player = player, teamId = teamId, team = team, enemy = enemy,
 		units = folders.Unit, structures = folders.Structure,
 		send = send, toast = toast, tip = tip, click = click, setIcon = setIcon, showCost = showCost, findEntity = findEntity,
@@ -1413,6 +1444,8 @@ function Hud.start()
 		end,
 	}
 	info = Info.start(ctx)
+	resource = Resource.start(ctx)
+	yard = YardPanel.start(ctx)
 
 	for key, stat in stats do
 		tip(stat, function()
@@ -1440,6 +1473,7 @@ function Hud.start()
 
 	local refreshGroups: () -> () = function() end
 	local refreshBillboard: () -> () = function() end
+	local refreshEntityMenus: () -> () = function() end
 	if spectator then
 		local hidden: { GuiObject } = { dock, panelGroup, groupsBar, queueBar, selection, infoPanel, hintRow, toastFrame, topBar.IdleButton }
 		for _, frame in hidden do
@@ -1460,10 +1494,10 @@ function Hud.start()
 			local slot: UpSlot = as(panelCard.Upgrades:FindFirstChild("Up" .. i) :: Instance)
 			upSlots[i] = slot
 			click(slot, function()
-				activateUpgrade(i)
+				Research.activate(ctx, upIds[i], upSlots[i])
 			end)
 			tip(slot, function()
-				return upgradeTip(i)
+				return Research.tip(ctx, upIds[i])
 			end)
 		end
 		for kind, tab in tabs do
@@ -1471,7 +1505,7 @@ function Hud.start()
 				togglePanel(kind)
 			end)
 			tip(tab, function()
-				return { title = `{PANELS[kind].title} panel`, text = `Press {keyText(PANELS[kind].bind)} to open or close. Then press 1-6 or click a slot.\nEsc or right-click closes it.` }
+				return { title = `{PANELS[kind].title} panel`, text = `Press {keyText(PANELS[kind].bind)} to open or close. Then press 1-6 or click a slot.\n{keyText("Cancel")}, right-click or a click outside closes it.` }
 			end)
 		end
 		for i = 1, Game.MaxQueue do
@@ -1527,6 +1561,7 @@ function Hud.start()
 		end
 		refreshGroups = Groups.start(ctx)
 		refreshBillboard = Billboard.start(ctx)
+		refreshEntityMenus = EntityMenus.start(ctx)
 	end
 	Fx.wireAll(gui)
 
@@ -1585,7 +1620,7 @@ function Hud.start()
 
 	-- Hotkeys, all from Config/Keys and only in the contexts it lists: Z / X / C open a panel, the digits
 	-- are its slots, J / K / L set the stance, U upgrades, Backspace cancels the last queued unit or
-	-- build, F1 toggles the controls card, Esc closes the panel. Never while typing. R / H / F / G /
+	-- build, F1 toggles the controls card, Q closes the panel. Never while typing. R / H / F / G /
 	-- B / Ctrl+A / the groups belong to the input controller. The `processed` flag is ignored on
 	-- purpose: other scripts in this place mark keys processed.
 	UserInputService.InputBegan:Connect(function(input)
@@ -1595,14 +1630,17 @@ function Hud.start()
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rmb = { time = os.clock(), moved = 0, open = panelKind ~= nil }
 			return
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			Popups.clickAt(Vector2.new(input.Position.X, input.Position.Y)) -- a click outside closes what is open
+			return
 		elseif input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
 		local name = input.KeyCode.Name
-		local ctx = InputContext.get()
+		local context = InputContext.get()
 		local function hit(bind: string): boolean
 			local b = Keys.Bindings[bind]
-			return name == b.key and table.find(b.contexts, ctx) ~= nil
+			return name == b.key and table.find(b.contexts, context) ~= nil
 		end
 		for _, kind in PANEL_ORDER do
 			if hit(PANELS[kind].bind) then
@@ -1611,7 +1649,7 @@ function Hud.start()
 			end
 		end
 		if hit("Cancel") then
-			if ctx == "panel" then
+			if context == "panel" then
 				setPanel(nil)
 			end
 		elseif hit("Help") then
@@ -1626,9 +1664,10 @@ function Hud.start()
 			setStance("Advance")
 		elseif hit("Retreat") then
 			setStance("Retreat")
-		elseif ctx == "panel" and DIGITS[input.KeyCode] then
+		elseif context == "panel" and DIGITS[input.KeyCode] then
 			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
-				activateUpgrade(DIGITS[input.KeyCode])
+				local i = DIGITS[input.KeyCode]
+				Research.activate(ctx, upIds[i], upSlots[i])
 			else
 				activate(DIGITS[input.KeyCode])
 			end
@@ -1658,13 +1697,16 @@ function Hud.start()
 		elseif name == "KeepUpgrade" and data.done and Defs.KeepTiers[data.tier] then
 			toast(`Your keep is now a {Defs.KeepTiers[data.tier].name}`)
 		elseif (name == "Deposit" or name == "Bounty") and typeof(data.position) == "Vector3" then
-			floatText(`+{data.amount}`, if data.resType == "Mana" then C.Mana else C.Gold, data.position)
+			floatText(`+{math.round(data.amount)}`,if data.resType == "Mana" then C.Mana else C.Gold, data.position)
 		end
 	end)
 
 	RunService.PreRender:Connect(function() -- four ray-plane hits: the camera box tracks the camera every frame
 		refreshView()
 		tickRadials()
+		if tipOwner and not touch then
+			placeTip() -- follows the pointer
+		end
 	end)
 
 	local beat = 0
@@ -1680,6 +1722,10 @@ function Hud.start()
 		refreshSlots()
 		refreshGroups()
 		refreshBillboard()
+		refreshEntityMenus()
+		if #ops > 0 then
+			refreshTeam() -- drop the optimistic queue changes the server has confirmed or ignored
+		end
 		sinceShine += 0.2
 		if sinceShine >= SHINE_EVERY then
 			sinceShine = 0

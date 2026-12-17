@@ -24,6 +24,7 @@ local Animations = require(Render.Animations)
 local Rig = require(Render.Rig)
 local Overlays = require(Render.Overlays)
 local Highlights = require(Render.Highlights)
+local Underplates = require(Render.Underplates)
 local StructureArchers = require(Render.StructureArchers)
 local Fx = require(script.Parent.Parent.Vfx.Fx)
 
@@ -31,6 +32,7 @@ local SMOOTH = 14 -- 1/s: how hard a rig chases its root (the root steps at 15 H
 local SNAP = 12 -- studs: further than this is a teleport (ungarrison), not a walk
 local STRIDE = 1.6 -- walk-cycle radians per stud travelled
 local WALK_CLIP_SPEED = 1.7 -- the owner's Walk clip plays this much faster than authored, so feet keep up with the ground
+local HOVER_BOB, HOVER_RATE = 0.35, 2.4 -- flyers: bob height in studs, bob speed in rad/s
 local POLL_EVERY = 4 -- frames between attribute reads of one unit
 local FAR_EVERY = 8 -- frames between updates of an off-screen unit (never animated); also structure polls
 
@@ -40,16 +42,16 @@ local R = {
 	acquire = Rig.acquire :: (string) -> RigInst,
 	release = Rig.release :: (RigInst) -> (),
 	setFade = Rig.setFade :: (RigInst, number) -> (),
-	setCarry = Rig.setCarry :: (RigInst, string?) -> (),
+	setCarry = Rig.setCarry :: (RigInst, string?, number?) -> (),
 	place = Rig.place :: (RigInst, CFrame, Animations.Pose, { BasePart }, { CFrame }, number, boolean?) -> number,
 	play = Rig.play :: (RigInst, string?, number) -> boolean,
 }
 type Unit = {
 	root: BasePart, index: number, cf: CFrame, half: number, pose: Animations.Pose,
 	rig: RigInst?, torso: BasePart?, id: number, team: number, typeId: string, style: string,
-	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?,
+	stance: { ra: number?, la: number? }?, state: string, hidden: boolean, tick: unknown, carry: string?, carryLevel: number,
 	hp: number, maxHp: number, attackAt: number, deadAt: number?, moveAmt: number, walk: number, seed: number,
-	clips: string?, blocking: boolean, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
+	lift: number, clips: string?, blocking: boolean, inGroup: boolean, healUntil: number, hpSeen: boolean, aura: Fx.Aura?, auraName: string?,
 	ring: Overlays.DashRing?, disc: Overlays.Ring?, bar: Overlays.Bar?, barHp: number?,
 }
 type Structure = { part: BasePart, bar: Overlays.Bar?, shown: number? }
@@ -159,10 +161,10 @@ local function refreshOverlays(u: Unit)
 		Overlays.freeRing(u.disc)
 		u.disc = nil
 	end
-	if u.disc and u.disc.a.Color3 ~= color then
-		u.disc.a.Color3 = color -- the local player's team arrived after the disc was made
-	end
 	local hovered = hoverUnit == u
+	if u.disc then -- the disc under the unit brightens and widens on hover, takes the team colour when selected
+		Underplates.disc(u.disc, if sel then "select" elseif hovered then "hover" else "base", color, Looks.TeamColor[u.team] or Color3.new(1, 1, 1))
+	end
 	local want = alive and (sel or hovered or u.hp < u.maxHp)
 	local bar = u.bar
 	if want and not bar and rig then
@@ -180,7 +182,7 @@ local function refreshOverlays(u: Unit)
 	if bar then
 		if u.barHp ~= u.hp then
 			u.barHp = u.hp
-			Overlays.setBar(bar, u.hp / u.maxHp, u.maxHp, color)
+			Overlays.setBar(bar, u.hp / u.maxHp, u.maxHp, Looks.TeamColor[u.team] or Color3.new(1, 1, 1))
 		end
 		local def = Units.Defs[u.typeId]
 		local named = hovered or (sel and selectedCount <= NAMES_UP_TO)
@@ -207,6 +209,7 @@ local function poll(u: Unit, now: number)
 		u.style = def and (Looks.AttackByRole :: { [string]: string })[def.role] or "Swing"
 		u.stance = (Looks.Units[typeId] or Looks.Default).stance
 		u.clips = (Looks.Units[typeId] or Looks.Default).clips
+		u.lift = if def then def.hover or 0 else 0 -- flyers: the root part is already this high; the rig bobs around it
 	end
 	assert(rig)
 
@@ -235,11 +238,19 @@ local function poll(u: Unit, now: number)
 
 	u.blocking = root:GetAttribute("Blocking") == true -- a possessed unit holding its shield up
 
+	-- the cart fills while the miner swings (Fill 0..1, FillType), then holds the whole load until it unloads
 	local c = root:GetAttribute("Carry")
 	local carry = if type(c) == "string" then c else nil
-	if carry ~= u.carry then
-		u.carry = carry
-		R.setCarry(rig, carry)
+	local fill = root:GetAttribute("Fill")
+	local ft = root:GetAttribute("FillType")
+	local kind, level = carry, 1
+	if not carry and u.state == "Gather" and type(fill) == "number" and type(ft) == "string" then
+		kind, level = ft, fill
+	end
+	level = math.floor(level * 6 + 0.5) / 6
+	if kind ~= u.carry or level ~= u.carryLevel then
+		u.carry, u.carryLevel = kind, level
+		R.setCarry(rig, kind, level)
 	end
 
 	u.maxHp = num(root, "MaxHP", 1)
@@ -260,9 +271,9 @@ local function addUnit(root: Instance)
 	local u: Unit = {
 		root = root, index = #list + 1, cf = root.CFrame, half = root.Size.Y / 2, pose = Animations.new(),
 		rig = nil, torso = nil, id = 0, team = 0, typeId = "", style = "Swing", stance = nil,
-		state = "", hidden = false, tick = false, carry = nil, hp = 1, maxHp = 1,
+		state = "", hidden = false, tick = false, carry = nil, carryLevel = 0, hp = 1, maxHp = 1,
 		attackAt = -math.huge, deadAt = nil, moveAmt = 0, walk = 0, seed = math.random() * 10,
-		clips = nil, blocking = false, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
+		lift = 0, clips = nil, blocking = false, inGroup = false, healUntil = 0, hpSeen = false, aura = nil, auraName = nil,
 		ring = nil, disc = nil, bar = nil, barHp = nil,
 	}
 	list[u.index] = u
@@ -331,6 +342,8 @@ local function pollStructure(s: Structure)
 	local sel = selected[num(part, "EntityId", 0)] == true
 	Highlights.select(part, Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1), sel and hp > 0)
 	local hovered = hoverPart == part
+	local teamColor = Looks.TeamColor[num(part, "Team", 0)] or Color3.new(1, 1, 1)
+	Underplates.plate(part, if hp <= 0 then "base" elseif sel then "select" elseif hovered then "hover" else "base", sideColor(num(part, "Team", 0)), teamColor)
 	local want = hp > 0 and part:GetAttribute("Invulnerable") == nil and (building or hp < maxHp or sel or hovered) -- castle yard buildings have no bar
 	local bar = s.bar
 	if want and not bar then
@@ -357,7 +370,7 @@ local function pollStructure(s: Structure)
 		local key = frac + (if building then 2 else 0)
 		if key ~= s.shown then
 			s.shown = key
-			Overlays.setBar(bar, frac, maxHp, if building then Looks.Bars.build else sideColor(num(part, "Team", 0)))
+			Overlays.setBar(bar, frac, maxHp, teamColor, if building then Looks.Bars.build else nil)
 		end
 		Overlays.setText(bar, structureText(part, hovered or (sel and selectedCount <= NAMES_UP_TO)))
 	end
@@ -380,6 +393,7 @@ local function removeStructure(part: Instance)
 			Highlights.hover(nil)
 		end
 		Highlights.select(s.part, Color3.new(), false)
+		Underplates.plate(s.part, "base", Color3.new(), Color3.new())
 		if s.bar then
 			Overlays.freeBar(s.bar)
 		end
@@ -518,6 +532,10 @@ local function step(dt: number)
 		end
 		local half: number = u.half
 		cf *= CFrame.new(0, -half, 0) -- root centre -> feet
+		if u.lift > 0 then -- a flyer hovers: slow bob, drops to the ground when it dies
+			local bob = if u.deadAt then -u.lift * math.min(deadT / 0.5, 1) else math.sin((now + u.seed) * HOVER_RATE) * HOVER_BOB
+			cf *= CFrame.new(0, bob, 0)
+		end
 		if u.deadAt then -- tip over backwards about the feet, then fade
 			local f = pose.fall
 			cf = cf * CFrame.new(0, Rig.unit * 0.5 * f, 0) * CFrame.Angles(f * 1.5, 0, 0)
@@ -532,6 +550,7 @@ local function step(dt: number)
 		if u.clips then
 			local name = if u.deadAt or not visible then nil
 				elseif u.state == "Gather" then "Dig"
+				elseif u.state == "Attack" then "Attack" -- a miner fighting back (Miner/Attack, published clip)
 				elseif u.moveAmt > 0.05 then "Walk"
 				else nil
 			clipped = R.play(rig, name, if name == "Walk" then math.max(u.moveAmt, 0.3) * WALK_CLIP_SPEED else 1)
@@ -540,7 +559,7 @@ local function step(dt: number)
 
 		if u.ring or u.disc then
 			local scale = Overlays.scaleAt(sp.Z)
-			local ground = pos - Vector3.new(0, half, 0)
+			local ground = pos - Vector3.new(0, half + u.lift, 0) -- the shadow stays on the ground under a flyer
 			if u.ring then
 				Overlays.placeDash(u.ring, ground, scale)
 			end
@@ -586,6 +605,15 @@ end
 
 local UnitRenderer = {}
 
+-- The drawn rig parts of a unit root (nil while garrisoned or not built yet): Vfx/Stuck embeds arrows in them.
+function UnitRenderer.rigParts(root: Instance): { BasePart }?
+	local u = if root:IsA("BasePart") then byRoot[root] else nil
+	if not u or u.hidden or not u.rig then
+		return nil
+	end
+	return u.rig.parts
+end
+
 function UnitRenderer.start()
 	if not game:IsLoaded() then
 		game.Loaded:Wait() -- the owner's rig and gear models in ReplicatedStorage must be here before rigs are built
@@ -594,6 +622,7 @@ function UnitRenderer.start()
 	container.Name = "UnitRender"
 	container.Parent = Workspace
 	Overlays.init(container)
+	Underplates.init(container)
 	StructureArchers.init(container)
 
 	watch(Workspace:WaitForChild("Units"), addUnit, removeUnit)

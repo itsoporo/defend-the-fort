@@ -29,10 +29,11 @@ local LEGAL, ILLEGAL = Color3.fromRGB(110, 220, 120), Color3.fromRGB(230, 80, 70
 local PARCHMENT = Color3.fromRGB(232, 220, 190)
 
 type Ghost = {
-	root: BasePart, offsets: { [BasePart]: CFrame }, tinted: { BasePart }, ok: boolean?,
+	root: BasePart, offsets: { [BasePart]: CFrame }, sizes: { [BasePart]: Vector3 }, tinted: { BasePart }, ok: boolean?,
+	segment: number?, fv: Vector3, -- a wall ghost: the length it is stretched to along X, and that as a scale (x, 1, 1)
 	last: Vector3?, tiltX: number, tiltZ: number, spinX: number, spinZ: number, -- pendulum state (see sway)
 }
-type Spot = { cf: CFrame, ok: boolean, cmd: { [string]: any }? } -- cf = ground position and heading
+type Spot = { cf: CFrame, ok: boolean, cmd: { [string]: any }?, segment: number? } -- cf = ground position and heading; segment = a wall piece's stretched length
 
 local Build = {
 	pointer = nil :: Vector3?, -- screen position the ghost follows
@@ -112,6 +113,16 @@ local function blocked(def: Game.StructureDef, pos: Vector3): boolean
 	return false
 end
 
+-- True when the team already owns (or is raising) one of a `unique` structure (Barracks).
+local function haveOwn(typeId: string): boolean
+	for _, part in structuresFolder:GetChildren() do
+		if part:GetAttribute("TypeId") == typeId and part:GetAttribute("Team") == team then
+			return true
+		end
+	end
+	return false
+end
+
 local function allowed(def: Game.StructureDef, pos: Vector3): boolean
 	return math.abs(pos.X) <= Game.Map.halfLength
 		and math.abs(pos.Z) <= Game.Map.halfWidth
@@ -150,10 +161,11 @@ local function planLink(typeId: string, def: Game.StructureDef): ({ Spot }, stri
 	end
 	-- as in Sim: lookAt points -Z down the wall; a quarter turn lays the prefab's X along it
 	local base = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0)
-	local n = math.max(1, math.round(length / def.size.X))
+	-- as in Sim: ceil(length / segment) pieces, each stretched to length / n so they fill the span exactly
+	local n = math.max(1, math.ceil(length / def.size.X - 1e-4))
 	local spots: { Spot } = {}
 	for i = 1, n do
-		spots[i] = { cf = base * CFrame.new((i - (n + 1) / 2) * (length / n), 0, 0), ok = ok }
+		spots[i] = { cf = base * CFrame.new((i - (n + 1) / 2) * (length / n), 0, 0), ok = ok, segment = length / n }
 	end
 	if target then
 		spots[1].cmd = { type = "Build", structureType = typeId, fromId = from:GetAttribute("EntityId"), toId = target:GetAttribute("EntityId") }
@@ -199,7 +211,7 @@ local function plan(): ({ Spot }, string?)
 	local gold = teamState:GetAttribute("Gold") :: number? or 0
 	local spots: { Spot } = {}
 	for i, pos in points do
-		local ok = gold >= def.gold and allowed(def, pos)
+		local ok = gold >= def.gold and allowed(def, pos) and not (def.unique and haveOwn(typeId))
 		if ok then
 			gold -= def.gold
 		end
@@ -223,7 +235,7 @@ local function newGhost(typeId: string): Ghost
 		root.Material = Enum.Material.SmoothPlastic
 	end
 	root.Name = "BuildGhost"
-	local ghost: Ghost = { root = root, offsets = {}, tinted = {}, last = nil, tiltX = 0, tiltZ = 0, spinX = 0, spinZ = 0 }
+	local ghost: Ghost = { root = root, offsets = {}, sizes = {}, tinted = {}, last = nil, tiltX = 0, tiltZ = 0, spinX = 0, spinZ = 0, segment = nil, fv = Vector3.one }
 	for _, d in { root, table.unpack(root:GetDescendants()) } do
 		if d:IsA("BasePart") then
 			d.Anchored, d.CanCollide, d.CanQuery, d.CanTouch = true, false, false, false
@@ -231,6 +243,7 @@ local function newGhost(typeId: string): Ghost
 			if d ~= root then
 				ghost.offsets[d] = root.CFrame:ToObjectSpace(d.CFrame)
 			end
+			ghost.sizes[d] = d.Size
 			if d.Transparency < 1 then -- the prefab's footprint root stays invisible
 				d.Transparency = 0.5
 				table.insert(ghost.tinted, d)
@@ -288,10 +301,18 @@ local function step(dt: number)
 			ghost = newGhost(BuildMode.current :: string)
 			ghosts[i] = ghost
 		end
+		if spot.segment ~= ghost.segment then -- stretch the piece along its X to its share of the span
+			ghost.segment = spot.segment
+			local f = if spot.segment then spot.segment / ghost.sizes[ghost.root].X else 1
+			ghost.fv = Vector3.new(f, 1, 1)
+			for part, size in ghost.sizes do
+				part.Size = size * ghost.fv
+			end
+		end
 		local cf = sway(ghost, spot.cf * CFrame.new(0, ghost.root.Size.Y / 2, 0), dt)
 		ghost.root.CFrame = cf
 		for part, offset in ghost.offsets do
-			part.CFrame = cf * offset
+			part.CFrame = cf * (CFrame.new(offset.Position * ghost.fv) * offset.Rotation)
 		end
 		if ghost.ok ~= spot.ok then
 			ghost.ok = spot.ok

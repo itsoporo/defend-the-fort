@@ -137,6 +137,17 @@ local function join(...: Piece | { Piece }): { Piece }
 	return out
 end
 
+-- A pair of wings on the back of the torso (+Z), splayed up and out: a big plate and a smaller one under it per side.
+-- Flyers hover (Config.Units hover) and bob (UnitRenderer), so the wings sit still: they are drawn, not animated.
+local function wings(color: Color3, trim: Color3, span: number): { Piece }
+	local out: { Piece } = {}
+	for _, side in { 1, -1 } do
+		table.insert(out, { on = "Torso", size = v3(span, span * 1.15, 0.22), color = color, at = at(side * (0.9 + span * 0.5), 0.9, 0.85, 0, -side * 22, -side * 24) })
+		table.insert(out, { on = "Torso", size = v3(span * 0.75, span * 0.7, 0.22), color = trim, at = at(side * (1.1 + span * 0.55), -0.7, 0.95, 0, -side * 26, -side * 40) })
+	end
+	return out
+end
+
 local Looks = {}
 
 -- The owner's R6 rig, under ReplicatedStorage: parts "Head", "Torso", "Left Arm", "Right Arm",
@@ -197,9 +208,19 @@ local inCart = at(0.35, 2.2, -7.7, 0, 20, 15) -- crystal chunk heaped in the car
 
 -- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
 Looks.Carry = { size = v3(0.8, 1.1, 0.8), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
+-- Where each chunk of a growing load sits, relative to carryAt (rig units): the first is the centre, the rest
+-- pile up around it and on top, so a half-full cart looks half full.
+Looks.CarryHeap = {
+	CFrame.new(0, 0, 0),
+	CFrame.new(-0.85, -0.1, 0.5) * CFrame.Angles(0, 0.6, 0.2),
+	CFrame.new(0.85, -0.1, 0.4) * CFrame.Angles(0, -0.5, -0.2),
+	CFrame.new(0.1, -0.05, -0.95) * CFrame.Angles(0.2, 0.9, 0),
+	CFrame.new(-0.3, 0.75, 0.1) * CFrame.Angles(0, 0.4, 0.25),
+	CFrame.new(0.4, 0.8, -0.3) * CFrame.Angles(0.15, -0.7, 0),
+}
 
 -- One attack animation per `AttackTick`, chosen by Config.Units role. See Animations.luau.
-Looks.AttackByRole = { Miner = "Swing", Sword = "Swing", Spear = "Thrust", Archer = "Bow", Mage = "Swing", Healer = "Swing" }
+Looks.AttackByRole = { Miner = "Swing", Sword = "Swing", Spear = "Thrust", Archer = "Bow", Mage = "Swing", Healer = "Swing", Flyer = "Swing", Giant = "Swing" }
 
 -- The owner's Studio models (not in the Rojo tree, may be absent). path is under ReplicatedStorage.
 --   axis = "long": the longest side becomes the tool's +Y, tip = the end further from the Handle part;
@@ -301,6 +322,40 @@ local units: { [string]: Look } = {
 		hat = hat(v3(0.95, 0.95, 0.95), BONE_G, 0.4, "Ball"),
 		stance = TOOL_HOLD,
 		held = staff(BONE_G, rgb(255, 50, 70), 3.6),
+	},
+	-- Flyers: a plain R6 body that hovers (Config.Units hover) with a pair of wings and one head piece.
+	Angel = { -- ivory torso, pale legs, a glowing halo, white wings edged in gold, a gold staff with a white orb
+		colors = colors(rgb(238, 230, 200), rgb(205, 196, 168)),
+		hat = { on = "Head", shape = "Cylinder", size = v3(0.12, 1.2, 1.2), color = rgb(255, 236, 150), neon = true, at = at(0, 1.0, 0, 0, 0, 90) },
+		stance = TOOL_HOLD,
+		held = join(wings(rgb(246, 244, 236), GOLD, 3), staff(GOLD, rgb(255, 250, 225), 3.8)),
+	},
+	Colossus = { -- (drawn 2.2x by Config scale) steel-blue torso, navy legs, a gold helm, a timber-handled steel war-hammer
+		colors = colors(rgb(52, 88, 140), rgb(28, 44, 80)),
+		hat = cap(0.5, GOLD, 0.65),
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.34, 3.4, 0.34), color = WOOD, at = grip(90) * CFrame.new(0, 1.4, 0) },
+			{ on = "RightArm", size = v3(0.9, 1.1, 1.8), color = STEEL, at = grip(90) * CFrame.new(0, 3.3, 0) },
+			{ on = "RightArm", size = v3(1, 0.22, 1.9), color = GOLD, at = grip(90) * CFrame.new(0, 2.7, 0) },
+		},
+	},
+
+	Demon = { -- blood-crimson torso, black legs, a black crest, ragged dark wings with crimson edges, a staff with a fire orb
+		colors = { head = rgb(168, 112, 100), torso = rgb(112, 18, 30), arms = rgb(36, 26, 30), legs = rgb(28, 22, 26) },
+		hat = hat(v3(0.3, 0.75, 1), BLACK, 0.9),
+		stance = TOOL_HOLD,
+		held = join(wings(rgb(48, 16, 26), CRIMSON, 3.4), staff(IRON, rgb(255, 110, 30), 3.4)),
+	},
+	Gravelord = { -- (drawn 2.2x) dark crimson torso, charcoal legs, a bone crest, an ash-hafted iron great-axe topped with a skull
+		colors = colors(rgb(96, 18, 26), rgb(30, 28, 32)),
+		hat = hat(v3(0.35, 0.85, 1), BONE_G, 0.92),
+		stance = TOOL_HOLD,
+		held = {
+			{ on = "RightArm", size = v3(0.32, 3.6, 0.32), color = ASH, at = grip(90) * CFrame.new(0, 1.5, 0) },
+			{ on = "RightArm", shape = "Wedge", size = v3(0.3, 1.7, 1.6), color = IRON, at = grip(90) * CFrame.new(0, 3.0, -0.6) },
+			{ on = "RightArm", shape = "Ball", size = v3(0.75, 0.75, 0.75), color = BONE_G, at = grip(90) * CFrame.new(0, 3.75, 0) },
+		},
 	},
 }
 -- The Wildkin (neutral camps): moss torsos, bark-brown arms, bone or amber heads, bone gear.

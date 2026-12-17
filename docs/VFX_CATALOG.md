@@ -151,11 +151,14 @@ player (Size + Transparency), which `Flipbook.ring` already approximates with a 
 | Structure placed | `Dust` puff at the base + squash-and-stretch settle | `Vfx/Placement.luau` |
 | Rally buff | `AuraRage` (Fire-Aura-01) | `UnitRenderer` -> `Fx.attach` |
 | Healing (HP gained) | `AuraHeal` (RNG-Aura-03) | `UnitRenderer` -> `Fx.attach` |
+| Arrow landing on a unit / structure | the arrow Part stays embedded 4-6 s then fades (max 8 per target, 200 total), follows the hit part | `Vfx/Stuck.luau` via `Controllers/Vfx` (`UnitRenderer.rigParts`) |
+| Unit hit / death | `BloodDrops` (+ `BloodSplat`, `Smoke` on heavy hits and deaths); Gravemark bleeds ichor (dark red-black); scaled by root size | `Vfx/Hits.luau` (`Hits.hit`, `Hits.death`) |
+| Structure hit | `Chips` in the structure's own colour; heavy hits add `Dust` + `Smoke`; the building wobbles ~0.2 s | `Vfx/Hits.luau`, `Vfx/Shake.luau` |
 | Damage number pop | decals `burst` 6490035152, `star thing` 1084970835 as ImageLabels | `Controllers/DamageText.luau` |
 | Spell casts (not wired) | Kit white flipbooks, `light ray(s)`, `flare`, `light ring` decals | catalogue only |
 | Power impacts (not wired) | `Big/*`, SkillMeshes shockwaves, `Area` Kit parts | catalogue only |
 
-## Curated set: `ReplicatedStorage.Assets.Vfx` (place-only, 8 templates, 32 emitters)
+## Curated set: `ReplicatedStorage.Assets.Vfx` (place-only, 12 templates, 36 emitters)
 
 | Name | Source | Scale | Emitters | Notes |
 |---|---|---|---|---|
@@ -165,6 +168,10 @@ player (Size + Transparency), which `Flipbook.ring` already approximates with a 
 | HitArrow | Explosions["explosion (invis me)"] sparks only | size 0.25, speed 0.07 | 2 | 4 sparks each |
 | Dust | HitFX.CraterDust | 0.25 | 1 | 6 puffs, `count`/`scale` options |
 | Boom | Explosions["Boom 1"] | 0.28, life x0.6 | 6 | scale up at runtime for big structures |
+| BloodDrops | ParticleSamples.Anime["Blood-02"] | 1.6, speed 0.4, life x0.45 | 1 | Tint, gravity droplets; recoloured blood/ichor |
+| BloodSplat | ParticleSamples.Anime["Blood-Punch-01"] | 0.45 | 2 | Tint, 4x4 splat flipbooks |
+| Smoke | ParticleSamples.Anime["Smoke-01"] | 0.4, life x1.4 | 1 | Tint (grey puff, 3 per play) |
+| Chips | ParticleSamples.Anime["Blood-02"] sprite recoloured stone | 1.6, spread 80 | 1 | Tint, stone colour of the hit structure |
 | AuraRage | ParticleSamples.Auras["Fire-Aura-01"] | 0.36, Rate x0.5 | 6 | attached, LockedToPart |
 | AuraHeal | ParticleSamples.Auras["RNG-Aura-03"] | 0.18, Rate x0.5 | 4 | attached |
 

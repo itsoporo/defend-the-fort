@@ -79,6 +79,15 @@ local Roles: { [string]: Kit } = {
 		E = { name = "Ward", kind = "ward", cooldown = 16, radius = 12, duration = 5, taken = 0.6,
 			text = "Allies within 12 studs take 40% less damage for 5 s." },
 	},
+	Flyer = { -- Demon's kit; the Angel overrides it below
+		attack = "bolt",
+		Q = { name = "Hellburst", kind = "nova", cooldown = 9, radius = 7, damage = 1.3,
+			text = "A burst of fire around you: 130% damage to every enemy within 7 studs." },
+		E = { name = "Swoop", kind = "dash", cooldown = 7, dist = 14, speed = 36, dir = "aim", damage = 0.8,
+			text = "Dive toward the cursor, scorching whoever you pass over." },
+		R = { name = "Hellfire", kind = "meteor", cooldown = 16, radius = 7, damage = 3.2, delay = 1.1, range = 28,
+			text = "Call a firestorm onto the cursor: a warning ring, then 320% damage in 7 studs." },
+	},
 	Giant = {
 		attack = "melee",
 		Q = { name = "Quake", kind = "slam", cooldown = 9, radius = 8, damage = 1.4, stun = 1.2,
@@ -96,6 +105,15 @@ local Types: { [string]: Kit } = {
 			text = "Drain every enemy within 10 studs and heal for half of it." },
 		E = { name = "Wither", kind = "wither", cooldown = 14, radius = 12, duration = 6, curse = 1.3,
 			text = "Enemies within 12 studs take 30% more damage from everyone for 6 s." },
+	},
+	Angel = {
+		attack = "bolt",
+		Q = { name = "Holy Nova", kind = "nova", cooldown = 9, radius = 7, damage = 1.2,
+			text = "A ring of light around you: 120% damage to every enemy within 7 studs." },
+		E = { name = "Benediction", kind = "ward", cooldown = 16, radius = 12, duration = 5, taken = 0.6,
+			text = "Allies within 12 studs take 40% less damage for 5 s." },
+		R = { name = "Heavenfall", kind = "meteor", cooldown = 16, radius = 6, damage = 2.6, delay = 1.2, range = 26,
+			text = "Call light onto the cursor: a warning ring, then 260% damage in 6 studs." },
 	},
 	Gnasher = { attack = "melee", Q = Roles.Sword.Q, E = Roles.Sword.E, R = Roles.Sword.R }, -- Wildkin carry no shield
 }

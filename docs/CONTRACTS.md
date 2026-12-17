@@ -64,7 +64,7 @@ be nil for a moment after join — wait for it). Each player has a normal Roblox
 
 | `cmd.type` | Fields | Effect |
 |---|---|---|
-| `Move` | `unitIds`, `position: Vector3` | Walk there, ignore enemies |
+| `Move` | `unitIds`, `position: Vector3`, optional `path: { Vector3 }` (1-16 points, the waypoint path from Ctrl + right click) | Walk there, ignore enemies. With `path` the units walk the points in order (`position` = the last one; each point gets the unit's formation offset); a bad point refuses the whole command. |
 | `AttackMove` | `unitIds`, `position` | Walk there, fight anything on the way |
 | `Attack` | `unitIds`, `targetId` | Chase and attack an enemy unit or structure |
 | `Gather` | `unitIds`, `resourceId` | Miners only: mine, carry home, repeat |
@@ -125,7 +125,7 @@ attack or garrison towers; they follow AttackMove orders a few studs behind the 
 
 Server: `Server/Possession.luau` (called from Sim's `stepUnit`, `kill`, `damage`, command handlers). Kits and numbers: `Shared/Config/Abilities` (`Abilities.of(typeId)`: Q/E/R slots by `kind`, `attack` style, `block` = damage-taken multiplier for units with a shield, `BlockSpeed`).
 Attributes on the unit root part: `Possessed` (true), `PossessedBy` (team id), `Blocking` (true while shielding), `Cd_Q` / `Cd_E` / `Cd_R` (`Workspace:GetServerTimeNow()` when the slot is ready). `ReplicatedStorage.MatchState.TeamN` attribute `PossessedId` (entity id, 0 = none): the client follows this, not its own guess.
-Client: `Controllers/Possession.luau` (camera tween 0.8 s to a third-person follow cam and back, input, bar, star). Keys (`Config/Keys`, context `possess`): P toggle (picks the selected unit, else the unit under the pointer), W A S D (camera-relative), mouse = aim (ground raycast), LMB / Space attack, Q / E / R abilities, F hold = block, RMB drag turns the camera, Esc or a short right click releases. Disables the RTS camera / PlayerModule controls while active; `InputContext.set("possess", on)`.
+Client: `Controllers/Possession.luau` (camera tween 0.8 s to a third-person follow cam and back, input, bar, star). Keys (`Config/Keys`, context `possess`): P toggle (picks the selected unit, else the unit under the pointer), W A S D (camera-relative), mouse = aim (ground raycast), LMB / Space attack, Q / E / R abilities, F hold = block, RMB drag turns the camera, a short right click or P releases (Escape is never bound). Disables the RTS camera / PlayerModule controls while active; `InputContext.set("possess", on)`.
 Star: baked `StarterGui.Possession.Star` BillboardGui, cloned onto every possessed unit for ALL clients: gold if the unit is on the viewer's team, red otherwise. HUD bar: `StarterGui.Possession.Main` (baked by `tools/studio/bake_possession.luau`; uses `UI/Radial` for cooldowns).
 Sim exports used: `closest, clampToMap, moveToward, restore, healCast, castBolt, burst, setState, mod`. Possessed units are skipped by `ownUnits` (no auto-orders) and by the AI.
 
@@ -165,9 +165,52 @@ structure's `Projectile` event start at their hands.
 `require(script.Parent.Parent.BuildMode)` — shared placement state: `current` (structure type or nil), `set(typeOrNil)`, `Changed`.
 `require(script.Parent.Parent.PowerMode)` — shared power aiming: `current` (power id or nil), `pointer` (screen point), `set(idOrNil)`, `cast(groundOrNil)`, `Changed`. Controllers/Powers owns the bar and ring; Input casts / cancels.
 `require(script.Parent.Parent.Selection)` also holds control groups: `groups[n]` (n = 1-5, unit ids), `saveGroup(n, ids)`, `GroupsChanged` (fires n). Input saves on Ctrl+digit and recalls on digit (double tap centres the camera), only while `InputContext.get() == "world"`.
-`require(script.Parent.Parent.InputContext)` — which keys are live: `get()` returns `"world"|"panel"|"formation"|"possess"|"build"|"power"|"attack"` (priority possess > formation > power > build > attack > panel > world), `changed` (fires the new name). `build` / `power` follow BuildMode / PowerMode by themselves; Input sets `attack` and `formation`; the HUD calls `InputContext.set("panel", open)` while a Z / X / C panel is open (digits are then panel slots and an Esc / right click only closes it: Input skips clearing the selection and ordering), the possession code calls `InputContext.set("possess", on)` (Input then ignores keys and mouse). Which key belongs to which context is `Shared/Config/Keys`; Input reads it.
-Hold F (Input/FormationPreview): LocalPlayer attributes `FormationName` (string, the type) and `FormationPerRow` (number) are set while F is held and cleared on release; wheel or Q / E cycle `Formations.Types`, Shift+wheel = units per rank, Ctrl+wheel = spacing; release commits `Orders.formation(team, pos, perRow, gap, kind)`; right click / Esc cancels.
+`require(script.Parent.Parent.InputContext)` — which keys are live: `get()` returns `"world"|"panel"|"waypoint"|"formation"|"possess"|"build"|"power"|"attack"` (priority possess > formation > waypoint > power > build > attack > panel > world), `changed` (fires the new name). `build` / `power` follow BuildMode / PowerMode by themselves; Input sets `attack` and `formation`; the HUD calls `InputContext.set("panel", open)` while a Z / X / C panel is open (digits are then panel slots and Q / a click outside / a short right click only closes it: Input skips clearing the selection and ordering), `Input/Waypoints` sets `waypoint` while a Ctrl path is being drawn, the possession code calls `InputContext.set("possess", on)` (Input then ignores keys and mouse). Which key belongs to which context is `Shared/Config/Keys`; Input reads it.
+Hold F (Input/FormationPreview): LocalPlayer attributes `FormationName` (string, the type) and `FormationPerRow` (number) are set while F is held and cleared on release; wheel or Q / E cycle `Formations.Types`, Shift+wheel = units per rank, Ctrl+wheel = spacing; release commits `Orders.formation(team, pos, perRow, gap, kind)`; right click / Q cancels.
 `Input/Orders` per-unit API for the billboard over one selected unit (each returns false when it cannot act, and logs to OrderLog so the path line shows): `Orders.send(unitId)` (AttackMove alone to the enemy statue; not for miners), `Orders.recall(unitId)` (Move to the own rally point), `Orders.garrison(unitId)` (Garrison in the nearest own finished keep / outpost / tower with room; towers take ranged units only).
+
+## V3 additions (GAME workstream)
+
+**Pacing.** Everything is slower, config only: unit `trainTime` x2, miners `mineTime` 5 / 4.5 s (carry still 50), `Game.Start.passiveGold` 0.5 /s,
+structure `buildTime` x2 (Barracks 45 s), keep tiers 75 s / 110 s, yard research x1.5 (`Upgrades` `TIME_SCALE`).
+
+**Miner combat** (`Game.MinerFight`, Sim `minerFight`, miner defs now `damage` 6, `range` 2.2, `cooldown` 1.2). A miner with a Gather / Build order or no
+order fights ONLY when (a) it has no order (its node ran dry and no other exists) and an enemy unit is within `aggro` 8 studs, (b) a melee unit hit it in the last
+`memory` 3 s, or (c) an enemy Sword-role unit is within `sense` 3 studs. A foe farther than `chase` 7 studs is dropped. The order is kept, so mining resumes by
+itself. While it fights its `State` is `Attack` and `AttackTick` ticks: the client plays the published clip `Miner/Attack` (Render/Rig `PUBLISHED`,
+rbxassetid://114341665831155). Move / Garrison orders (retreats) never fight.
+
+**Barracks** (`Game.Structures.Barracks`, 300 gold, 900 HP, 45 s, `unique` = one per team, in `Game.BuildOrder` as the 5th slot). When finished it opens the team's
+second production queue: units whose def has `bay = "Barracks"` (Bladesworn/Reaver, Bulwark/Dreadguard) are trained there instead of at the keep, spawn
+`spawnAhead` 6 studs in front of it and walk to its own rally point (`rallyAhead` 12). Structure part attributes: `Rally` (Vector3, where its units gather).
+`MatchState.TeamN` attributes: `BarracksId` (0 = none), `BarracksQueueCount`, `BarracksQueueType`, `BarracksQueueProgress` 0..1, `BarracksQueue` (comma list),
+mirroring `QueueCount` / `QueueType` / `QueueProgress` / `Queue` of the keep queue. Commands: `Train` takes an optional `at` = "Keep" / "Barracks" (default:
+infantry go to the Barracks once one is finished and its queue has room, else the keep); `CancelTrain` takes `barracks = true` for the Barracks queue;
+new `SetRally` { position } moves the Barracks' rally point. Reasons: "you have no Barracks", "the Barracks trains infantry only", `you already have a Barracks`.
+Destroying the Barracks refunds its whole queue. The Barracks prefab `Assets.Models.Structures.Barracks` (tools/studio/bake_barracks.luau) has parts named
+`Banner`, which Sim tints with `Game.TeamColors[team]` when a site is placed.
+
+**Walls.** A wall of length N is `n = ceil(N / Wall.size.X)` pieces (`Wall.size.X` = 6), each `N / n` studs: the prefab's `Segment` is stretched along X to fill the
+span exactly, no gaps and no overlaps. The client ghost (Input/Build) shows the same split (`Spot.segment`).
+
+**Flyers** (`flying = true`, `hover` studs; Angel / Demon, role `Flyer`, keep tier 2, 2 pop, gold + mana). The unit's root part floats `hover` studs above
+the ground (Y of its centre = size/2 + hover; `Entity.pos` stays on the ground), the client draws the R6 body with wings and a bob. They ignore walls and stakes when
+moving, never get separated from ground units, and take damage only from ranged attackers (`ranged`, `bolt` mages, `heal` drain casters, keep / tower arrows, Powers):
+a melee unit never targets them (`Attack` orders from melee units on a flyer are ignored) and its blows do nothing. `Projectile` events to or from a flyer carry
+`fromPos` / `toPos` with the hover height already added to Y. Angel: smite bolt (`bolt` "Bolt", `splash`) plus passive Benediction (heals allies within 9 studs, 3 HP every 4 s).
+Demon: fire bolt (`bolt` "Hex" orb for now: VFX may add a "Fire" kind) and passive Dark Wings (+10% speed). Counters: `Archer` x1.5 vs `Flyer`; `Flyer` x1.5 vs Miner / Healer, x1.25 vs Mage.
+
+**Giants** (`Colossus` Oathbound / `Gravelord` Gravemark, role `Giant`, scale 2.2, HP 1400, 5 pop, gold + mana, keep tier 3). `requires = "GiantsRite"`: `Train` refuses
+("needs Giant's Rite") until that Armory upgrade (`Config.Upgrades` kind `unlock`, 800 gold + 300 mana, needs the Citadel) is researched: `MatchState.TeamN.Upgrade_GiantsRite` = 1.
+`cleave` 4: each blow also hits everything within 4 studs of the target for 60 %; `structureMult` 3. Possession kit: role `Giant` (Quake / Stampede).
+
+**Possession kits for the new units** (`Config/Abilities`): Angel Q Holy Nova (nova), E Benediction (ward), R Heavenfall (meteor); Demon (role `Flyer`) Q Hellburst (nova),
+E Swoop (dash toward the cursor), R Hellfire (meteor); both left-click a bolt. Giants: the `Giant` role kit.
+
+**For the HUD (UI agent).** Rosters are data: `Units.Roster[faction]` now has 8 entries (…, `Angel`/`Demon`, `Colossus`/`Gravelord`, hotkeys 7 and 8); the panel slots are baked, so
+`tools/studio/bake_hud.luau` must be re-run for the extra Unit slots and the Barracks slot (`Game.BuildOrder`). A unit def with `requires` is locked until
+`MatchState.TeamN` attribute `Upgrade_<requires>` >= 1 (and `tier` <= `KeepTier`). New icon keys in `assets/ui/manifest.json`: `icon_unit_Angel|Demon|Colossus|Gravelord`, `icon_structure_Barracks`
+(run `tools/studio/manifest_to_luau.py` before baking). The Barracks queue row reads the `Barracks*` attributes above; its rally can be set with `SetRally`.
 
 ## File ownership (parallel work — stay inside your files)
 
@@ -204,3 +247,17 @@ Need a change in someone else's file or in the contract? Don't edit it: say so i
 - **Post**: anchor for walls; upgrades to **Tower**. Towers have `GarrisonCount`; only ranged units (archers) may garrison (`Garrison` command, `capacity` 4). A tower fires one arrow of its own plus one per archer inside (`garrisonMult`).
 - **Wall**: a segment between two posts. Its part is centred between them with X along the wall and `Size.X` = its length. Falls when either post falls.
 - Structure parts are prefabs from `ReplicatedStorage.Assets.Models.Structures.<TypeId>`: a root BasePart (the footprint box, carries all attributes) with the visible parts inside it. Unfinished ones are drawn semi-transparent by the server. Always resolve a hit part to its ancestor that is a direct child of `Workspace.Structures`.
+
+
+## UI workstream additions (client only)
+
+- **Keys**: Escape is never bound. `Cancel` = Q (contexts world, panel, waypoint, build, power, attack). In `world` Q closes the newest open popup (`UI/Popups`: the Z / X / C panel, the controls card) and, with none open, clears the selection. Clicking anywhere outside an open popup closes it too (Hud calls `Popups.clickAt` on every left press / touch). `WaypointCommit` = Return (context waypoint), `FightersOnly` = V (contexts world, panel).
+- **Waypoint path**: hold Ctrl and right click the ground to add numbered nodes (max 16, polyline from the group); releasing Ctrl or Return sends ONE `Move` with `path`; Q cancels. `InputContext "waypoint"` is live while drawing. Client: `Input/Waypoints`; template `Assets.Templates.WaypointNode`.
+- **Fighters only**: `Selection.fightersOnly` / `Selection.setFightersOnly(on)` / `Selection.FightersChanged`; box select, double-click select and Ctrl+A skip miners while it is on (HUD toggle `Groups.FightersToggle`, key V). Lasts for the match.
+- **Order feedback**: every sent order plays `Input/MoveFx` (arrow drops into a ring; red for attack): template `Assets.Templates.OrderMarker`.
+- **Hover / selection plates**: `Render/Underplates`: the unit disc becomes bigger and brighter (soft white own, red enemy) when hovered and team colour when selected; structures and obstacles get a pooled square `BoxHandleAdornment` plate sized to the footprint.
+- **HP bars**: `Overlays.bar / setBar(bar, frac, maxHp, teamColor, fillColor?)` use `Assets.Templates.HpBar` (segments of ~100 HP, trailing chip, white flash on loss, team-colour pip). Blue segments while a structure is built. The owner's `HealthBar` / `HealthTick` templates are no longer used by the bars but are kept.
+- **Billboards** (baked in `Hud.Templates`, driven by `UI/BillboardKit`; while the pointer is over one the player attribute `HudHover` is true): `UnitBillboard` (buttons ATTACK / DEFEND / GARRISON / CONTROL on top: `Orders.send / recall / garrison / control`), `CrystalBillboard` ("Send miner": `Orders.sendMiner` = Gather with the nearest idle, else any, miner), `SiteBillboard` ("Assign builder": `Orders.assignBuilder` = Build with the nearest free miner), `ResearchBillboard` (floats over your yard building that is researching, from `UpgradeProgress_<id>`).
+- **Panels** (lower right, over the minimap): `ResourcePanel` (a selected crystal: `Amount` and a bar against what it started with), `YardPanel` (your Forge / Fletcher / Armory / Mason's Yard: one row per upgrade, shared logic in `UI/Research`), `InfoPanel` (other structures), `SelectionPanel` (units).
+- **Training queue** is optimistic on the client: Train / CancelTrain show in the queue bar at once and are dropped once the server's `Queue` attribute differs (or after 1 s). Queued / full-queue slots show a `Grey` disc; radial wipes and icons are circles.
+- Tooltips follow the mouse (pinned to the pressed control on touch).

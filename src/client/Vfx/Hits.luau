@@ -6,13 +6,24 @@
 
 local Workspace = game:GetService("Workspace")
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local Fx = require(script.Parent.Fx)
+local Shake = require(script.Parent.Shake)
+local Stuck = require(script.Parent.Stuck)
 local Looks = require(script.Parent.Parent.Render.UnitLooks)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Game = require(Shared.Config.Game)
+local Units = require(Shared.Config.Units)
 
 local HEAVY = 0.18 -- share of MaxHP
 local CRIT = 0.4
 local GAP = 0.12 -- s between two light impacts in the same 5-stud patch (a big melee stays legible)
 local WHITE = Color3.new(1, 1, 1)
+local BLOOD = Color3.fromRGB(150, 14, 14)
+local ICHOR = Color3.fromRGB(64, 8, 24) -- Gravemark bleed dark red-black
+local SMOKE = Color3.fromRGB(165, 160, 152)
+local STONE = Color3.fromRGB(150, 145, 135)
 
 local Hits = {}
 
@@ -47,6 +58,48 @@ local function afterArrow(pos: Vector3, now: number): boolean
 	return false
 end
 
+-- Blood colour of a unit (the undead faction bleeds ichor) and its body scale (root size over the base unit), so a Giant
+-- gets bigger splashes and a flier is covered too: everything is drawn at the root's own position.
+local function bloodOf(part: BasePart): (Color3, number)
+	local def = (Units.Defs :: { [string]: { faction: string } })[tostring(part:GetAttribute("TypeId"))]
+	return if def and def.faction == "Gravemark" then ICHOR else BLOOD, math.clamp(part.Size.Y / Game.UnitSize.Y, 0.75, 3)
+end
+
+-- A structure's own colour, softened toward stone, for its chips.
+local function stoneOf(part: BasePart): Color3
+	local parts = Stuck.visibleParts(part)
+	local p = parts[1]
+	return if p then p.Color:Lerp(STONE, 0.4) else STONE
+end
+
+-- Blood (or ichor) on a unit that took a blow: droplets always, a splat and a smoke puff on a heavy one.
+local function bleed(pos: CFrame, color: Color3, scale: number, share: number)
+	local opts: Fx.Opts = { color = color, scale = scale, count = if share >= HEAVY then 1.7 else 1 }
+	Fx.play("BloodDrops", pos, opts)
+	if share >= HEAVY then
+		Fx.play("BloodSplat", pos, opts)
+		Fx.play("Smoke", pos, { color = SMOKE, scale = scale })
+	end
+end
+
+-- A unit died at `pos`: a big splash and a smoke puff (dust is Controllers/Vfx's dust_puff).
+function Hits.death(pos: Vector3, root: BasePart?, typeId: string?)
+	local color, scale = BLOOD, 1
+	if root then
+		color, scale = bloodOf(root)
+	else
+		local def = (Units.Defs :: { [string]: { faction: string, scale: number? } })[typeId or ""]
+		if def then
+			color = if def.faction == "Gravemark" then ICHOR else BLOOD
+			scale = math.clamp(def.scale or 1, 0.75, 3)
+		end
+	end
+	local cf = CFrame.new(pos + Vector3.new(0, 0.3 * scale, 0))
+	Fx.play("BloodDrops", cf, { color = color, scale = scale, count = 2 })
+	Fx.play("BloodSplat", cf, { color = color, scale = scale })
+	Fx.play("Smoke", cf, { color = SMOKE, scale = scale })
+end
+
 -- `part` lost `damage` HP (a unit root or a structure's root part).
 function Hits.hit(part: BasePart, damage: number, maxHp: number)
 	local cam = Workspace.CurrentCamera
@@ -66,16 +119,32 @@ function Hits.hit(part: BasePart, damage: number, maxHp: number)
 	end
 	local now = os.clock()
 	local share = damage / math.max(maxHp, 1)
+	if isStructure then
+		Shake.hit(part, share) -- every blow rocks the building a little
+	end
 	if share < HEAVY and afterArrow(pos, now) then
 		return
 	end
 	local team = part:GetAttribute("Team")
+	local color, scale = BLOOD, 1
+	if isStructure then
+		color = stoneOf(part)
+	else
+		color, scale = bloodOf(part)
+	end
 	local opts: Fx.Opts = { color = tintFor(if type(team) == "number" then team else 0) }
 	local face = CFrame.lookAt(pos, cam.CFrame.Position)
 	if share >= HEAVY then
 		Fx.play("HitHeavy", face, opts)
 		if share >= CRIT then
 			Fx.play("HitCrit", face, opts)
+		end
+		if isStructure then
+			Fx.play("Chips", face, { color = color, count = 1.7 })
+			Fx.play("Dust", CFrame.new(pos), { color = SMOKE })
+			Fx.play("Smoke", CFrame.new(pos), { color = SMOKE, scale = 1.3 })
+		else
+			bleed(face, color, scale, share)
 		end
 		return
 	end
@@ -85,6 +154,11 @@ function Hits.hit(part: BasePart, damage: number, maxHp: number)
 	end
 	lastLight[key] = now
 	Fx.play("HitLight", face, opts)
+	if isStructure then
+		Fx.play("Chips", face, { color = color })
+	else
+		bleed(face, color, scale, share)
+	end
 end
 
 return Hits

@@ -27,6 +27,9 @@ export type UnitDef = {
 	ranged: boolean?, bolt: string?, splash: number?, blind: number?, curse: number?, curseTime: number?,
 	heal: number?, chain: number?, chainRange: number?, drain: boolean?,
 	bounty: number?, structureMult: number?, scale: number?,
+	flying: boolean?, hover: number?, -- Flyer: hovers `hover` studs up, ignores walls, only ranged units / arrows reach it
+	cleave: number?, -- melee splash radius around the struck target (Giants), 60% damage
+	requires: string?, -- castle upgrade id that must be researched before it can be trained (Giants)
 	passive: Passive,
 }
 
@@ -48,53 +51,73 @@ local P: { [string]: Passive } = {
 	Siphon = { id = "Siphon", name = "Siphon", siphon = 0.5, text = "Heals itself for half of what it drains." },
 	Frenzy = { id = "Frenzy", name = "Frenzy", speed = 1.1, text = "Runs 10% faster." },
 	Brambles = { id = "Brambles", name = "Brambles", reflect = 0.1, text = "Reflects 10% of melee damage back at the attacker." },
+	Benediction = { id = "Benediction", name = "Benediction", pulse = 3, pulseEvery = 4, pulseRadius = 9,
+		text = "Every 4 s a warm light heals every ally within 9 studs for 3 HP." },
+	DarkWings = { id = "DarkWings", name = "Dark Wings", speed = 1.1, text = "Flies 10% faster." },
+	Stonehide = { id = "Stonehide", name = "Stonehide", rangedTaken = 0.85, text = "Takes 15% less damage from arrows and other ranged attacks." },
+	GraveSpikes = { id = "GraveSpikes", name = "Grave Spikes", reflect = 0.1, text = "Reflects 10% of melee damage back at the attacker." },
 	ThickHide = { id = "ThickHide", name = "Thick Hide", rangedTaken = 0.8, text = "Takes 20% less damage from arrows and other ranged attacks." },
 }
 
 Units.Defs = {
 	-- The Oathbound
 	Delver = { name = "Delver", faction = "Oathbound", role = "Miner", bay = "MineOffice", hotkey = 1,
-		gold = 150, mana = 0, pop = 1, hp = 100, damage = 0, range = 2, cooldown = 1, speed = 6.1, aggro = 0,
-		trainTime = 6, carry = 50, mineTime = 3, passive = P.DeepPockets },
+		gold = 150, mana = 0, pop = 1, hp = 100, damage = 6, range = 2.2, cooldown = 1.2, speed = 6.1, aggro = 0,
+		trainTime = 12, carry = 50, mineTime = 5, passive = P.DeepPockets },
 	Bladesworn = { name = "Bladesworn", faction = "Oathbound", role = "Sword", bay = "Barracks", hotkey = 2,
 		gold = 125, mana = 0, pop = 1, hp = 120, damage = 15, range = 2.5, cooldown = 1, speed = 7.4, aggro = 22,
-		trainTime = 5, passive = P.Oathkeeper },
+		trainTime = 10, passive = P.Oathkeeper },
 	Longbow = { name = "Longbow", faction = "Oathbound", role = "Archer", bay = "Range", hotkey = 3,
 		gold = 300, mana = 0, pop = 1, hp = 80, damage = 12, range = 34, cooldown = 1.4, speed = 6.1, aggro = 36,
-		trainTime = 8, ranged = true, passive = P.SteadyAim },
+		trainTime = 16, ranged = true, passive = P.SteadyAim },
 	Bulwark = { name = "Bulwark", faction = "Oathbound", role = "Spear", bay = "Barracks", hotkey = 4,
 		gold = 450, mana = 50, pop = 2, hp = 350, damage = 20, range = 4, cooldown = 1.3, speed = 5.1, aggro = 22,
-		trainTime = 10, tier = 2, passive = P.ShieldWall },
+		trainTime = 20, tier = 2, passive = P.ShieldWall },
 	-- Shrine casters. Mage: bolt = projectile kind, splash = burst radius (enemies only), blind = s the
 	-- struck lose before their next swing, curse = damage taken x this for curseTime s.
 	-- Healer: heal per cast on the most hurt ally in range; chain = extra jumps within chainRange
 	-- (each 0.7x the last); drain = only casts while draining `damage` from an enemy in range.
 	Lumen = { name = "Lumen", faction = "Oathbound", role = "Mage", bay = "Shrine", hotkey = 5, tier = 2,
 		gold = 350, mana = 150, pop = 2, hp = 110, damage = 18, range = 26, cooldown = 2.4, speed = 5.4, aggro = 30,
-		trainTime = 12, bolt = "Bolt", splash = 4, blind = 0.8, passive = P.Radiance },
+		trainTime = 24, bolt = "Bolt", splash = 4, blind = 0.8, passive = P.Radiance },
 	Mender = { name = "Mender", faction = "Oathbound", role = "Healer", bay = "Shrine", hotkey = 6, tier = 2,
 		gold = 250, mana = 125, pop = 2, hp = 90, damage = 0, range = 18, cooldown = 2, speed = 5.8, aggro = 30,
-		trainTime = 10, heal = 12, chain = 2, chainRange = 8, passive = P.Mending },
+		trainTime = 20, heal = 12, chain = 2, chainRange = 8, passive = P.Mending },
+
+	Angel = { name = "Angel", faction = "Oathbound", role = "Flyer", bay = "Aerie", hotkey = 7, tier = 2,
+		gold = 400, mana = 150, pop = 2, hp = 160, damage = 12, range = 22, cooldown = 1.8, speed = 8.4, aggro = 28,
+		trainTime = 30, bolt = "Bolt", splash = 2.5, flying = true, hover = 5, passive = P.Benediction },
+	-- Giants: unlocked by the "Giant's Rite" castle upgrade (Config.Upgrades, Armory, needs the Citadel). Slow, big, splash melee.
+	Colossus = { name = "Colossus", faction = "Oathbound", role = "Giant", bay = "Keep", hotkey = 8, tier = 3,
+		gold = 900, mana = 250, pop = 5, hp = 1400, damage = 45, range = 4.6, cooldown = 2, speed = 4.4, aggro = 24,
+		trainTime = 70, scale = 2.2, structureMult = 3, cleave = 4, requires = "GiantsRite", passive = P.Stonehide },
 
 	-- The Gravemark
 	Thrall = { name = "Thrall", faction = "Gravemark", role = "Miner", bay = "MineOffice", hotkey = 1,
-		gold = 125, mana = 0, pop = 1, hp = 80, damage = 0, range = 2, cooldown = 1, speed = 6.1, aggro = 0,
-		trainTime = 5, carry = 50, mineTime = 2.7, passive = P.GraveHaul },
+		gold = 125, mana = 0, pop = 1, hp = 80, damage = 6, range = 2.2, cooldown = 1.2, speed = 6.1, aggro = 0,
+		trainTime = 10, carry = 50, mineTime = 4.5, passive = P.GraveHaul },
 	Reaver = { name = "Reaver", faction = "Gravemark", role = "Sword", bay = "Barracks", hotkey = 2,
 		gold = 100, mana = 0, pop = 1, hp = 90, damage = 14, range = 2.5, cooldown = 0.9, speed = 8.2, aggro = 22,
-		trainTime = 4, passive = P.Bloodrush },
+		trainTime = 8, passive = P.Bloodrush },
 	Bonebow = { name = "Bonebow", faction = "Gravemark", role = "Archer", bay = "Range", hotkey = 3,
 		gold = 275, mana = 0, pop = 1, hp = 70, damage = 11, range = 30, cooldown = 1.3, speed = 6.1, aggro = 32,
-		trainTime = 8, ranged = true, passive = P.DeadEye },
+		trainTime = 16, ranged = true, passive = P.DeadEye },
 	Dreadguard = { name = "Dreadguard", faction = "Gravemark", role = "Spear", bay = "Barracks", hotkey = 4,
 		gold = 450, mana = 50, pop = 2, hp = 320, damage = 24, range = 4, cooldown = 1.3, speed = 5.1, aggro = 22,
-		trainTime = 10, tier = 2, passive = P.BoneArmour },
+		trainTime = 20, tier = 2, passive = P.BoneArmour },
 	Hexer = { name = "Hexer", faction = "Gravemark", role = "Mage", bay = "Shrine", hotkey = 5, tier = 2,
 		gold = 325, mana = 150, pop = 2, hp = 100, damage = 15, range = 26, cooldown = 2.2, speed = 5.4, aggro = 30,
-		trainTime = 12, bolt = "Hex", splash = 4, curse = 1.2, curseTime = 5, passive = P.Withering },
+		trainTime = 24, bolt = "Hex", splash = 4, curse = 1.2, curseTime = 5, passive = P.Withering },
 	Leech = { name = "Leech", faction = "Gravemark", role = "Healer", bay = "Shrine", hotkey = 6, tier = 2,
 		gold = 225, mana = 125, pop = 2, hp = 90, damage = 8, range = 18, cooldown = 2, speed = 5.8, aggro = 30,
-		trainTime = 10, heal = 18, drain = true, passive = P.Siphon },
+		trainTime = 20, heal = 18, drain = true, passive = P.Siphon },
+
+	Demon = { name = "Demon", faction = "Gravemark", role = "Flyer", bay = "Aerie", hotkey = 7, tier = 2,
+		gold = 375, mana = 150, pop = 2, hp = 150, damage = 16, range = 22, cooldown = 1.7, speed = 8.8, aggro = 28,
+		trainTime = 30, bolt = "Hex", splash = 3, flying = true, hover = 5, passive = P.DarkWings },
+	Gravelord = { name = "Gravelord", faction = "Gravemark", role = "Giant", bay = "Keep", hotkey = 8, tier = 3,
+		gold = 850, mana = 250, pop = 5, hp = 1350, damage = 48, range = 4.6, cooldown = 2.1, speed = 4.6, aggro = 24,
+		trainTime = 70, scale = 2.2, structureMult = 3, cleave = 4, requires = "GiantsRite", passive = P.GraveSpikes },
 
 	-- The Wildkin: neutral camp guards (Config.Game.Wildkin), never trained. gold = what one is worth
 	-- (AI threat maths); bounty = gold paid once to the team that kills it.
@@ -117,15 +140,16 @@ end
 
 -- Train-button order per faction.
 Units.Roster = {
-	Oathbound = { "Delver", "Bladesworn", "Longbow", "Bulwark", "Lumen", "Mender" },
-	Gravemark = { "Thrall", "Reaver", "Bonebow", "Dreadguard", "Hexer", "Leech" },
+	Oathbound = { "Delver", "Bladesworn", "Longbow", "Bulwark", "Lumen", "Mender", "Angel", "Colossus" },
+	Gravemark = { "Thrall", "Reaver", "Bonebow", "Dreadguard", "Hexer", "Leech", "Demon", "Gravelord" },
 } :: { [string]: { string } }
 
 -- Damage multiplier: Counters[attackerRole][targetRole]. Missing = 1.
 Units.Counters = {
 	Sword = { Archer = 1.5, Miner = 1.5, Mage = 1.5, Healer = 1.5 },
 	Spear = { Sword = 1.5 },
-	Archer = { Spear = 0.5, Mage = 1.25 },
+	Archer = { Spear = 0.5, Mage = 1.25, Flyer = 1.5 },
+	Flyer = { Miner = 1.5, Healer = 1.5, Mage = 1.25 }, -- harass the back line; the Giant is slow and cannot swat them
 	Mage = { Spear = 1.5 },
 } :: { [string]: { [string]: number } }
 

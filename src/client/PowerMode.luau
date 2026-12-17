@@ -1,7 +1,7 @@
 --!strict
 -- Shared power-targeting state, like BuildMode: the Powers controller sets which power is being
 -- aimed and draws the ring; the Input controller feeds `pointer`, casts on a left click / tap and
--- cancels on right click / Escape (so that click never selects or orders units).
+-- cancels on right click / Q (so that click never selects or orders units).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

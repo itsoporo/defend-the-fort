@@ -6,8 +6,11 @@
 --   world    : nothing special armed (the default RTS state)
 --   panel    : a HUD panel (Unit Z / Building X / Spell C) is open: slot keys are 1-6
 --   formation: F is held (formation preview)
+--   waypoint : Ctrl held, drawing a Ctrl+right-click path (Enter or releasing Ctrl sends it)
 --   possess  : controlling one unit directly
---   build / power / attack: an armed mode that Esc / right click cancels
+--   build / power / attack: an armed mode that Q / right click cancels
+-- Escape is never bound: Roblox owns it for its menu. Q is the cancel / close key (formation and possess use Q
+-- for their own things, so Cancel is not live there).
 
 local Keys = {}
 
@@ -25,6 +28,8 @@ Keys.Bindings = {
 	Formation = { key = "F", contexts = { "world", "attack", "panel" }, label = "Formation (hold)" },
 	FormationNext = { key = "E", contexts = { "formation" }, label = "Next formation" },
 	FormationPrev = { key = "Q", contexts = { "formation" }, label = "Previous formation" },
+	WaypointCommit = { key = "Return", contexts = { "waypoint" }, label = "Send the waypoint path (releasing Ctrl also sends it)" },
+	FightersOnly = { key = "V", contexts = { "world", "panel" }, label = "Fighters only: box / double click / Ctrl+A skip miners" },
 	Defend = { key = "J", contexts = { "world", "panel" }, label = "Defend stance" },
 	Advance = { key = "K", contexts = { "world", "panel" }, label = "Advance stance" },
 	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance" },
@@ -44,7 +49,7 @@ Keys.Bindings = {
 	PossessAttack = { key = "Space", contexts = { "possess" }, label = "Attack (also left click)" },
 	PossessMove = { key = "W..D", contexts = { "possess" }, label = "Move, relative to the camera (right-drag turns it)" },
 	-- modes
-	Cancel = { key = "Escape", contexts = { "world", "panel", "formation", "possess", "build", "power", "attack" }, label = "Cancel (right click also cancels)" },
+	Cancel = { key = "Q", contexts = { "world", "panel", "waypoint", "build", "power", "attack" }, label = "Cancel / close (right click also cancels)" },
 	CancelLast = { key = "Backspace", contexts = { "world", "panel" }, label = "Cancel the last queued unit or unfinished build" },
 	Help = { key = "F1", contexts = { "world", "panel" }, label = "Controls" },
 } :: { [string]: Binding & { ctrl: boolean? } }

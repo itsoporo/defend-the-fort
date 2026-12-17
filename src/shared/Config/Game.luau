@@ -7,6 +7,8 @@ export type StructureDef = {
 	blocks: boolean?, thorns: number?, post: boolean?, upgradeTo: string?, from: string?, dropoff: boolean?,
 	range: number?, damage: number?, cooldown: number?, capacity: number?, garrisonMult: number?,
 	link: boolean?, goldPerStud: number?, hpPerStud: number?, maxLength: number?,
+	barracks: boolean?, unique: boolean?, -- Barracks: a second production queue; unique = one per team
+	spawnAhead: number?, rallyAhead: number?, -- Barracks: where its units appear / gather, studs toward the enemy
 }
 export type TeamDef = {
 	faction: string, keep: Vector3, spawn: Vector3, gate: Vector3, rally: Vector3, statue: Vector3,
@@ -17,7 +19,13 @@ export type CampDef = { name: string, pos: Vector3, members: { { typeId: string,
 
 local Game = {}
 
-Game.Start = { gold = 400, mana = 0, popCap = 20, miners = 2, passiveGold = 1 } -- passiveGold per second
+Game.Start = { gold = 400, mana = 0, popCap = 20, miners = 2, passiveGold = 0.5 } -- passiveGold per second (V3 pacing: slower)
+
+-- Miners fight back only in these cases (Sim minerFight): their node ran dry and an enemy stands within `aggro`; a melee
+-- unit hit them in the last `memory` s; or an enemy swordsman is within `sense`. A foe that gets `chase` studs away is dropped.
+Game.MinerFight = { sense = 3, aggro = 8, chase = 7, memory = 3 }
+-- Banner / trim colour per team for structures that carry parts named "Banner" (Sim tints them when a site is placed).
+Game.TeamColors = { [1] = Color3.fromRGB(43, 94, 168), [2] = Color3.fromRGB(158, 31, 36) } :: { [number]: Color3 }
 Game.MaxQueue = 5
 Game.UnitSize = Vector3.new(0.8, 1.85, 0.8) -- root part; matches the R6 rig in Assets.Models.Units.Rig
 Game.FormationSpacing = 1.6
@@ -27,7 +35,7 @@ Game.ProjectileSpeed = 60
 
 Game.Keep = {
 	hp = 3000,
-	radius = 9, -- footprint used for range checks
+	radius = 14, -- footprint used for range checks (the courtyard keep is 30 x 26)
 	range = 45,
 	cooldown = 1.2,
 	baseArrows = 2, -- built-in garrison archers
@@ -37,7 +45,7 @@ Game.Keep = {
 
 -- The Statue: each team's win condition (the match ends when one falls; the keep is only the production
 -- base). It stands `dist` studs in front of the keep toward the lane, inside the keep's arrow range.
-Game.Statue = { hp = 2500, radius = 3, dist = 17 }
+Game.Statue = { hp = 2500, radius = 3, dist = 21 } -- just beyond the courtyard keep's front wall (13, 15 at Citadel scale)
 
 -- Garrisoned units regain this share of max HP per second, by the structure they stand in (Healing
 -- attribute on the unit while it mends). Structures not listed use `default`.
@@ -54,8 +62,8 @@ Game.Heart = { radius = 24, holdTime = 4, goldMult = 1.5, manaPerSec = 0.5, dama
 -- A unit def's tier must be <= KeepTier to train it.
 Game.KeepTiers = {
 	{ name = "Keep", gold = 0, mana = 0, buildTime = 0, popCap = Game.Start.popCap, hp = Game.Keep.hp, arrows = Game.Keep.baseArrows, towers = 0, scale = 1 },
-	{ name = "Bastion", gold = 500, mana = 100, buildTime = 40, popCap = 30, hp = 4200, arrows = 4, towers = 2, scale = 1.08 },
-	{ name = "Citadel", gold = 1000, mana = 300, buildTime = 60, popCap = 40, hp = 5500, arrows = 6, towers = 4, scale = 1.16 },
+	{ name = "Bastion", gold = 500, mana = 100, buildTime = 75, popCap = 30, hp = 4200, arrows = 4, towers = 2, scale = 1.08 },
+	{ name = "Citadel", gold = 1000, mana = 300, buildTime = 110, popCap = 40, hp = 5500, arrows = 6, towers = 4, scale = 1.16 },
 } :: { KeepTier }
 
 Game.Map = {
@@ -68,15 +76,17 @@ Game.Map = {
 -- (inside the courtyard) and gate (the archway, where miners unload) line up with it.
 local KEEP_X = Game.Map.halfLength - 25
 
--- The castle yard: four upgrade buildings (Config.Upgrades.Buildings) beside each keep, outside the corner
--- towers of even a Citadel and clear of the gate, spawn and rally lines. Offsets are in the keep's frame
--- (+X right of the gate, +Z toward the back, -Z = the gate side facing the enemy); the buildings face the
+-- The castle yard: four upgrade buildings (Config.Upgrades.Buildings) INSIDE the courtyard of each keep (the keep
+-- prefab is a 30 x 26 footprint, tools/studio/bake_keep_courtyard.luau: wall faces at x = +-15, z = -13 .. +13, the
+-- donjon against the back wall). Two per side of the lane that runs gate -> donjon (x in [-6, 6] stays clear for the
+-- spawn, the gate and the rally walk), clear of the walls and corner towers even at Citadel scale. Offsets are in the
+-- keep's frame (+X right of the gate, +Z toward the back, -Z = the gate side facing the enemy); the buildings face the
 -- gate like the keep does. radius = footprint for selection / overlap; the prefabs are 5 x 5 studs.
 Game.Yard = {
 	radius = 2.6,
 	offsets = {
-		Forge = Vector3.new(-17.5, 0, -3), Fletcher = Vector3.new(-17.5, 0, 5),
-		Armory = Vector3.new(17.5, 0, -3), MasonYard = Vector3.new(17.5, 0, 5),
+		Forge = Vector3.new(-9.6, 0, -4.5), Fletcher = Vector3.new(-9.6, 0, 1.5),
+		Armory = Vector3.new(9.6, 0, -4.5), MasonYard = Vector3.new(9.6, 0, 1.5),
 	} :: { [string]: Vector3 },
 }
 
@@ -87,7 +97,9 @@ local function team(faction: string, side: number): TeamDef
 	for building, offset in Game.Yard.offsets do
 		yard[building] = (frame * offset)
 	end
-	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 8, rally = keep + fwd * 26, statue = keep + fwd * Game.Statue.dist, yard = yard }
+	-- spawn: inside the courtyard, between the yard buildings; gate: the archway (front wall, 11 studs out; a Citadel's
+	-- gate scales out to 13 and the arch is 3 deep, so miners still unload in it); rally: past the Statue
+	return { faction = faction, keep = keep, spawn = keep + fwd * 3, gate = keep + fwd * 11, rally = keep + fwd * 30, statue = keep + fwd * Game.Statue.dist, yard = yard }
 end
 Game.Teams = { [1] = team("Oathbound", -1), [2] = team("Gravemark", 1) } :: { [number]: TeamDef }
 
@@ -147,19 +159,22 @@ Game.RichMult = 2.5
 -- The defence line: Stakes first (cheap, hurt what touches them), then Posts, a Wall between any two
 -- posts (link; priced and armoured per stud), and a Post upgrades into a Tower that archers man.
 Game.Structures = {
-	Stakes = { name = "Spike Barricade", gold = 40, hp = 260, radius = 3, size = Vector3.new(6, 1.8, 1.3), buildTime = 4,
+	Stakes = { name = "Spike Barricade", gold = 40, hp = 260, radius = 3, size = Vector3.new(6, 1.8, 1.3), buildTime = 8,
 		blocks = true, thorns = 6 }, -- thorns = damage per second to enemies pressed against it
-	Post = { name = "Timber Post", gold = 70, hp = 400, radius = 1.2, size = Vector3.new(2.4, 4, 2.4), buildTime = 5,
+	Post = { name = "Timber Post", gold = 70, hp = 400, radius = 1.2, size = Vector3.new(2.4, 4, 2.4), buildTime = 10,
 		post = true, upgradeTo = "Tower" },
-	Tower = { name = "Watchtower", gold = 220, hp = 900, radius = 2.2, size = Vector3.new(4, 11, 4), buildTime = 10,
+	Tower = { name = "Watchtower", gold = 220, hp = 900, radius = 2.2, size = Vector3.new(4, 11, 4), buildTime = 20,
 		post = true, from = "Post", range = 38, damage = 10, cooldown = 1.2, capacity = 4, garrisonMult = 1.5 },
 	-- gold = a typical span, for UI that expects a number; the real price is goldPerStud * length
 	Wall = { name = "Palisade Wall", gold = 60, goldPerStud = 4, hpPerStud = 60, radius = 0.8, size = Vector3.new(6, 4, 1.6),
-		buildTime = 6, blocks = true, link = true, maxLength = 28 },
-	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 15, dropoff = true,
+		buildTime = 12, blocks = true, link = true, maxLength = 28 }, -- size.X = segment length: a wall of N studs is ceil(N / 6) segments, each stretched to N / that many
+	Outpost = { name = "Outpost", gold = 250, hp = 700, radius = 3.5, size = Vector3.new(7, 5, 7), buildTime = 30, dropoff = true,
 		capacity = 6 }, -- a shelter: any unit may garrison and heals
+	-- A second production queue (infantry: units with bay = "Barracks") nearer the front, with its own rally point.
+	Barracks = { name = "Barracks", gold = 300, hp = 900, radius = 4.2, size = Vector3.new(8, 5, 6), buildTime = 45, barracks = true, unique = true,
+		spawnAhead = 6, rallyAhead = 12 },
 } :: { [string]: StructureDef }
-Game.BuildOrder = { "Stakes", "Post", "Wall", "Outpost" }
+Game.BuildOrder = { "Stakes", "Post", "Wall", "Outpost", "Barracks" }
 Game.BuildExclusion = 55 -- no building this close to the enemy keep
 
 return Game

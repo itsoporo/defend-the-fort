@@ -3,17 +3,19 @@
 -- character with Roblox's default camera and movement, so W/A/S/D and camera drags are never used here.
 -- Mouse: left click/drag selects (Ctrl or Shift toggles/adds, double click = same type within SIMILAR_RADIUS studs,
 -- Ctrl+double click = all of that type on screen), short still right click orders, G arms attack-move for the
--- next left click (G, right click or Escape disarms). Keys: R stop, H hold, B disperse, Ctrl+A all fighters,
--- Escape clear, 1-5 control groups (Ctrl+digit saves, digit recalls, double tap centres the camera).
+-- next left click (G, right click or Q disarms). Keys: R stop, H hold, B disperse, Ctrl+A all fighters,
+-- V = fighters-only filter, Q closes the newest popup else clears the selection (Escape is never bound: Roblox owns
+-- it), 1-5 control groups (Ctrl+digit saves, digit recalls, double tap centres the camera).
+-- Ctrl + right click draws a waypoint path (Input/Waypoints): releasing Ctrl or Enter sends it as one Move with `path`, Q cancels.
 -- Hold F: formation preview at the mouse (discs under the slots); wheel or Q / E cycle Line / Column / Wedge /
--- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; release F commits, right click or
--- Escape cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
+-- Box / Circle / Staggered, Shift+wheel = units per rank, Ctrl+wheel = spacing; release F commits, right click
+-- cancels. Keys come from Config/Keys; InputContext says which of them are live. Panels, powers,
 -- stances and U = upgrade live in the Hud / Powers controllers.
 -- Touch: tap selects or orders, long-press drag box-selects, long-press alone deselects.
 -- While BuildMode.current is set (Input/Build): left click / tap places, drag lays a row of stakes,
 -- walls link two posts,
--- right click, Escape or a second finger cancels.
--- While PowerMode.current is set (Controllers/Powers): left click / tap casts, right click or Escape cancels.
+-- right click, Q or a second finger cancels.
+-- While PowerMode.current is set (Controllers/Powers): left click / tap casts, right click or Q cancels.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,6 +36,8 @@ local Keys = require(ReplicatedStorage.Shared.Config.Keys)
 local Formations = require(ReplicatedStorage.Shared.Formations)
 local InputContext = require(script.Parent.Parent.InputContext)
 local FormationPreview = require(script.Parent.Parent.Input.FormationPreview)
+local Waypoints = require(script.Parent.Parent.Input.Waypoints)
+local Popups = require(script.Parent.Parent.UI.Popups)
 
 local DRAG = 8 -- px a press must travel to become a drag
 local DOUBLE_CLICK = 0.35
@@ -55,6 +59,7 @@ local CURSORS = {
 local RMB_MOVE, RMB_TIME = 6, 0.35 -- px / s: beyond either, a right press was a camera drag
 
 type Press = { touch: InputObject?, start: Vector3, time: number, mode: string? }
+type RightPress = { start: Vector3, time: number, moved: number, panel: boolean, path: boolean }
 type Shape = { kind: string, perRow: number, gap: number }
 
 local function start()
@@ -148,6 +153,15 @@ local function start()
 		return part
 	end
 
+	-- Fighters-only HUD toggle: group selects (box, double click, Ctrl+double click) leave miners and builders out.
+	local function fighters(ids: { number }): { number }
+		if not Selection.fightersOnly then
+			return ids
+		end
+		local _, others = Orders.split(ids)
+		return others
+	end
+
 	local function ownOnScreen(filter: (BasePart, Vector3) -> boolean): { number }
 		local out = {}
 		for _, unit in units:GetChildren() do
@@ -156,7 +170,7 @@ local function start()
 				table.insert(out, idOf(unit))
 			end
 		end
-		return out
+		return fighters(out)
 	end
 
 	local function select(ids: { number }, add: boolean)
@@ -207,7 +221,8 @@ local function start()
 						table.insert(out, idOf(unit))
 					end
 				end
-				select(out, add)
+				out = fighters(out)
+				select(if #out > 0 then out else { id }, add) -- a lone miner still selects itself
 			end
 		elseif add and Selection.has(id) then
 			Selection.set(without(id))
@@ -231,7 +246,7 @@ local function start()
 	end
 
 	local press: Press?
-	local rmb: { start: Vector3, time: number, moved: number, panel: boolean }? -- right button is shared with camera rotation; panel = a HUD panel was open at the press (that click only closes it)
+	local rmb: RightPress? -- right button is shared with camera rotation; panel = a HUD panel was open at the press (that click only closes it); path = Ctrl was held (a waypoint)
 	local mousePos: Vector3?
 	local shape: Shape = { kind = "Line", perRow = Game.FormationRow, gap = Game.FormationSpacing } -- the F formation (kept between uses)
 	local formation = { active = false, count = 0 } -- F held: preview shown, committed on release
@@ -412,24 +427,28 @@ local function start()
 			if ctx == "formation" then
 				endFormation(false) -- right click cancels the preview; its release must not order
 			else
-				rmb = { start = input.Position, time = os.clock(), moved = 0, panel = ctx == "panel" } -- decided on release
+				rmb = { start = input.Position, time = os.clock(), moved = 0, panel = ctx == "panel", path = ctrlDown() } -- decided on release
 			end
-		elseif hit("Cancel") then
+		elseif hit("Cancel") then -- Q backs out of one thing at a time
 			press = nil
 			box.Visible = false
-			if ctx == "formation" then -- Escape backs out of one thing at a time
-				endFormation(false)
+			if ctx == "waypoint" then
+				Waypoints.cancel()
 			elseif ctx == "attack" then
 				armAttack(false)
 			elseif ctx == "power" then
 				PowerMode.set(nil)
 			elseif ctx == "build" then
 				BuildMode.set(nil)
-			elseif ctx ~= "panel" then -- an open panel closes itself (HUD)
+			elseif ctx ~= "panel" and not Popups.closeTop() then -- an open panel closes itself (HUD)
 				Selection.clear()
 			end
-		elseif left and ctx == "formation" then
-			return -- shaping a formation: clicks do nothing
+		elseif hit("WaypointCommit") then
+			Waypoints.commit(team)
+		elseif hit("FightersOnly") then
+			Selection.setFightersOnly(not Selection.fightersOnly)
+		elseif left and (ctx == "formation" or ctx == "waypoint") then
+			return -- shaping a formation / drawing a path: clicks do nothing
 		elseif left and PowerMode.current then -- aiming a power: cast on release, no selection, no orders
 			if press then
 				press = nil -- a second finger cancels
@@ -488,8 +507,8 @@ local function start()
 					table.insert(all, idOf(unit))
 				end
 			end
-			local _, fighters = Orders.split(all)
-			Selection.set(fighters)
+			local _, army = Orders.split(all)
+			Selection.set(army)
 		end
 	end)
 
@@ -530,7 +549,10 @@ local function start()
 
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode.Name == Keys.Bindings.Formation.key then
-			endFormation(true) -- release F: commit (right click / Escape already cancelled)
+			endFormation(true) -- release F: commit (right click already cancelled)
+		end
+		if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+			Waypoints.commit(team) -- releasing Ctrl sends the path (nothing happens when none is being drawn)
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			local r = rmb
@@ -539,6 +561,8 @@ local function start()
 			if r and active() and os.clock() - r.time < RMB_TIME and r.moved < RMB_MOVE and (input.Position - r.start).Magnitude < RMB_MOVE then
 				if r.panel then
 					return -- the HUD closes its open panel on this click; it is not an order
+				elseif r.path and #Orders.ownUnits(team) > 0 and not (BuildMode.current or PowerMode.current or attackArmed) then
+					Waypoints.add(team, Camera.groundAt(input.Position.X, input.Position.Y)) -- Ctrl + right click: one more node
 				elseif attackArmed then
 					armAttack(false)
 				elseif PowerMode.current then
@@ -594,6 +618,7 @@ local function start()
 	matchState:GetAttributeChangedSignal("Winner"):Connect(function()
 		armAttack(false)
 		endFormation(false)
+		Waypoints.cancel()
 	end)
 
 	-- An upgraded structure is a new entity: keep it selected.

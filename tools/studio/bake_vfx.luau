@@ -18,6 +18,7 @@ local dump = ServerStorage:WaitForChild("VfxDump")
 type Spec = {
 	name: string, from: { string }, k: number, sk: number?, only: { string }?, count: number?,
 	counts: { [string]: number }?, aura: boolean?, rateK: number?, lifeK: number?,
+	tint: boolean?, color: Color3?, spread: number?, speed: NumberRange?, -- tint: recolourable at runtime; color/spread/speed override the source (after scaling)
 }
 local SPECS: { Spec } = {
 	{ name = "HitLight", from = { "HitFX", "HitFX" }, k = 0.22 },
@@ -28,6 +29,15 @@ local SPECS: { Spec } = {
 	{
 		name = "Boom", from = { "Explosions", "Boom 1" }, k = 0.28, lifeK = 0.6,
 		counts = { sparks = 8, smoke = 6, orange = 5, glow = 1, shockwave = 1, glare = 2 },
+	},
+	-- Blood and chips (V3 VFX 2): Blood-02 is a one-sprite droplet fountain, Blood-Punch-01 a 4x4 splat flipbook, Smoke-01 a grey puff
+	-- flipbook. All Tint = true: Hits.luau recolours blood to ichor (Gravemark), chips to the structure's own colour.
+	{ name = "BloodDrops", from = { "ParticleSamples", "Anime", "Blood-02" }, k = 1.6, sk = 0.4, lifeK = 0.45, count = 8, tint = true, spread = 55 },
+	{ name = "BloodSplat", from = { "ParticleSamples", "Anime", "Blood-Punch-01" }, k = 0.45, count = 1, tint = true },
+	{ name = "Smoke", from = { "ParticleSamples", "Anime", "Smoke-01" }, k = 0.4, lifeK = 1.4, count = 3, tint = true, speed = NumberRange.new(0.4, 1.2) },
+	{
+		name = "Chips", from = { "ParticleSamples", "Anime", "Blood-02" }, k = 1.6, sk = 0.5, lifeK = 0.4, count = 7, tint = true,
+		spread = 80, color = Color3.fromRGB(150, 145, 135), speed = NumberRange.new(2.5, 6),
 	},
 	{ name = "AuraRage", from = { "ParticleSamples", "Auras", "Fire-Aura-01" }, k = 0.36, aura = true, rateK = 0.5 },
 	{ name = "AuraHeal", from = { "ParticleSamples", "Auras", "RNG-Aura-03" }, k = 0.18, aura = true, rateK = 0.5 },
@@ -127,7 +137,16 @@ local function bake(spec: Spec): (Part, number)
 				c:SetAttribute("EmitCount", count or math.clamp(math.round(rate * 0.12), 1, 12))
 				c.Rate = 0
 			end
-			c:SetAttribute("Tint", nearWhite(e.Color) or nil)
+			if spec.color then
+				c.Color = ColorSequence.new(spec.color)
+			end
+			if spec.spread then
+				c.SpreadAngle = Vector2.new(spec.spread, spec.spread)
+			end
+			if spec.speed then
+				c.Speed = spec.speed
+			end
+			c:SetAttribute("Tint", if spec.tint then true else (nearWhite(e.Color) or nil))
 			c.Parent = at
 			n += 1
 		end

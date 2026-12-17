@@ -214,6 +214,16 @@ local function syncTeam(team: Team)
 		queued[i] = item.typeId
 	end
 	f:SetAttribute("Queue", table.concat(queued, ",")) -- every queued TypeId in order (HUD queue row)
+	local q2 = team.queue2[1] -- the Barracks queue (BarracksId = 0 until one is built)
+	local queued2 = table.create(#team.queue2)
+	for i, item in team.queue2 do
+		queued2[i] = item.typeId
+	end
+	f:SetAttribute("BarracksId", team.barracksId)
+	f:SetAttribute("BarracksQueueCount", #team.queue2)
+	f:SetAttribute("BarracksQueueType", q2 and q2.typeId or "")
+	f:SetAttribute("BarracksQueueProgress", q2 and math.clamp(1 - q2.t / q2.total, 0, 1) or 0)
+	f:SetAttribute("BarracksQueue", table.concat(queued2, ","))
 	f:SetAttribute("KeepTier", team.tier)
 	local statue = Sim.entities[team.statueId]
 	f:SetAttribute("StatueHP", if statue then math.ceil(statue.hp) else 0)
@@ -254,10 +264,21 @@ function Sim.resources(): { Entity }
 	return out
 end
 
-local function nearestEnemy(pos: Vector3, teamId: number, radius: number): Entity?
+-- Melee units (swords, spears, giants, miners) cannot reach a flyer: only archers, mages, drain casters and arrows can.
+local function isMelee(def: Units.UnitDef): boolean
+	return not (def.ranged or def.bolt or def.heal or def.flying)
+end
+
+-- Height of the entity's body above the ground, added to the Y of projectile endpoints.
+local function air(e: Entity): Vector3
+	return Vector3.new(0, e.hover or 0, 0)
+end
+
+-- groundOnly: the seeker is a melee unit, which skips flyers.
+local function nearestEnemy(pos: Vector3, teamId: number, radius: number, groundOnly: boolean?): Entity?
 	local best, bestD
 	for _, e in Sim.entities do
-		if e.team and e.team ~= teamId and e.hp > 0 and not e.garrisonedIn and not e.untargetable then
+		if e.team and e.team ~= teamId and e.hp > 0 and not e.garrisonedIn and not e.untargetable and not (groundOnly and e.def and e.def.flying) then
 			local d = edgeDist(pos, e)
 			if d <= radius and (not bestD or d < bestD) then
 				best, bestD = e, d
@@ -352,6 +373,19 @@ function kill(e: Entity, by: Entity?)
 				end
 			end
 		end
+		if e.typeId == "Barracks" then -- its queue goes with it: everything queued there is refunded
+			local team = Sim.teams[e.team]
+			if team.barracksId == e.id then
+				team.barracksId = 0
+				for _, q in team.queue2 do
+					local qdef = Units.Defs[q.typeId]
+					team.gold += qdef.gold
+					team.mana += qdef.mana
+					team.pop -= qdef.pop
+				end
+				table.clear(team.queue2)
+			end
+		end
 		Debris:AddItem(e.part, 3)
 		if e.typeId == "Statue" then -- the win condition; losing the keep only stops production
 			Sim.teams[e.team].folder:SetAttribute("StatueHP", 0) -- the sim stops stepping once the match is over
@@ -365,6 +399,9 @@ end
 local function damage(target: Entity, amount: number, attacker: Entity?)
 	if target.hp <= 0 or Sim.entities[target.id] ~= target or target.untargetable then -- yard buildings cannot be hurt
 		return
+	end
+	if target.def and target.def.flying and attacker and attacker.kind == "Unit" and attacker.def and isMelee(attacker.def) then
+		return -- a melee swing cannot reach a flyer
 	end
 	if attacker and attacker.kind == "Unit" and attacker.def then -- castle upgrades (Config.Upgrades)
 		local role = attacker.def.role
@@ -427,6 +464,9 @@ local function damage(target: Entity, amount: number, attacker: Entity?)
 	if target.blockMult and (not attacker or target.facing:Dot(attacker.pos - target.pos) >= 0) then -- F held: shield up, front only
 		amount *= target.blockMult
 	end
+	if target.def and target.def.role == "Miner" and attacker and attacker.kind == "Unit" and attacker.def and isMelee(attacker.def) then
+		target.hitBy, target.hitAt = attacker, os.clock() -- a miner hit in melee fights back (minerFight)
+	end
 	target.hp = math.max(0, target.hp - amount)
 	target.part:SetAttribute("HP", math.ceil(target.hp))
 	if target.hp == 0 then
@@ -437,7 +477,7 @@ end
 local function fireProjectile(from: Entity, target: Entity, count: number, dmg: number)
 	local t = math.max(0.1, dist(from.pos, target.pos) / Game.ProjectileSpeed)
 	Net.Event:FireAllClients("Projectile", {
-		from = from.id, to = target.id, fromPos = from.pos, toPos = target.pos, kind = "Arrow", time = t, count = count,
+		from = from.id, to = target.id, fromPos = from.pos + air(from), toPos = target.pos + air(target), kind = "Arrow", time = t, count = count,
 	})
 	task.delay(t, damage, target, dmg, from)
 end
@@ -469,7 +509,7 @@ local function castBolt(u: Entity, target: Entity?, aimAt: Vector3?)
 	local aim = if target then closest(target, u.pos) else aimAt :: Vector3
 	local t = math.max(0.1, dist(u.pos, aim) / BOLT_SPEED)
 	Net.Event:FireAllClients("Projectile", {
-		from = u.id, to = if target then target.id else 0, fromPos = u.pos, toPos = aim, kind = def.bolt, time = t, count = 1,
+		from = u.id, to = if target then target.id else 0, fromPos = u.pos + air(u), toPos = aim + (if target then air(target) else Vector3.zero), kind = def.bolt, time = t, count = 1,
 	})
 	task.delay(t, function()
 		local at = if target and Sim.entities[target.id] == target then closest(target, u.pos) else aim
@@ -484,9 +524,10 @@ local function spawnUnit(teamId: number, typeId: string, pos: Vector3): Entity
 	part.Anchored = true
 	part.CanCollide = false
 	part.Transparency = 1 -- clients draw the rig
-	part.CFrame = CFrame.new(pos + Vector3.new(0, part.Size.Y / 2, 0))
+	part.CFrame = CFrame.new(pos + Vector3.new(0, part.Size.Y / 2 + (def.hover or 0), 0)) -- flyers hover: feet `hover` studs up
 	local u = register("Unit", teamId, typeId, pos, unitMaxHp(teamId, def), part) -- Armory tiers raise it
 	u.def = def
+	u.hover = def.hover or 0
 	u.cooldown = 0
 	u.scan = math.random() * 0.3
 	u.tick = 0
@@ -508,9 +549,11 @@ local function moveToward(u: Entity, dest: Vector3, dt: number, stopDist: number
 	local dir = d / m
 	local speed = u.dashSpeed or u.def.speed * (u.def.passive.speed or 1) * (u.speedMult or 1) * (if u.buff and u.buff.expires > os.clock() then u.buff.speed else 1) -- overseer Rally; speedMult / dashSpeed: possession
 	local nextPos = clampToMap(u.pos + dir * math.min(speed * dt, m))
-	for _, w in blockers do -- enemy walls stop ground units; they have to break through
-		if w.team ~= u.team and edgeDist(nextPos, w) < 0.7 and edgeDist(nextPos, w) < edgeDist(u.pos, w) then
-			return false
+	if not u.def.flying then
+		for _, w in blockers do -- enemy walls stop ground units; they have to break through
+			if w.team ~= u.team and edgeDist(nextPos, w) < 0.7 and edgeDist(nextPos, w) < edgeDist(u.pos, w) then
+				return false
+			end
 		end
 	end
 	u.pos = nextPos
@@ -545,6 +588,14 @@ local function engage(u: Entity, target: Entity, dt: number, holdGround: boolean
 				castBolt(u, target)
 			else
 				damage(target, def.damage, u)
+				if def.cleave then -- a Giant's blow splashes everything around the target
+					for _, e in Sim.entities do
+						if e ~= target and e.team and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and not e.untargetable
+							and edgeDist(at, e) <= def.cleave then
+							damage(e, def.damage * 0.6, u)
+						end
+					end
+				end
 			end
 		end
 	elseif holdGround then
@@ -736,6 +787,11 @@ local function stepGather(u: Entity, order: any, dt: number)
 	face(u, res.pos)
 	setState(u, "Gather")
 	u.mineT += dt
+	local fill = math.floor(math.min(u.mineT / u.def.mineTime, 1) * 6) / 6 -- the cart fills as the miner swings
+	if u.part:GetAttribute("Fill") ~= fill then
+		u.part:SetAttribute("Fill", fill)
+		u.part:SetAttribute("FillType", res.resType)
+	end
 	if u.mineT >= u.def.mineTime then
 		u.mineT = 0
 		local amount = math.min(res.amount, (u.def.carry :: number) * (u.def.passive.carry or 1) * (res.rich and Game.RichMult or 1))
@@ -753,6 +809,44 @@ end
 local function gatherNearest(u: Entity)
 	local res = nearestResource(u.pos, "Gold")
 	u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
+end
+
+-- Miners keep working until a fight is forced on them (Game.MinerFight): a melee unit hit them, an enemy
+-- swordsman is within `sense`, or (idle: the node ran dry and there is no other) any enemy within `aggro`.
+-- Returns true while it fought this step; the order is kept, so mining resumes by itself afterwards.
+local function minerFight(u: Entity, dt: number, idle: boolean): boolean
+	local F = Game.MinerFight
+	local foe: Entity? = u.fightFoe
+	if foe and not (present(foe) and foe.hp > 0 and dist(u.pos, foe.pos) <= F.chase) then
+		foe, u.fightFoe = nil, nil
+	end
+	if not foe then
+		local hit: Entity? = u.hitBy
+		if hit and present(hit) and hit.hp > 0 and os.clock() - (u.hitAt :: number) < F.memory and dist(u.pos, hit.pos) <= F.chase then
+			foe = hit
+		else
+			u.scan -= dt
+			if u.scan <= 0 then
+				u.scan = 0.3
+				local best, bestD
+				for _, e in Sim.entities do
+					if e.kind == "Unit" and e.team ~= u.team and e.hp > 0 and not e.garrisonedIn and not e.def.flying then
+						local d = dist(u.pos, e.pos)
+						if ((e.def.role == "Sword" and d <= F.sense) or (idle and d <= F.aggro)) and (not bestD or d < bestD) then
+							best, bestD = e, d
+						end
+					end
+				end
+				u.fightFoe = best
+			end
+			foe = u.fightFoe
+		end
+	end
+	if not foe then
+		return false
+	end
+	engage(u, foe, dt, false)
+	return true
 end
 
 -- Unfinished structures are see-through. A prefab is a root part with its looks inside it.
@@ -789,6 +883,11 @@ local function advanceBuild(s: Entity, dt: number)
 		if def.capacity then
 			s.garrison = {}
 			s.part:SetAttribute("GarrisonCount", 0)
+		end
+		if def.barracks then -- the team's second production queue opens; its own rally point, movable (SetRally)
+			Sim.teams[s.team].barracksId = s.id
+			s.rally = clampToMap(s.pos + Vector3.new(if s.team == 1 then 1 else -1, 0, 0) * (def.rallyAhead or 12))
+			s.part:SetAttribute("Rally", s.rally)
 		end
 		syncArchers(s)
 		Net.Event:FireAllClients("Built", { id = s.id, typeId = s.typeId, team = s.team, position = s.pos })
@@ -898,6 +997,9 @@ local function stepUnit(u: Entity, dt: number)
 	end
 
 	local order = u.order
+	if u.def.role == "Miner" and (not order or order.type == "Gather" or order.type == "Build") and minerFight(u, dt, order == nil) then
+		return
+	end
 	if order then
 		if order.type == "Gather" then
 			stepGather(u, order, dt)
@@ -910,6 +1012,12 @@ local function stepUnit(u: Entity, dt: number)
 			return
 		elseif order.type == "Move" then -- plain move ignores enemies, like a retreat
 			if moveToward(u, order.pos, dt) then
+				local nextPoint = if order.path then table.remove(order.path, 1) else nil -- waypoint path: on to the next point
+				if nextPoint then
+					order.pos = nextPoint
+					setState(u, "Move")
+					return
+				end
 				if order.face then
 					u.facing = order.face
 					u.moved = true
@@ -949,7 +1057,7 @@ local function stepUnit(u: Entity, dt: number)
 	local target
 	if order and order.type == "Attack" then
 		target = Sim.entities[order.target]
-		if not target or target.garrisonedIn then
+		if not target or target.garrisonedIn or (target.def and target.def.flying and isMelee(u.def)) then
 			u.order, order, target = nil, nil, nil
 		end
 	end
@@ -957,13 +1065,13 @@ local function stepUnit(u: Entity, dt: number)
 		u.scan -= dt
 		if u.scan <= 0 then
 			u.scan = 0.3
-			local found = nearestEnemy(u.pos, u.team, u.def.aggro)
+			local found = nearestEnemy(u.pos, u.team, u.def.aggro, isMelee(u.def))
 			local held = if camp and u.autoTarget then Sim.entities[u.autoTarget :: number] else nil
 			-- Wildkin keep chasing whoever hit them (see damage) until the leash snaps
 			u.autoTarget = if found then found.id elseif held and not held.garrisonedIn then held.id else nil
 		end
 		target = u.autoTarget and Sim.entities[u.autoTarget]
-		if target and target.garrisonedIn then
+		if target and (target.garrisonedIn or (target.def and target.def.flying and isMelee(u.def))) then
 			target = nil
 		end
 	end
@@ -1155,29 +1263,46 @@ local function finishResearch(team: Team, building: string)
 	Net.Event:FireAllClients("Upgrade", { team = team.id, id = r.id, tier = r.tier, building = building, done = true, position = yard.pos })
 end
 
+-- Trains the head of `queue`; the finished unit appears at `spawn` and follows the team's stance (or walks to `rally`).
+local function stepQueue(team: Team, queue: { any }, spawn: Vector3, rally: Vector3, dt: number)
+	local q = queue[1]
+	if not q then
+		return
+	end
+	q.t -= dt
+	if q.t > 0 then
+		return
+	end
+	table.remove(queue, 1)
+	local u = spawnUnit(team.id, q.typeId, spawn)
+	if u.def.role == "Miner" then
+		local res = nearestResource(u.pos, "Gold")
+		u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
+	elseif team.stance == "Advance" then
+		u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
+	elseif team.stance == "Retreat" then
+		u.order = { type = "Garrison", structure = team.keepId }
+	else
+		u.order = { type = "Move", pos = rally }
+	end
+end
+
 local function stepTeam(team: Team, dt: number)
 	local holdsHeart = heartOwner == team.id
 	team.gold += Game.Start.passiveGold * (team.incomeMult or 1) * (if holdsHeart then Game.Heart.goldMult else 1) * dt
 	if holdsHeart then
 		team.mana += Game.Heart.manaPerSec * dt
 	end
-	local q = if Sim.entities[team.keepId] then team.queue[1] else nil -- no keep, no training
-	if q then
-		q.t -= dt
-		if q.t <= 0 then
-			table.remove(team.queue, 1)
-			local u = spawnUnit(team.id, q.typeId, team.def.spawn + Vector3.new(0, 0, math.random(-2, 2))) -- inside the courtyard, in line with the gate
-			if u.def.role == "Miner" then
-				local res = nearestResource(u.pos, "Gold")
-				u.order = res and { type = "Gather", resource = res.id, resType = "Gold" } or nil
-			elseif team.stance == "Advance" then
-				u.order = { type = "AttackMove", pos = Game.Teams[Sim.enemyTeam(team.id)].statue }
-			elseif team.stance == "Retreat" then
-				u.order = { type = "Garrison", structure = team.keepId }
-			else
-				u.order = { type = "Move", pos = team.def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)) }
-			end
-		end
+	-- Two production queues: the keep's (anything) and the Barracks' (infantry). No keep / barracks, no training there.
+	if Sim.entities[team.keepId] then
+		stepQueue(team, team.queue, team.def.spawn + Vector3.new(0, 0, math.random(-2, 2)), -- inside the courtyard, in line with the gate
+			team.def.rally + Vector3.new(math.random(-5, 5), 0, math.random(-12, 12)), dt)
+	end
+	local barracks = Sim.entities[team.barracksId]
+	if barracks then
+		local ahead = Vector3.new(if team.id == 1 then 1 else -1, 0, 0)
+		stepQueue(team, team.queue2, clampToMap(barracks.pos + ahead * (barracks.sdef.spawnAhead or 6) + Vector3.new(0, 0, math.random(-2, 2))),
+			barracks.rally + Vector3.new(math.random(-4, 4), 0, math.random(-8, 8)), dt)
 	end
 	local up = team.upgrade
 	if up then
@@ -1230,7 +1355,7 @@ local function separate(units: { Entity })
 			local b = units[j]
 			local dx, dz = b.pos.X - a.pos.X, b.pos.Z - a.pos.Z
 			local d2 = dx * dx + dz * dz
-			if d2 < SEPARATION * SEPARATION then
+			if d2 < SEPARATION * SEPARATION and a.def.flying == b.def.flying then -- flyers drift over the ground army
 				local d = math.sqrt(d2)
 				if d < 0.01 then
 					dx, dz, d = math.random() - 0.5, math.random() - 0.5, 0.5
@@ -1284,7 +1409,7 @@ local function step(dt: number)
 				if e.cooldown <= 0 then
 					e.cooldown = 0.5
 					for _, o in Sim.entities do
-						if o.kind == "Unit" and o.team ~= e.team and not o.garrisonedIn and edgeDist(o.pos, e) < 0.9 then
+						if o.kind == "Unit" and o.team ~= e.team and not o.garrisonedIn and not o.def.flying and edgeDist(o.pos, e) < 0.9 then
 							damage(o, e.sdef.thorns * 0.5, e)
 						end
 					end
@@ -1296,7 +1421,7 @@ local function step(dt: number)
 	for _, u in active do
 		if u.moved then
 			u.moved = false
-			local p = u.pos + Vector3.new(0, u.part.Size.Y / 2, 0)
+			local p = u.pos + Vector3.new(0, u.part.Size.Y / 2 + u.hover, 0)
 			u.part.CFrame = CFrame.lookAt(p, p + u.facing)
 		end
 	end
@@ -1355,9 +1480,23 @@ function handlers.Move(teamId: number, cmd: any): (boolean, any)
 	if not pos then
 		return false, "bad position"
 	end
+	-- optional `path` (UI waypoints, <= 16 points): walked in order, each point spread like a plain Move
+	local path: { Vector3 } = {}
+	if typeof(cmd.path) == "table" then
+		for i, point in cmd.path do
+			local valid = i <= 16 and validPos(point)
+			if valid then
+				table.insert(path, valid)
+			end
+		end
+	end
 	local units = ownUnits(teamId, cmd.unitIds)
 	for i, u in units do
-		u.order = { type = "Move", pos = formation(pos, i, #units) }
+		local legs: { Vector3 } = {}
+		for _, point in path do
+			table.insert(legs, formation(point, i, #units))
+		end
+		u.order = { type = "Move", pos = table.remove(legs, 1) or formation(pos, i, #units), path = legs }
 		u.hold = false
 	end
 	return true
@@ -1383,7 +1522,7 @@ function handlers.Attack(teamId: number, cmd: any): (boolean, any)
 		return false, "bad target"
 	end
 	for _, u in ownUnits(teamId, cmd.unitIds) do
-		if u.def.role ~= "Miner" then
+		if u.def.role ~= "Miner" and not (target.def and target.def.flying and isMelee(u.def)) then
 			u.order = { type = "Attack", target = target.id }
 			u.hold = false
 		end
@@ -1427,7 +1566,7 @@ end
 -- Line up the selected units in ranks at cmd.position (or where they stand): shields and blades in
 -- front, archers behind, everyone facing the enemy keep and holding ground. cmd.perRow / cmd.gap
 -- (optional) shape it: units per rank and studs between them (hold F, Q/E on the client).
-local RANK: { [string]: number } = { Spear = 1, Sword = 2, Archer = 3, Mage = 3, Healer = 3, Miner = 4 } -- casters stand with the archers
+local RANK: { [string]: number } = { Giant = 1, Spear = 1, Sword = 2, Archer = 3, Mage = 3, Healer = 3, Flyer = 3, Miner = 4 } -- casters stand with the archers
 function handlers.Formation(teamId: number, cmd: any): (boolean, any)
 	local units = ownUnits(teamId, cmd.unitIds)
 	if #units == 0 then
@@ -1558,18 +1697,28 @@ local function createSite(teamId: number, typeId: string, cf: CFrame, hp: number
 		part.Color = Color3.fromRGB(122, 92, 62)
 	end
 	part.Anchored = true
+	local teamColor = Game.TeamColors[teamId]
+	for _, d in part:GetDescendants() do
+		if d.Name == "Banner" and d:IsA("BasePart") and teamColor then
+			d.Color = teamColor -- team banner on structures that have one (Barracks)
+		end
+	end
 	if length then
 		local tile = part.Size.X
 		local seg = part:FindFirstChild("Segment")
 		part.Size = Vector3.new(length, part.Size.Y, part.Size.Z)
 		if seg then
-			local n = math.max(1, math.round(length / tile))
+			-- N / ceil(N / segment) studs each, stretched to fill the span: no gaps, no overlaps (client ghost: Input/Build)
+			local n = math.max(1, math.ceil(length / def.size.X - 1e-4))
+			local f = length / n / tile
 			for i = 1, n do
 				local c = seg:Clone()
-				local shift = part.CFrame.RightVector * ((i - (n + 1) / 2) * (length / n))
+				local shift = (i - (n + 1) / 2) * (length / n)
 				for _, d in { c, table.unpack(c:GetDescendants()) } do
 					if d:IsA("BasePart") then
-						d.CFrame += shift
+						local rel = part.CFrame:ToObjectSpace(d.CFrame)
+						d.Size = Vector3.new(d.Size.X * f, d.Size.Y, d.Size.Z)
+						d.CFrame = part.CFrame * CFrame.new(rel.X * f + shift, rel.Y, rel.Z) * rel.Rotation
 					end
 				end
 				c.Parent = part
@@ -1656,6 +1805,9 @@ function handlers.Build(teamId: number, cmd: any): (boolean, any)
 				if e.kind ~= "Unit" and edgeDist(pos, e) < def.radius then
 					return false, "blocked"
 				end
+				if def.unique and e.team == teamId and e.typeId == typeId then
+					return false, `you already have a {def.name}`
+				end
 			end
 			if team.gold < def.gold then
 				return false, "not enough resources"
@@ -1732,13 +1884,26 @@ function handlers.Train(teamId: number, cmd: any): (boolean, any)
 	if not def or def.faction ~= team.def.faction then
 		return false, "bad unit"
 	end
-	if not Sim.entities[team.keepId] then
+	-- Infantry (bay = "Barracks") go to the Barracks queue once one stands (cmd.at = "Keep" / "Barracks" forces a queue).
+	local queue = team.queue
+	local barracks = Sim.entities[team.barracksId]
+	if cmd.at == "Barracks" or (def.bay == "Barracks" and cmd.at ~= "Keep" and barracks and #team.queue2 < Game.MaxQueue) then
+		if not barracks then
+			return false, "you have no Barracks"
+		elseif def.bay ~= "Barracks" then
+			return false, "the Barracks trains infantry only"
+		end
+		queue = team.queue2
+	elseif not Sim.entities[team.keepId] then
 		return false, "your keep has fallen"
 	end
 	if (def.tier or 1) > team.tier then
 		return false, `needs the {Game.KeepTiers[def.tier :: number].name} (keep tier {def.tier})`
 	end
-	if #team.queue >= Game.MaxQueue then
+	if def.requires and (team.upgrades[def.requires] or 0) < 1 then
+		return false, `needs {Upgrades.Defs[def.requires].name}`
+	end
+	if #queue >= Game.MaxQueue then
 		return false, "queue full"
 	end
 	if team.pop + def.pop > team.popCap then
@@ -1750,22 +1915,36 @@ function handlers.Train(teamId: number, cmd: any): (boolean, any)
 	team.gold -= def.gold
 	team.mana -= def.mana
 	team.pop += def.pop -- reserved at purchase so the cap can't be overshot through the queue
-	table.insert(team.queue, { typeId = cmd.unitType, t = def.trainTime, total = def.trainTime })
+	table.insert(queue, { typeId = cmd.unitType, t = def.trainTime, total = def.trainTime })
 	return true
 end
 
 -- Drop the queued unit at cmd.index (1 = the one in training) for a full refund.
 function handlers.CancelTrain(teamId: number, cmd: any): (boolean, any)
 	local team = Sim.teams[teamId]
-	local q = typeof(cmd.index) == "number" and team.queue[cmd.index]
+	local queue = if cmd.barracks == true then team.queue2 else team.queue -- barracks = true: the Barracks queue
+	local q = typeof(cmd.index) == "number" and queue[cmd.index]
 	if not q then
 		return false, "bad index"
 	end
 	local def = Units.Defs[q.typeId]
-	table.remove(team.queue, cmd.index)
+	table.remove(queue, cmd.index)
 	team.gold += def.gold
 	team.mana += def.mana
 	team.pop -= def.pop
+	return true
+end
+
+-- Move the Barracks' rally point (cmd.position): its newly trained units walk there.
+function handlers.SetRally(teamId: number, cmd: any): (boolean, any)
+	local team = Sim.teams[teamId]
+	local b = Sim.entities[team.barracksId]
+	local pos = validPos(cmd.position)
+	if not b or not pos then
+		return false, if b then "bad position" else "you have no Barracks"
+	end
+	b.rally = pos
+	b.part:SetAttribute("Rally", pos)
 	return true
 end
 
@@ -1891,7 +2070,7 @@ function Sim.start(map: { keeps: { [number]: BasePart }, statues: { [number]: Ba
 	for teamId, def in Game.Teams do
 		local team: Team = {
 			id = teamId, def = def, gold = Game.Start.gold, mana = Game.Start.mana, pop = 0, popCap = Game.Start.popCap,
-			queue = {}, stance = "Defend", folder = folder("Team" .. teamId, stateFolder), tier = 1, keepId = 0, dropoffs = {},
+			queue = {}, queue2 = {}, barracksId = 0, stance = "Defend", folder = folder("Team" .. teamId, stateFolder), tier = 1, keepId = 0, dropoffs = {},
 			upgrades = {}, research = {}, mods = {}, yard = {}, -- castle upgrades (Config.Upgrades)
 		}
 		team.folder:SetAttribute("Faction", def.faction)

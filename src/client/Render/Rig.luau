@@ -270,14 +270,15 @@ end
 -- joint (joint[i] / rel[i], shared by all its rigs). scale = Config.Units scale; hip / pivot / centre
 -- = the body's joints at that scale.
 type Template = {
-	model: Model, joint: { number }, rel: { CFrame | false }, count: number, carry: number, pool: { RigT },
+	model: Model, joint: { number }, rel: { CFrame | false }, count: number, carry: number, carryN: number, pool: { RigT },
 	scale: number, hip: Vector3, pivot: { CFrame }, centre: { CFrame },
 	clips: string?, rootAt: CFrame, -- jointed rigs only: Assets.Animations set, root over the feet
+	tool: number?, toolEnd: number?, -- jointed rigs only: parts tool..toolEnd are the held tool; the first is the "Pickaxe" part
 }
 -- One drawn unit. The caller parents model. Jointed rigs (a look with clips) also carry the
 -- anchored root, the Motor6Ds in JOINT order, and the Animator with its loaded tracks.
 export type RigT = {
-	model: Model, parts: { BasePart }, tpl: Template, fade: number, carrying: boolean,
+	model: Model, parts: { BasePart }, tpl: Template, fade: number, loaded: number,
 	root: BasePart?, motors: { Motor6D }, animator: Animator?, tracks: { [string]: AnimationTrack | false }, clip: string?,
 }
 
@@ -301,7 +302,7 @@ local function template(typeId: string): Template
 		return CFrame.new(cf.Position * s) * cf.Rotation
 	end
 	-- joint[i] / rel[i] describe part i and are shared by every rig of this type.
-	local tpl: Template = { model = model, joint = {}, rel = {}, count = 0, carry = 0, pool = {},
+	local tpl: Template = { model = model, joint = {}, rel = {}, count = 0, carry = 0, carryN = 0, pool = {},
 		scale = s, hip = hip * s, pivot = table.create(6, CFrame.identity), centre = table.create(6, CFrame.identity),
 		rootAt = grow(rootAt) }
 	for j = 1, 6 do
@@ -356,8 +357,12 @@ local function template(typeId: string): Template
 	if look.hat then
 		addPiece(look.hat)
 	end
+	local firstHeld = tpl.count + 1
 	for _, piece in look.held do
 		addPiece(piece)
+	end
+	if look.clips and look.held[1] and look.held[1].on == "RightArm" and tpl.count >= firstHeld then
+		tpl.tool, tpl.toolEnd = firstHeld, tpl.count -- the miner's pickaxe: driven through a Motor6D called "Pickaxe" (the owner's clips animate it)
 	end
 	if look.cart then
 		-- The owner's cart model: its pivot is the ground point under the rig it was staged with, and
@@ -378,10 +383,16 @@ local function template(typeId: string): Template
 	end
 	if look.carryAt then
 		local on = look.carryOn or "LeftArm"
-		local crystal = newPart({ on = on, at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
-		crystal.Transparency = 1
-		add(crystal, on, scaled(look.carryAt, s))
-		tpl.carry = tpl.count
+		-- a heap of chunks: parts carry .. carry + carryN - 1, shown one by one as the load grows (Rig.setCarry)
+		for i, o in Looks.CarryHeap do
+			local crystal = newPart({ on = on, at = look.carryAt, size = Looks.Carry.size }, s) -- no glow on the body
+			crystal.Transparency = 1
+			add(crystal, on, scaled(look.carryAt * o, s))
+			if i == 1 then
+				tpl.carry = tpl.count
+			end
+		end
+		tpl.carryN = #Looks.CarryHeap
 	end
 	if look.clips and #bodyMotors > 0 then
 		-- Jointed rig for the owner's KeyframeSequences: the asset's Motor6Ds between R6-named limbs
@@ -402,16 +413,36 @@ local function template(typeId: string): Template
 				byName[part.Name] = part :: BasePart
 			end
 		end
+		local toolRoot: BasePart? = nil
+		for _, part in kids do
+			if part:GetAttribute("i") == tpl.tool then
+				toolRoot = part :: BasePart
+				part.Name = "Pickaxe" -- a clip's pose is matched to its Motor6D by this part name
+				byName.Pickaxe = part :: BasePart
+			end
+		end
 		for _, part in kids do
 			local i = part:GetAttribute("i") :: number
 			local r = tpl.rel[i]
 			if r then
 				local j = tpl.joint[i]
-				local weld = Instance.new("Weld")
-				weld.Part0 = if j == GROUND then root else byName[R6[j]]
-				weld.Part1 = part :: BasePart
-				weld.C0 = if j == GROUND then tpl.rootAt:Inverse() * r else r
-				weld.Parent = part
+				if part == toolRoot then
+					local motor = Instance.new("Motor6D")
+					motor.Name = "Pickaxe"
+					motor.Part0, motor.Part1, motor.C0 = byName[R6[j]], part :: BasePart, r
+					motor.Parent = part
+				else
+					local weld = Instance.new("Weld")
+					if toolRoot and tpl.tool and tpl.toolEnd and i > tpl.tool and i <= tpl.toolEnd then -- the head follows the animated handle
+						weld.Part0 = toolRoot
+						weld.C0 = (tpl.rel[tpl.tool] :: CFrame):Inverse() * r
+					else
+						weld.Part0 = if j == GROUND then root else byName[R6[j]]
+						weld.C0 = if j == GROUND then tpl.rootAt:Inverse() * r else r
+					end
+					weld.Part1 = part :: BasePart
+					weld.Parent = part
+				end
 			end
 			local b = part :: BasePart
 			b.Anchored = false
@@ -440,7 +471,7 @@ end
 -- AnimationId attribute once published; registered on the fly in Studio until then).
 local animations: { [string]: Animation | false } = {}
 -- Published clips with no Assets.Animations instance yet (set/name -> asset id).
-local PUBLISHED: { [string]: string } = { ["Miner/Dig"] = "rbxassetid://77817053167154" }
+local PUBLISHED: { [string]: string } = { ["Miner/Dig"] = "rbxassetid://77817053167154", ["Miner/Attack"] = "rbxassetid://114341665831155" }
 local function clipAnimation(set: string, name: string): Animation?
 	local id = set .. "/" .. name
 	local hit = animations[id]
@@ -535,25 +566,31 @@ function Rig.acquire(typeId: string): RigT
 		end
 	end
 	local controller = model:FindFirstChildOfClass("AnimationController")
-	return { model = model, parts = parts, tpl = tpl, fade = 0, carrying = false, root = root, motors = motors,
+	return { model = model, parts = parts, tpl = tpl, fade = 0, loaded = 0, root = root, motors = motors,
 		animator = controller and controller:FindFirstChildOfClass("Animator"), tracks = {}, clip = nil }
 end
 
 function Rig.setFade(rig: RigT, fade: number)
 	rig.fade = fade
-	local carry = rig.tpl.carry
+	local carry, n = rig.tpl.carry, rig.tpl.carryN
 	for i, part in rig.parts do
-		part.Transparency = if i == carry and not rig.carrying then 1 else fade
+		part.Transparency = if i >= carry and i < carry + n and i - carry >= rig.loaded then 1 else fade
 	end
 end
 
--- kind: "Gold" | "Mana" | nil. Shows the crystal chunk in the left hand.
-function Rig.setCarry(rig: RigT, kind: string?)
-	local crystal = rig.parts[rig.tpl.carry]
-	if crystal then
-		rig.carrying = kind ~= nil
-		crystal.Transparency = if kind then rig.fade else 1
-		crystal.Color = (Looks.Carry :: any)[kind] or Looks.Carry.Gold
+-- kind: "Gold" | "Mana" | nil; level 0..1 = how full the load is (default full). Shows that share of the chunk heap.
+function Rig.setCarry(rig: RigT, kind: string?, level: number?)
+	local tpl = rig.tpl
+	if tpl.carryN == 0 then
+		return
+	end
+	local share = level or 1
+	rig.loaded = if kind then math.clamp(math.ceil(share * tpl.carryN - 1e-4), if share > 0 then 1 else 0, tpl.carryN) else 0
+	local color = (Looks.Carry :: any)[kind] or Looks.Carry.Gold
+	for i = 0, tpl.carryN - 1 do
+		local part = rig.parts[tpl.carry + i]
+		part.Transparency = if i < rig.loaded then rig.fade else 1
+		part.Color = color
 	end
 end
 

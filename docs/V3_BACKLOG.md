@@ -16,32 +16,32 @@ UI intent are captured as decisions below.)
 ## UI (client UI/Input/Selection; owner: UI)
 1. Responsiveness audit: every key/click acts on the same frame (no waiting for a replicate round trip to show
    selection/hover/order feedback; optimistic client feedback, server stays authoritative). Fix anything that drops
-   input (GUI sinking world clicks, rate limits, context gating).
+   input (GUI sinking world clicks, rate limits, context gating). (done)
 2. Unit billboard: Defend / Garrison / Attack (and Recall, Control) buttons go on TOP of the unit, not below.
-   Add a "Control" button that possesses the unit (P still works): the owner could not find possession.
+   Add a "Control" button that possesses the unit (P still works): the owner could not find possession. (done)
 3. Move order feedback: a line/arrow drops from above into the destination circle (tween, fades). Attack orders get
-   a red variant.
+   a red variant. (done)
 4. Ctrl + clicks draws a waypoint path: units walk it in order (queued Move orders, shown as a polyline with
-   numbered nodes, Ctrl release or Enter commits, Q cancels). Server side: Move accepts `path` (list of Vector3).
+   numbered nodes, Ctrl release or Enter commits, Q cancels). Server side: Move accepts `path` (list of Vector3). (done)
 5. Combat-only select: an on-screen toggle (HUD, next to the control groups) "Fighters only" that makes drag-select,
    double-click select and Ctrl+A ignore miners/builders. State persists for the match. Also shown with a clear
-   on/off look.
+   on/off look. (done)
 6. Hover underplates (replace the highlight-only hover): units get a thin flat CYLINDER (disc) under their feet,
    obstacles/structures get a flat SQUARE plate under them (sized to their footprint). Hover = soft white, selected =
-   team colour, enemy = red. Keep the Highlight.
+   team colour, enemy = red. Keep the Highlight. (done)
 7. Crystal selection: clicking a crystal selects it and shows the amount left on the lower-right info panel
    (big number + bar). The crystal gets a billboard button "Send miner" that assigns the nearest idle miner (or the
-   nearest miner) to it. Info panel also for yard buildings.
-8. Build site billboard: a button on top "Assign builder" sends one nearest free miner to build it right now.
+   nearest miner) to it. Info panel also for yard buildings. (done)
+8. Build site billboard: a button on top "Assign builder" sends one nearest free miner to build it right now. (done)
 9. Radial cooldown icons are CIRCLES (round mask), not squares: the wipe is clipped to the circle. A slot whose item is
-   queued/queue is full is greyed out (frame + icon desaturated) with the queue count badge.
+   queued/queue is full is greyed out (frame + icon desaturated) with the queue count badge. (done)
 10. Stylised health bars: segmented bar in a dark bevelled frame, red segments that drain, small tick marks, team
     colour pip, thin white flash on hit, shows only when damaged/selected/hovered. Damage numbers keep working, get
-    a pop + drift tween and crit colour. Applies to units, structures, keeps, statues.
+    a pop + drift tween and crit colour. Applies to units, structures, keeps, statues. (done)
 11. Castle yard UI: clicking a yard building opens an upgrade list (what units / passives / abilities it improves,
-    cost, tier, research progress) and a research loading bar floats above the building (billboard).
+    cost, tier, research progress) and a research loading bar floats above the building (billboard). (done)
 12. UI feel: popups ease in/out, buttons have hover/press tweens; follow whatever the owner's Modules/Utils do
-    (Selection, Formations) before inventing new patterns.
+    (Selection, Formations) before inventing new patterns. (done)
 
 ## GAME (Sim, Config, AI; owner: GAME)
 1. Pacing: slower overall. Training times about 2x, mining slower (mineTime up, carry same), passive gold lower,
@@ -81,8 +81,9 @@ UI intent are captured as decisions below.)
 
 ## VFX (client Vfx; owner: VFX)
 1. Arrows stick: an arrow that hits a unit/structure stays embedded (parented to the target part, welded in its hit
-   orientation) for 4-6 s, then fades. Pooled, capped (e.g. 8 per target, 200 total).
+   orientation) for 4-6 s, then fades. Pooled, capped (e.g. 8 per target, 200 total). (done)
 2. Impact effects: blood splatter (units, team-tinted for undead as dark ichor), smoke puffs and dust on heavy hits and
-   deaths, stone chips on structures. Reuse Assets.Vfx and the VFX pack flipbooks; caps and pooling as before.
+   deaths, stone chips on structures. Reuse Assets.Vfx and the VFX pack flipbooks; caps and pooling as before. (done)
 3. Keep damage numbers and HP bars working at all distances (see UI 10 for the bar style; VFX owns the
    particle/world side only).
+4. Structures shake on every hit (~0.2 s damped wobble scaled by damage share), not only when destroyed. (done)

@@ -1,0 +1,69 @@
+--!strict
+-- Castle yard research as the HUD sees it: what the next tier of an upgrade costs and why it cannot be bought now,
+-- the tooltip, and buy / cancel on a click. Shared by the second row of the Z / X panel (Controllers/Hud) and the
+-- yard building's own panel (UI/YardPanel), so the rules live in one place. The server (Sim) is the authority.
+
+local Upgrades = require(game:GetService("ReplicatedStorage").Shared.Config.Upgrades)
+local Descriptions = require(script.Parent.Descriptions)
+local Fx = require(script.Parent.Fx)
+local Ctx = require(script.Parent.Ctx)
+
+local Research = {}
+
+function Research.busy(ctx: Ctx.Ctx, id: string): boolean
+	return ctx.attr("UpgradeProgress_" .. id) > 0
+end
+
+-- The tier this upgrade would buy next (nil = maxed), a padlock text when the keep is too low, and why it cannot be bought now.
+function Research.state(ctx: Ctx.Ctx, id: string): (number?, string?, string?)
+	local def = Upgrades.Defs[id]
+	local nextTier = ctx.attr("Upgrade_" .. id) + 1
+	local t = def.tiers[nextTier]
+	if not t then
+		return nil, nil, "Fully upgraded"
+	end
+	local lock = if t.keepTier > ctx.attr("KeepTier") then `KEEP TIER {t.keepTier}` else nil
+	if lock then
+		return nextTier, lock, `Needs keep tier {t.keepTier}`
+	end
+	for _, other in Upgrades.Order do
+		if other ~= id and Upgrades.Defs[other].building == def.building and Research.busy(ctx, other) then
+			return nextTier, nil, `The {Upgrades.Buildings[def.building].name} is busy`
+		end
+	end
+	if ctx.attr("Gold") < t.gold then
+		return nextTier, nil, "Not enough gold"
+	elseif ctx.attr("Mana") < t.mana then
+		return nextTier, nil, "Not enough mana"
+	end
+	return nextTier, nil, nil
+end
+
+function Research.tip(ctx: Ctx.Ctx, id: string): Descriptions.Entry
+	if Research.busy(ctx, id) then
+		local entry = Descriptions.castleUpgrade(id, ctx.attr("Upgrade_" .. id) + 1)
+		entry.gold, entry.mana = nil, nil
+		return Descriptions.because(entry, "Researching. Click to cancel and get the price back.")
+	end
+	local nextTier, _, why = Research.state(ctx, id)
+	return Descriptions.because(Descriptions.castleUpgrade(id, nextTier), why)
+end
+
+-- A click on the control of upgrade `id`: cancel it when under way, else buy the next tier (or say why not).
+function Research.activate(ctx: Ctx.Ctx, id: string, control: GuiObject)
+	if Research.busy(ctx, id) then
+		ctx.send({ type = "CancelUpgrade", upgradeId = id })
+		ctx.toast(`{Upgrades.Defs[id].name} cancelled \u{B7} refunded`)
+		return
+	end
+	local _, _, why = Research.state(ctx, id)
+	if why then
+		ctx.toast(why, true)
+		Fx.shake(control)
+		return
+	end
+	ctx.send({ type = "BuyUpgrade", upgradeId = id })
+	Fx.pulse(control, 0.08)
+end
+
+return Research

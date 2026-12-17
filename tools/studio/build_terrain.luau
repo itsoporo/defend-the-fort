@@ -85,9 +85,9 @@ for cx = X0, X1 - 1, 48 do
 				end
 				for _, k in KEEPS do
 					local kd = math.sqrt((x - k.X) ^ 2 + (z - k.Z) ^ 2)
-					if kd < 19 + 3 * math.noise(x / 7, z / 7, 8) then
+					if kd < 25 + 3 * math.noise(x / 7, z / 7, 8) then -- the courtyard keep is 30 x 26 (corner 20, 23 at tier 3)
 						top = M.Cobblestone
-					elseif kd < 25 and top == M.LeafyGrass and hash(x, z) < (25 - kd) / 6 then
+					elseif kd < 31 and top == M.LeafyGrass and hash(x, z) < (31 - kd) / 6 then
 						top = M.Ground
 					end
 				end
@@ -123,11 +123,11 @@ for cx = X0, X1 - 1, 48 do
 	task.wait()
 end
 
--- painterly palette and light: the sun travels down the valley, so the mountains never shade the lane
+-- battleground palette (dust, ash, scorched grass; same values as tools/studio/bake_look.luau, which also sets the Lighting)
 for m, c in {
-	[M.Grass] = Color3.fromRGB(104, 142, 62), [M.LeafyGrass] = Color3.fromRGB(92, 132, 58), [M.Ground] = Color3.fromRGB(136, 108, 76),
-	[M.Mud] = Color3.fromRGB(96, 78, 58), [M.Rock] = Color3.fromRGB(112, 108, 104), [M.Slate] = Color3.fromRGB(88, 92, 100),
-	[M.Cobblestone] = Color3.fromRGB(140, 134, 124), [M.Snow] = Color3.fromRGB(236, 240, 246),
+	[M.Grass] = Color3.fromRGB(96, 96, 68), [M.LeafyGrass] = Color3.fromRGB(88, 88, 64), [M.Ground] = Color3.fromRGB(118, 102, 82),
+	[M.Mud] = Color3.fromRGB(70, 60, 52), [M.Rock] = Color3.fromRGB(66, 64, 62), [M.Slate] = Color3.fromRGB(52, 53, 58),
+	[M.Cobblestone] = Color3.fromRGB(108, 102, 94), [M.Snow] = Color3.fromRGB(184, 186, 190),
 } do
 	terrain:SetMaterialColor(m, c)
 end
