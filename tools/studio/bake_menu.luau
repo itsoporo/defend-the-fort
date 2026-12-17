@@ -85,6 +85,20 @@ for i, d in { "Easy", "Medium", "Hard", "Insane" } do
 end
 button(setup, "Fog", "FOG OF WAR: ON", { Position = UDim2.fromOffset(36, 244), Size = UDim2.fromOffset(300, 56), TextSize = 22 })
 button(setup, "Start", "START BATTLE", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -32), Size = UDim2.fromOffset(588, 84), TextSize = 40, TextColor3 = T.Dark, BackgroundColor3 = rgb(255, 196, 64) }).Rim.Transparency = 0
+-- Campaign picker (shown instead of Diff/Fog while the Campaign mode is selected): 3 save slots, a difficulty cycle for new
+-- slots, and the 8 stages.
+local camp = new("Frame", { Name = "Campaign", BackgroundTransparency = 1, Visible = false, Position = UDim2.fromOffset(36, 132), Size = UDim2.fromOffset(588, 176) }, setup)
+local slotRow = new("Frame", { Name = "Slots", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 56) }, camp)
+new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, slotRow)
+for i = 1, 3 do
+	button(slotRow, "Slot" .. i, "SLOT " .. i, { LayoutOrder = i, Size = UDim2.new(0.24, -6, 1, 0), TextSize = 17 }).TextWrapped = true
+end
+button(slotRow, "Difficulty", "NEW GAME: MEDIUM", { LayoutOrder = 4, Size = UDim2.new(0.28, -4, 1, 0), TextSize = 16 }).TextWrapped = true
+local stageGrid = new("Frame", { Name = "Stages", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 68), Size = UDim2.new(1, 0, 0, 108) }, camp)
+new("UIGridLayout", { CellSize = UDim2.new(0.25, -6, 0, 50), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder }, stageGrid)
+for i = 1, 8 do
+	button(stageGrid, "Stage" .. i, tostring(i), { LayoutOrder = i, TextSize = 26 })
+end
 label(setup, "Status", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -122), Size = UDim2.fromOffset(588, 26), TextSize = 20, TextColor3 = rgb(230, 120, 110), Text = "" })
 
 if recording then

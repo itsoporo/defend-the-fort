@@ -12,6 +12,8 @@ local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Net)
 local MatchConfig = require(ReplicatedStorage.Shared.Config.Match)
+local Campaign = require(ReplicatedStorage.Shared.Config.Campaign)
+local Save = require(ReplicatedStorage.Shared.Config.Save)
 local Fx = require(script.Parent.Parent.UI.Fx)
 
 local Menu = {}
@@ -19,10 +21,10 @@ local Menu = {}
 -- Modes that can start today; the rest show LOCKED until their phase lands (docs/NEXT_SLICES.md).
 local PLAYABLE: { [string]: string } = {
 	Skirmish = "One keep against the AI. Win by destroying their Keep.",
+	Campaign = "Fight across the realm. Every first win unlocks a new unit.",
 }
 local COMING: { [string]: string } = {
 	TwoVsTwo = "Two keeps a side. Bring a friend or an AI ally.",
-	Campaign = "Fight your way across the realm, unlock a unit with every win.",
 	Custom = "Pick the arena, rules and starting gold.",
 	Ranked = "Climb the ladder against other players.",
 }
@@ -45,6 +47,9 @@ function Menu.start()
 	local camera = Workspace.CurrentCamera :: Camera
 	local config = MatchConfig.default()
 	local starting = false
+	local camp = setup.Campaign
+	local slots: any = nil -- the Data remote's GetSlots summary
+	local newDifficulty = "Medium"
 
 	-- Re-lays the baked desktop layout out for a short (phone landscape) screen and sizes the design box to the viewport.
 	local function fit()
@@ -81,6 +86,11 @@ function Menu.start()
 		setup.Heading.TextSize = if compact then 28 else 36
 		setup.Diff.Position = if compact then UDim2.fromOffset(20, 52) else UDim2.fromOffset(36, 172)
 		setup.Diff.Size = if compact then UDim2.fromOffset(560, 64) else UDim2.fromOffset(588, 64)
+		camp.Position = if compact then UDim2.fromOffset(20, 46) else UDim2.fromOffset(36, 132)
+		camp.Size = if compact then UDim2.fromOffset(560, 150) else UDim2.fromOffset(588, 176)
+		camp.Slots.Size = UDim2.new(1, 0, 0, if compact then 46 else 56)
+		camp.Stages.Position = UDim2.fromOffset(0, if compact then 56 else 68)
+		camp.Stages.UIGridLayout.CellSize = UDim2.new(0.25, -6, 0, if compact then 40 else 50)
 		setup.Fog.Position = if compact then UDim2.fromOffset(20, 130) else UDim2.fromOffset(36, 244)
 		setup.Start.AnchorPoint = if compact then Vector2.new(1, 1) else Vector2.new(0.5, 1)
 		setup.Start.Position = if compact then UDim2.new(1, -20, 1, -16) else UDim2.new(0.5, 0, 1, -32)
@@ -95,7 +105,22 @@ function Menu.start()
 	Fx.wireAll(gui) -- hover lift + press squash on every baked button
 	local pulse = TweenService:Create(setup.Start, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = GOLD_HI })
 
-	local function paint()
+	local paint: () -> ()
+	local function refreshSlots()
+		local ok, r = pcall(function()
+			return Net.Data:InvokeServer({ action = "GetSlots" })
+		end)
+		if ok and r and r.ok then
+			slots = r.data
+			local sl = slots.slots[slots.activeSlot]
+			config.stageId = if sl then Campaign.Stages[math.min(sl.stage, #Campaign.Stages)].id else nil
+		else
+			setup.Status.Text = "Saves are not available right now."
+		end
+		paint()
+	end
+
+	function paint()
 		for _, d in MatchConfig.Difficulties do
 			local b = setup.Diff[d]
 			local on = config.difficulty == d
@@ -113,9 +138,40 @@ function Menu.start()
 			b.Tag.Text = if PLAYABLE[mode] then "" else "SOON"
 			b.TextTransparency = if PLAYABLE[mode] then 0 else 0.4
 		end
+		local isCampaign = config.mode == "Campaign"
+		setup.Diff.Visible, setup.DiffLabel.Visible, setup.Fog.Visible = not isCampaign, not isCampaign and main.Tagline.Visible, not isCampaign
+		camp.Visible = isCampaign
 		setup.Heading.Text = string.upper(config.mode)
 		setup.Blurb.Text = PLAYABLE[config.mode] or COMING[config.mode] or ""
 		local ready = PLAYABLE[config.mode] ~= nil
+		if isCampaign then
+			local slot = slots and slots.slots[slots.activeSlot]
+			local stageIndex = config.stageId and Campaign.index(config.stageId)
+			ready = slot and stageIndex ~= nil and Campaign.playable(slot, config.stageId :: string) or false
+			if stageIndex then
+				local stage = Campaign.Stages[stageIndex]
+				setup.Heading.Text = `STAGE {stageIndex}: {string.upper(stage.name)}`
+				setup.Blurb.Text = stage.blurb
+			end
+			camp.Slots.Difficulty.Text = "NEW GAME: " .. string.upper(newDifficulty)
+			for i = 1, Save.MaxSlots do
+				local sl = slots and slots.slots[i]
+				local b = camp.Slots["Slot" .. i]
+				b.Text = if sl then `SLOT {i}\n{string.upper(sl.difficulty)}  {sl.stage}/{#Campaign.Stages}` else `SLOT {i}\nNEW GAME`
+				local on = slots ~= nil and slots.activeSlot == i
+				b.BackgroundColor3 = if on then SELECTED else SLATE
+				b.Rim.Transparency = if on then 0 else 0.6
+			end
+			for i = 1, #Campaign.Stages do
+				local b = camp.Stages["Stage" .. i]
+				local open = slot ~= nil and i <= slot.stage
+				local on = config.stageId == Campaign.Stages[i].id
+				b.Text = if open then tostring(i) else tostring(i) .. " ?"
+				b.TextTransparency = if open then 0 else 0.55
+				b.BackgroundColor3 = if on then SELECTED else SLATE
+				b.Rim.Transparency = if on then 0 else 0.6
+			end
+		end
 		if ready then
 			setup.Start.BackgroundColor3 = GOLD
 			pulse:Play()
@@ -125,7 +181,7 @@ function Menu.start()
 		end
 		setup.Start.TextColor3 = if ready then Color3.fromRGB(40, 28, 8) else Color3.fromRGB(160, 166, 180)
 		if not starting then
-			setup.Start.Text = if ready then "START BATTLE" else "COMING SOON"
+			setup.Start.Text = if ready then (if isCampaign then "START STAGE" else "START BATTLE") elseif isCampaign then "PICK A SLOT AND STAGE" else "COMING SOON"
 		end
 	end
 
@@ -134,11 +190,50 @@ function Menu.start()
 			config.mode = mode
 			setup.Status.Text = ""
 			paint()
+			if mode == "Campaign" then
+				refreshSlots()
+			end
 		end)
 	end
 	for _, d in MatchConfig.Difficulties do
 		setup.Diff[d].Activated:Connect(function()
 			config.difficulty = d
+			paint()
+		end)
+	end
+	camp.Slots.Difficulty.Activated:Connect(function()
+		newDifficulty = Save.Difficulties[(table.find(Save.Difficulties, newDifficulty) or 1) % #Save.Difficulties + 1]
+		paint()
+	end)
+	for i = 1, Save.MaxSlots do
+		camp.Slots["Slot" .. i].Activated:Connect(function()
+			local function call(req: any): any
+				local ok, r = pcall(function()
+					return Net.Data:InvokeServer(req)
+				end)
+				task.wait(0.2) -- the server rate-limits the Data remote
+				return if ok then r else nil
+			end
+			if not (slots and slots.slots[i]) then
+				local made = call({ action = "NewSlot", slot = i, difficulty = newDifficulty })
+				if not (made and made.ok) then
+					setup.Status.Text = "Could not make that slot."
+					return
+				end
+			end
+			call({ action = "SelectSlot", slot = i })
+			refreshSlots()
+		end)
+	end
+	for i = 1, #Campaign.Stages do
+		camp.Stages["Stage" .. i].Activated:Connect(function()
+			local sl = slots and slots.slots[slots.activeSlot]
+			if sl and i <= sl.stage then
+				config.stageId = Campaign.Stages[i].id
+			else
+				setup.Status.Text = "Win the earlier stages to open this one."
+				Fx.shake(camp.Stages["Stage" .. i])
+			end
 			paint()
 		end)
 	end
@@ -150,8 +245,8 @@ function Menu.start()
 		if starting then
 			return
 		end
-		if not PLAYABLE[config.mode] then
-			setup.Status.Text = "That mode is coming soon."
+		if not PLAYABLE[config.mode] or (config.mode == "Campaign" and not config.stageId) then
+			setup.Status.Text = if config.mode == "Campaign" then "Pick a save slot first." else "That mode is coming soon."
 			Fx.shake(setup.Start)
 			return
 		end
