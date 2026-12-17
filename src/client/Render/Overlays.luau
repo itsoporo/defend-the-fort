@@ -432,7 +432,7 @@ local function layoutSegments(bar: Bar, maxHp: number)
 		local root = seg.fill.Parent :: Frame
 		root.Visible = true
 		root.Position = UDim2.fromScale((i - 1) / n, 0)
-		root.Size = UDim2.new(1 / n, -1, 1, 0) -- 1 px between segments
+		root.Size = UDim2.new(1 / n, -2, 1, 0) -- 2 px between the thick segments
 	end
 	for i = n + 1, #bar.list do
 		(bar.list[i].fill.Parent :: Frame).Visible = false

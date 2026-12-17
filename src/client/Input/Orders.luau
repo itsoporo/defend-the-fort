@@ -165,7 +165,7 @@ local function nearestMiner(at: Vector3): number?
 		local def = UnitDefs[part:GetAttribute("TypeId") :: string]
 		local state = part:GetAttribute("State")
 		if part:IsA("BasePart") and part:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" then
-			local free = state == "Idle"
+			local free = state == "Idle" or not part:GetAttribute("Building") -- a miner raising another site is the last pick
 			local d = (part.Position - at).Magnitude
 			if (free and not idle) or (free == idle and d < bestDist) then
 				best, bestDist, idle = part:GetAttribute("EntityId") :: number, d, free

@@ -168,11 +168,11 @@ Looks.PlayerRing = { radius = 3, thickness = 0.14, transparency = 0.55 } -- unde
 -- the bar shrinks up close but never below `px` at RTS distance. bar / name = pixel heights of the
 -- bar and of the name line above it. y = studs above the top of the unit / part.
 Looks.Bars = {
-	unit = { studs = 0.7, px = 52, bar = 8, name = 14, y = 0.25 },
+	unit = { studs = 0.7, px = 52, bar = 12, name = 14, y = 0.25 },
 	-- structures: studs = footprint * widthPerStud, clamped; px = studs * pxPerStud. Keep / Tower: wider.
-	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 8, name = 16, y = 1 },
-	wide = { Keep = { studs = 9, px = 120, bar = 11 }, Tower = { studs = 5, px = 70, bar = 9 } },
-	hpPerSegment = 35, segmentPx = 4, maxPx = 300, -- one segment per 35 HP at 4 px each, up to 300 px (the Statue: 2500 HP = 71 segments)
+	structure = { widthPerStud = 0.5, minWidth = 2, maxWidth = 8, pxPerStud = 10, minPx = 40, bar = 12, name = 16, y = 1 },
+	wide = { Keep = { studs = 9, px = 120, bar = 16 }, Tower = { studs = 5, px = 70, bar = 13 } },
+	hpPerSegment = 100, segmentPx = 10, maxPx = 260, -- one thick segment per 100 HP at 10 px each, up to 260 px (the Statue: 2500 HP = 25 segments)
 	tickEvery = 100, -- HP per tick mark (as the owner's HealthTagger); 1000 when that would be > maxTicks
 	maxTicks = 24,
 	build = rgb(120, 190, 255), -- fill colour while under construction (shows Progress, not HP)
@@ -205,19 +205,24 @@ Looks.Paths = {
 
 -- The owner's mining cart, pushed by miners (pivot = ground under the rig it was staged with).
 Looks.Cart = { "Assets", "Models", "Props", "MiningCart" }
-local inCart = at(0.35, 2.2, -7.7, 0, 20, 15) -- crystal chunk heaped in the cart (Ground frame)
+-- Floor centre of the cart's tub (Ground frame, rig units), measured from the MiningCart mesh: the tub body is
+-- 2.75 wide (x) x 6.0 long (z) x 2.1 tall, centred (0.14, 1.91, -5.32); its dish floor is y 1.18 and flat over
+-- x +-0.5, z -1.5..+0.6 (curving up to the walls), the rim is y 2.76, the bowl runs about z -1.9..+1.7.
+local inCart = at(0.14, 1.18, -5.42)
 
 -- Crystal chunk a miner holds in its left hand while in the Return state, by the `Carry` attribute.
-Looks.Carry = { size = v3(1.5, 1.8, 1.5), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
--- Where each chunk of a growing load sits, relative to carryAt (rig units): the first is the centre, the rest
--- pile up around it and on top, so a half-full cart looks half full.
-Looks.CarryHeap = { -- offsets from carryAt's position in the cart's own (untilted) axes: bed ~4 wide x ~8.6 long
-	CFrame.new(0, 0, 0) * CFrame.Angles(0.05, 0.3, 0.1),
-	CFrame.new(-0.95, 0, 2.5) * CFrame.Angles(0.1, 1.0, -0.15),
-	CFrame.new(0.95, 0, -2.5) * CFrame.Angles(-0.1, -0.6, 0.15),
-	CFrame.new(0.95, 0, 2.5) * CFrame.Angles(0.1, 2.1, 0.1),
-	CFrame.new(-0.95, 0, -2.5) * CFrame.Angles(0, -1.2, -0.1),
-	CFrame.new(0, 1.0, 0.2) * CFrame.Angles(0.15, 0.8, 0.2),
+Looks.Carry = { size = v3(0.85, 0.75, 0.85), Gold = rgb(255, 205, 60), Mana = rgb(80, 170, 255) }
+-- Where each chunk of a growing load sits, relative to carryAt (rig units, the tub's floor centre). One chunk per
+-- sixth of the Fill: the first four tile the floor (diagonal pairs first, so a part-full cart is spread out), the
+-- last two nest on top. Every chunk stays inside the tub (x +-1.07, z -1.9..+1.6 at chunk height, top below the
+-- 0.85 rim); the jitter is small and fixed.
+Looks.CarryHeap = {
+	CFrame.new(0.44, 0.405, -0.87) * CFrame.Angles(0.05, 0.20, 0.04),
+	CFrame.new(-0.40, 0.405, 0.83) * CFrame.Angles(-0.04, -0.15, 0.05),
+	CFrame.new(-0.43, 0.405, -0.82) * CFrame.Angles(0.03, 0.10, -0.05),
+	CFrame.new(0.41, 0.405, 0.88) * CFrame.Angles(-0.05, -0.22, 0.03),
+	CFrame.new(0.03, 1.0, -0.46) * CFrame.Angles(0.06, 0.25, -0.04),
+	CFrame.new(-0.03, 1.0, 0.44) * CFrame.Angles(-0.05, -0.18, 0.05),
 }
 
 -- One attack animation per `AttackTick`, chosen by Config.Units role. See Animations.luau.

@@ -31,7 +31,6 @@ local Looks = require(script.Parent.Parent.Render.UnitLooks)
 local CAM_DIST, CAM_PITCH, CAM_FOV, CAM_HEIGHT = 17, math.rad(30), 68, 2.6 -- studs behind, degrees down, field of view, studs above the feet
 local TWEEN = 0.8 -- s: camera hand-over, in and out
 local FOLLOW = 12 -- 1/s: how hard the camera chases the unit
-local TURN = 0.005 -- radians per pixel of right-drag
 local SEND_GAP, SEND_BEAT, AIM_EPS = 0.08, 0.25, 1.5 -- s between input messages, s between heartbeats, studs of aim drift worth a message
 local RMB_MOVE, RMB_TIME = 6, 0.35 -- px / s: beyond either, a right press was a camera turn
 local GOLD, RED = Color3.fromRGB(255, 214, 110), Color3.fromRGB(255, 84, 72)
@@ -75,6 +74,12 @@ function Possession.start()
 	end
 	local units = Workspace:WaitForChild("Units")
 	local bar = gui.Main.Bar
+	local release = bar:FindFirstChild("Release") -- baked by tools/studio/bake_possess_release.luau: the plain way out
+	if release and release:IsA("GuiButton") then
+		release.Activated:Connect(function()
+			Net.Command:FireServer({ type = "Unpossess" })
+		end)
+	end
 	local K = {
 		Possess = keyCode("Possess"), Block = keyCode("PossessBlock"), Attack = keyCode("PossessAttack"),
 		W = Enum.KeyCode.W, A = Enum.KeyCode.A, S = Enum.KeyCode.S, D = Enum.KeyCode.D,
@@ -208,6 +213,10 @@ function Possession.start()
 		{ look = -Vector3.zAxis, offset = Vector3.zero, type = Enum.CameraType.Custom, fov = 70, zoom = nil }
 	local blend = Instance.new("NumberValue") -- 0 = the RTS view, 1 = behind the unit; the tween drives it
 	local blendTween: Tween? = nil
+	local free = false -- true once the default (Custom) camera drives the view, like a humanoid's
+	local outCF: CFrame? = nil -- where the lens was when the default camera handed back
+	local subjectWas: (BasePart | Humanoid)? = nil
+	local gone = 0 -- seconds the unit has been missing while we still think we possess it
 	local savedSelection: { number } = {}
 	local controls: { Enable: (any, boolean) -> () }? = nil
 	local rmb: { time: number, moved: number }? = nil
@@ -311,8 +320,11 @@ function Possession.start()
 			local p = part.Position - Vector3.new(0, part.Size.Y / 2, 0) -- the feet
 			focus = if (focus - p).Magnitude > 40 then p else focus:Lerp(p, 1 - math.exp(-dt * FOLLOW))
 		end
+		if free then
+			return -- the default camera owns the view while on: right-drag turns it, scroll zooms
+		end
 		local b = blend.Value
-		cam.CFrame = restoreCFrame():Lerp(followCFrame(), b)
+		cam.CFrame = restoreCFrame():Lerp(outCF or followCFrame(), b)
 		cam.FieldOfView = restore.fov + (CAM_FOV - restore.fov) * b
 	end
 
@@ -352,7 +364,7 @@ function Possession.start()
 		bar.Slots.F.Visible = kit.block ~= nil
 		bar.Slots.F.Key.Text = Keys.Bindings.PossessBlock.key
 		bar.Slots.F.NameLabel.Text = "BLOCK"
-		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  {Keys.Bindings.Possess.key} releases`
+		bar.Hint.Text = `WASD move  \u{B7}  mouse aims  \u{B7}  click / {Keys.Bindings.PossessAttack.key} attack  \u{B7}  right-drag turns the camera  \u{B7}  scroll zooms  \u{B7}  Z X C still buy  \u{B7}  {Keys.Bindings.Possess.key} or Release lets go`
 	end
 
 	local function updateBar()
@@ -427,9 +439,14 @@ function Possession.start()
 	end
 
 	local function finishLeave()
+		if phase == "off" then
+			return
+		end
 		RunService:UnbindFromRenderStep("PossessionCamera")
 		phase = "off"
+		free, outCF = false, nil
 		cam.CameraType = restore.type
+		cam.CameraSubject = subjectWas
 		cam.FieldOfView = restore.fov
 		local zoom = restore.zoom
 		if zoom then -- the default camera forgets its zoom: pin it to the RTS distance for a moment, then free the limits
@@ -460,8 +477,13 @@ function Possession.start()
 		end
 		phase = "out"
 		attackMouse, rmb = false, nil
+		if free then -- take the lens back from the default camera where it stands, then fly home
+			free, outCF = false, cam.CFrame
+			cam.CameraType = Enum.CameraType.Scriptable
+		end
 		showBar(false)
 		setBlend(0, finishLeave)
+		task.delay(TWEEN + 0.5, function() if phase == "out" then finishLeave() end end) -- never stay stuck in possession if the tween did not report
 	end
 
 	local function enter(part: BasePart)
@@ -476,6 +498,8 @@ function Possession.start()
 		Selection.clear()
 		InputContext.set("possess", true)
 		restore.type, restore.fov = cam.CameraType, cam.FieldOfView
+		subjectWas = cam.CameraSubject
+		free, outCF, gone = false, nil, 0
 		restore.zoom = {player.CameraMinZoomDistance, player.CameraMaxZoomDistance, (cam.CFrame.Position - cam.Focus.Position).Magnitude}
 		local character = player.Character
 		restore.offset = cam.CFrame.Position - (if character then character:GetPivot().Position else Vector3.zero)
@@ -502,6 +526,14 @@ function Possession.start()
 		showBar(true)
 		RunService:BindToRenderStep("PossessionCamera", Enum.RenderPriority.Camera.Value + 2, function(dt)
 			stepCamera(dt)
+			if phase ~= "off" and phase ~= "out" and not (mine and mine.Parent and mine:GetAttribute("State") ~= "Dead") then
+				gone += dt
+				if gone > 0.5 then -- the unit is gone (died) but the server's word never arrived: let go ourselves
+					leave()
+				end
+			else
+				gone = 0
+			end
 			if mine and phase ~= "out" then
 				aimPoint = aimAt(focus)
 				sendInput(false)
@@ -509,7 +541,18 @@ function Possession.start()
 			end
 		end)
 		setBlend(1, function()
+			if phase ~= "in" then
+				return
+			end
 			phase = "on"
+			local zoom0 = { player.CameraMinZoomDistance, player.CameraMaxZoomDistance }
+			player.CameraMinZoomDistance, player.CameraMaxZoomDistance = CAM_DIST, CAM_DIST -- start where the tween ended, then let the player zoom
+			cam.CameraSubject = mine
+			cam.CameraType = Enum.CameraType.Custom
+			free = true
+			task.delay(0.2, function()
+				player.CameraMinZoomDistance, player.CameraMaxZoomDistance = zoom0[1], zoom0[2]
+			end)
 		end)
 	end
 
@@ -545,7 +588,7 @@ function Possession.start()
 					send({ type = "Unpossess" })
 				elseif phase ~= "out" then
 					for slot, code in SLOT_KEYS do
-						if key == code and (kit :: any)[slot] then
+						if key == code and (kit :: any)[slot] and InputContext.get() == "possess" then -- not while a placement owns Q
 							send({ type = "PossessAbility", slot = slot })
 						end
 					end
@@ -557,7 +600,7 @@ function Possession.start()
 				end
 			end
 		elseif phase == "on" or phase == "in" then
-			if t == Enum.UserInputType.MouseButton1 and not overGui(input.Position) then
+			if t == Enum.UserInputType.MouseButton1 and not overGui(input.Position) and InputContext.get() == "possess" then
 				attackMouse = true
 			elseif t == Enum.UserInputType.MouseButton2 then
 				rmb = { time = os.clock(), moved = 0 }
@@ -568,7 +611,6 @@ function Possession.start()
 	UserInputService.InputChanged:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseMovement and rmb and phase ~= "off" then
 			rmb.moved += input.Delta.Magnitude
-			yaw -= input.Delta.X * TURN
 		end
 	end)
 

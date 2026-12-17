@@ -34,6 +34,8 @@ local markColor: { Color3 } = {}
 local markAlpha: { number } = {}
 local range: Overlays.DashRing? = nil
 local rangeFor: BasePart? = nil
+local disc: CylinderHandleAdornment? = nil -- the faint fill under the dashed range ring
+local RING_ROT = CFrame.Angles(math.pi / 2, 0, 0) -- cylinder adornment axis (Z) up
 local groups: { [Leg]: Group } = {}
 local order: { Group } = {}
 
@@ -139,13 +141,18 @@ local function rangeOf(part: BasePart): (number?, number)
 		return Game.Keep.range + Game.Keep.radius, num(part, "Team") or 0
 	end
 	local def = Game.Structures[typeId]
-	return if def and def.range then def.range + def.radius else nil, num(part, "Team") or 0
+	local shoots = if def and def.range then def elseif def and def.upgradeTo then Game.Structures[def.upgradeTo] else nil -- a Post shows what its Watchtower will cover
+	return if def and shoots and shoots.range then shoots.range + def.radius else nil, num(part, "Team") or 0
 end
 
 local function hideRange()
 	if range then
 		Overlays.freeDash(range)
 		range, rangeFor = nil, nil
+	end
+	if disc then
+		disc:Destroy()
+		disc = nil
 	end
 end
 
@@ -168,6 +175,22 @@ local function drawRange(cam: Camera)
 	Overlays.resizeDash(ring, radius)
 	local ground = flat(part.Position)
 	Overlays.placeDash(ring, ground, Overlays.scaleAt((cam.CFrame.Position - ground).Magnitude))
+	local fill: CylinderHandleAdornment = disc :: any
+	if not fill then
+		local template = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Templates"):WaitForChild("Ring") :: CylinderHandleAdornment
+		fill = template:Clone() :: CylinderHandleAdornment
+		fill.Adornee = Workspace.Terrain -- at the origin, so CFrame is a world CFrame
+		fill.AlwaysOnTop = false
+		fill.ZIndex = 0
+		fill.Height = 0.06
+		fill.InnerRadius = 0
+		fill.Transparency = 0.86
+		fill.Color3 = Looks.TeamColor[team] or Color3.new(1, 1, 1)
+		fill.Parent = Workspace.Terrain
+		disc = fill
+	end
+	fill.Radius = radius
+	fill.CFrame = CFrame.new(ground.X, 0.11, ground.Z) * RING_ROT
 end
 
 local function step()

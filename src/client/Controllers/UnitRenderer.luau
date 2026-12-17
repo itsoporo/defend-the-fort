@@ -248,6 +248,9 @@ local function poll(u: Unit, now: number)
 	if not carry and u.state == "Gather" and type(fill) == "number" and type(ft) == "string" then
 		kind, level = ft, fill
 	end
+	if root:GetAttribute("Building") then -- raising a site: the cart is empty (the carried load is kept and banked after the job)
+		kind = nil
+	end
 	level = math.floor(level * 6 + 0.5) / 6
 	if kind ~= u.carry or level ~= u.carryLevel then
 		u.carry, u.carryLevel = kind, level

@@ -35,8 +35,8 @@ Keys.Bindings = {
 	Retreat = { key = "L", contexts = { "world", "panel" }, label = "Retreat stance" },
 	-- panels
 	PanelUnit = { key = "Z", contexts = { "world", "panel" }, label = "Unit panel" },
-	PanelBuilding = { key = "X", contexts = { "world", "panel" }, label = "Building panel" },
-	PanelSpell = { key = "C", contexts = { "world", "panel" }, label = "Spell panel" },
+	PanelBuilding = { key = "X", contexts = { "world", "panel", "build" }, label = "Building panel" },
+	PanelSpell = { key = "C", contexts = { "world", "panel", "power" }, label = "Spell panel" },
 	PanelSlots = { key = "One..Six", contexts = { "panel" }, label = "Panel slots" },
 	PanelUpgrades = { key = "Shift+One..Six", contexts = { "panel" }, label = "Castle upgrades (second row of the panel)" },
 	KeepUpgrade = { key = "U", contexts = { "world", "panel" }, label = "Upgrade keep" },

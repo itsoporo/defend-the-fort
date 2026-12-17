@@ -613,6 +613,25 @@ function Hud.start()
 		hintRow.Label.Text = text or ""
 	end
 
+	-- While a mode is armed (placing, casting, attack-move, a path, possessing) a small tag on the pointer says how to get out.
+	local function refreshModeTip()
+		if touch or spectator then
+			return
+		end
+		local ctx = InputContext.get()
+		local text: string? = nil
+		if BuildMode.current or PowerMode.current or ctx == "waypoint" or ctx == "attack" then
+			text = `{keyText("Cancel")} - cancel`
+		elseif ctx == "possess" then
+			text = `{keyText("Possess")} - release`
+		end
+		if text and (tipOwner == nil or (tipOwner == main and tooltip.Card.Top.Header.Text ~= string.upper(text))) then
+			showTip(main, { title = text, text = "" })
+		elseif not text and tipOwner == main then
+			hideTip()
+		end
+	end
+
 	---- The bottom panel (Z Unit / X Building / C Spell) ----
 
 	local function entriesOf(kind: string): { string }
@@ -1665,10 +1684,16 @@ function Hud.start()
 			return
 		end
 		local name = input.KeyCode.Name
-		local context = InputContext.get()
+		local real = InputContext.get()
+		local context = if real == "possess" then (if panelKind then "panel" else "world") else real -- possessing: the buy panels still answer
 		local function hit(bind: string): boolean
 			local b = Keys.Bindings[bind]
 			return name == b.key and table.find(b.contexts, context) ~= nil
+		end
+		if (context == "build" and hit("PanelBuilding")) or (context == "power" and hit("PanelSpell")) then
+			BuildMode.set(nil) -- the key that opened it again backs out
+			PowerMode.set(nil)
+			return
 		end
 		for _, kind in PANEL_ORDER do
 			if hit(PANELS[kind].bind) then
@@ -1677,7 +1702,7 @@ function Hud.start()
 			end
 		end
 		if hit("Cancel") then
-			if context == "panel" then
+			if context == "panel" and real ~= "possess" then -- Q is an ability while possessing
 				setPanel(nil)
 			end
 		elseif hit("Help") then
@@ -1751,6 +1776,7 @@ function Hud.start()
 		refreshGroups()
 		refreshBillboard()
 		refreshEntityMenus()
+		refreshModeTip()
 		if #ops > 0 then
 			refreshTeam() -- drop the optimistic queue changes the server has confirmed or ignored
 		end

@@ -10,7 +10,7 @@ local PowerMode = require(script.Parent.PowerMode)
 
 local changed = Instance.new("BindableEvent")
 
-local PRIORITY = { "possess", "formation", "waypoint", "power", "build", "attack", "panel" }
+local PRIORITY = { "power", "build", "possess", "formation", "waypoint", "attack", "panel" } -- placing / casting wins over possession: you can still buy while driving a unit
 local flags: { [string]: boolean } = {}
 
 local InputContext = {

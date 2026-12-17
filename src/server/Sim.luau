@@ -350,7 +350,7 @@ function kill(e: Entity, by: Entity?)
 			Net.Event:FireAllClients("Bounty", { team = payee.id, amount = bounty, position = e.pos })
 		end
 		setState(e, "Dead")
-		Debris:AddItem(e.part, 1.5) -- leaves time for the client death animation
+		Debris:AddItem(e.part, 7 + math.random() * 3) -- the body lies there 7-10 s (the client plays the fall at once)
 	elseif e.kind == "Structure" then
 		if e.garrison then
 			ungarrison(e)
@@ -904,8 +904,7 @@ end
 local function stepBuild(u: Entity, order: any, dt: number)
 	local s = Sim.entities[order.structure]
 	if not s or s.built then
-		-- next queued job (Build with queue = true), else the nearest unfinished site (a dragged wall
-		-- line), else back to gold
+		-- next queued job (Build with queue = true), else back to gold
 		local queued = order.next
 		while queued and #queued > 0 do
 			local nxt = Sim.entities[table.remove(queued, 1) :: number]
@@ -914,24 +913,11 @@ local function stepBuild(u: Entity, order: any, dt: number)
 				return
 			end
 		end
-		local nextSite, nextD
-		for _, e in Sim.entities do
-			if e.built == false and e.team == u.team then
-				local d = dist(u.pos, e.pos)
-				if d < 40 and (not nextD or d < nextD) then
-					nextSite, nextD = e, d
-				end
-			end
-		end
-		if nextSite then
-			order.structure = nextSite.id
-		else
-			gatherNearest(u)
-		end
+		gatherNearest(u) -- never grab another site by itself: only an explicit (or queued) Build order moves a builder on
 		return
 	end
 	local at = closest(s, u.pos)
-	if not moveToward(u, at, dt, s.radius + 1.5) then
+	if not moveToward(u, at, dt, s.radius + 3.2) then
 		setState(u, "Move")
 		return
 	end
@@ -947,7 +933,7 @@ local function stepGarrison(u: Entity, order: any, dt: number)
 		u.order = nil
 		return
 	end
-	if not moveToward(u, s.pos, dt, s.radius + 1.5) then
+	if not moveToward(u, s.pos, dt, s.radius + 3) then
 		setState(u, "Move")
 		return
 	end
@@ -1003,6 +989,9 @@ local function stepUnit(u: Entity, dt: number)
 	end
 
 	local order = u.order
+	if u.def.role == "Miner" then
+		u.part:SetAttribute("Building", (order ~= nil and order.type == "Build") or nil) -- client: auto-picked crews skip busy builders
+	end
 	if u.def.role == "Miner" and (not order or order.type == "Gather" or order.type == "Build") and minerFight(u, dt, order == nil) then
 		return
 	end

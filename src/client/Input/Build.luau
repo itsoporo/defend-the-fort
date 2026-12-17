@@ -334,7 +334,8 @@ local function step(dt: number)
 	end
 end
 
--- Selected own miners; when none are selected, two of the team's miners (the rest keep mining).
+-- Selected own miners; when none are selected, two of the team's miners that are not already building (the rest
+-- keep mining; a builder never leaves its site for a new one by itself).
 local function builders(): { number }
 	local miners = Orders.split(Orders.ownUnits(team))
 	if #miners > 0 then
@@ -343,7 +344,7 @@ local function builders(): { number }
 	for _, unit in unitsFolder:GetChildren() do
 		local def = UnitDefs[unit:GetAttribute("TypeId") :: string]
 		local state = unit:GetAttribute("State")
-		if unit:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" and #miners < 2 then
+		if unit:GetAttribute("Team") == team and def and def.role == "Miner" and state ~= "Dead" and state ~= "Garrisoned" and not unit:GetAttribute("Building") and #miners < 2 then
 			table.insert(miners, unit:GetAttribute("EntityId") :: number)
 		end
 	end

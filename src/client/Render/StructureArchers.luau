@@ -27,7 +27,7 @@ local R = {
 }
 
 -- Where the archers' feet are, as a share of the root part's height (the prefab's deck: a Watchtower's roof sits above its platform).
-local DECK = { Tower = 0.45, Post = 0.93, Outpost = 0.95 } :: { [string]: number }
+local DECK = { Tower = 0.45, Post = 0.84, Outpost = 0.95 } :: { [string]: number }
 local SENTRY = { Post = 1 } :: { [string]: number } -- structures that show lookouts without any garrison (set to {} to drop them)
 local MAX_SLOTS = 8 -- archers drawn on one structure
 local WALKWAY_INSET = 0.6 -- studs: the walkway sits this far below the top of a battlemented part (merlons stand higher)
