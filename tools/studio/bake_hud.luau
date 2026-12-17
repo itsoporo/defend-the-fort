@@ -2,7 +2,7 @@
 -- Layout: top bar (resources, both Statues, the Heart, clock), bottom dock (Z / X / C panel tabs + army
 -- stances), the bottom-centre ActionPanel (units / buildings / overseer spells), control groups,
 -- minimap, selection panel, structure info panel, crystal panel, castle-yard research panel, the floating
--- billboard templates (unit, crystal, build site, research bar). Also deletes the old StarterGui.Powers.
+-- billboard templates (unit, crystal, build site, yard name plate). Also deletes the old StarterGui.Powers.
 -- Paste into the Studio command bar in Edit mode (see README.md). Replaces an existing StarterGui.Hud.
 -- This is the only place the HUD calls Instance.new; src/client/Controllers/Hud.luau only finds
 -- children by name and sets properties (its `type` block lists the tree). Renaming something here
@@ -109,7 +109,8 @@ local AUTO_X, AUTO_Y, AUTO_XY = Enum.AutomaticSize.X, Enum.AutomaticSize.Y, Enum
 local MARGIN, GAP = 12, 12
 local SLOT_W, SLOT_H = 124, 176 -- a slot of the bottom panel (units, buildings, spells)
 local UP_H = 112 -- an upgrade slot (the row under them: castle yard research)
-local PANEL_SLOTS = 6
+local PANEL_SLOTS = 8 -- the bigger roster (8 units per faction)
+local UP_SLOTS = 6 -- castle upgrades per panel
 local BOT_H = 92 -- dock and control-group strip height
 local PILL_W, PILL_H, QUEUE_H = 200, 44, 64
 local TOP_W, TOP_H = 1428, 66
@@ -339,6 +340,13 @@ local function shine(parent: Instance, corner: number)
 	new("UICorner", { CornerRadius = UDim.new(0, corner) }, flash)
 end
 
+-- Dark disc laid over a circular icon while its slot cannot be used right now (queued behind another unit).
+local function greyDisc(parent: Instance, props: { [string]: any }?)
+	local g = new("Frame", { Name = "Grey", BackgroundColor3 = Color3.fromRGB(70, 72, 80), BackgroundTransparency = 0.25, ZIndex = 3, Visible = false })
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, g)
+	return apply(g, props, parent)
+end
+
 -- One slot of the bottom panel: big picture, name strip, hotkey, queued count, big price, radial
 -- cooldown with seconds, tier lock with its reason. Baked with placeholder content; the runtime refills it.
 local function slotButton(parent: Instance, order: number)
@@ -403,13 +411,6 @@ local function upgradeSlot(parent: Instance, order: number)
 	return b
 end
 
--- Dark disc laid over a circular icon while its slot cannot be used right now (queued behind another unit).
-local function greyDisc(parent: Instance, props: { [string]: any }?)
-	local g = new("Frame", { Name = "Grey", BackgroundColor3 = Color3.fromRGB(70, 72, 80), BackgroundTransparency = 0.25, ZIndex = 3, Visible = false })
-	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, g)
-	return apply(g, props, parent)
-end
-
 local function marker(name: string, size: number, props: { [string]: any }?, parent: Instance?)
 	return apply(new("Frame", { Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size), ZIndex = 2 }), props, parent)
 end
@@ -459,13 +460,29 @@ local function buttonBillboard(name: string, text: string, lift: number)
 	return gui
 end
 
--- A bar floating over a castle yard building while it researches: the upgrade and the seconds left.
-local function researchBillboard()
-	local gui = new("BillboardGui", { Name = "ResearchBillboard", Size = UDim2.fromOffset(240, 52), SizeOffset = Vector2.new(0, 0.5), StudsOffsetWorldSpace = Vector3.new(0, 6, 0),
-		AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 300, Enabled = false, ResetOnSpawn = false })
+-- The name plate floating over each castle yard building (both teams): picture, name, level pips 0..3 and, while
+-- researching, the upgrade with a progress bar. AlwaysOnTop, distance-capped; the card grows upward from the anchor.
+local function yardBillboard()
+	local gui = new("BillboardGui", { Name = "YardBillboard", Size = UDim2.fromOffset(240, 120), SizeOffset = Vector2.new(0, 0.5), StudsOffsetWorldSpace = Vector3.new(0, 6, 0),
+		AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 220, Enabled = false, ResetOnSpawn = false })
 	local root = new("CanvasGroup", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
-	label(root, "Label", { Size = UDim2.new(1, 0, 0, 24), TextSize = 19, TextColor3 = T.Title, Text = "" })
-	bar(root, "Bar", T.Gold, { Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 20) }, 0)
+	local card = new("Frame", { Name = "Card", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(224, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = T.Shade, BackgroundTransparency = 0.2 }, root)
+	new("UICorner", { CornerRadius = UDim.new(0, 8) }, card)
+	new("UIStroke", { Color = T.Title, Transparency = 0.5, Thickness = 1.5 }, card)
+	list(card, false, 4)
+	pad(card, 8, 6)
+	local head = new("Frame", { Name = "Head", LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30) }, card)
+	icon(head, nil, { Size = UDim2.fromOffset(30, 30) })
+	label(head, "Title", { Size = UDim2.fromScale(1, 1), TextSize = 21, TextColor3 = T.Title, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Text = "FORGE" })
+	local pips = new("Frame", { Name = "Pips", LayoutOrder = 2, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14) }, card)
+	list(pips, true, 6, { HorizontalAlignment = CENTER, VerticalAlignment = MIDDLE })
+	for i = 1, 3 do
+		local pip = new("Frame", { Name = "Pip" .. i, LayoutOrder = i, Size = UDim2.fromOffset(12, 12), Rotation = 45, BackgroundColor3 = rgb(58, 60, 70) }, pips)
+		new("UIStroke", { Color = T.Shade, Thickness = 1.5 }, pip)
+	end
+	local work = new("Frame", { Name = "Work", LayoutOrder = 3, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), Visible = false }, card)
+	label(work, "Label", { Size = UDim2.new(1, 0, 0, 20), TextSize = 17, TextColor3 = T.Secondary, Text = "" })
+	bar(work, "Bar", T.Gold, { Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, 16) }, 0)
 	return gui
 end
 
@@ -496,7 +513,7 @@ function builders.Templates()
 	unitBillboard().Parent = templates
 	buttonBillboard("CrystalBillboard", "SEND MINER", 3.2).Parent = templates
 	buttonBillboard("SiteBillboard", "ASSIGN BUILDER", 3.2).Parent = templates
-	researchBillboard().Parent = templates
+	yardBillboard().Parent = templates
 
 	-- Every picture in the manifest, by key: the runtime copies .Image from here (units, structures).
 	local icons = new("Folder", { Name = "Icons" }, templates)
@@ -593,7 +610,7 @@ function builders.ActionPanel()
 	-- Castle yard research under the main row (Unit: Forge / Fletcher / Armory, Building: Mason's Yard).
 	local ups = new("Frame", { Name = "Upgrades", BackgroundTransparency = 1, Position = UDim2.fromOffset(20, 30 + SLOT_H + 14), Size = UDim2.new(1, -40, 0, UP_H) }, card)
 	list(ups, true, GAP)
-	for i = 1, PANEL_SLOTS do
+	for i = 1, UP_SLOTS do
 		upgradeSlot(ups, i)
 	end
 	return group

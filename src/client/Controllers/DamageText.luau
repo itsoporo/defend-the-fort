@@ -7,8 +7,8 @@
 -- a 0.2 s punch (Quad In) toward the camera while the number grows 0.4 -> 0.8, a random 35-50 deg tilt
 -- over 0.65 s from 0.15 s, then from 0.35 s a 2 stud drop in camera space (Sine In) while it fades
 -- (0.5 s). Clones of Assets.Templates.DamageText are pooled (at most MAX_LIVE at once), never destroyed.
--- On top of the owner's motion: a scale bounce (pop-in with overshoot), a flash image from the VFX pack behind the
--- number (a squashing burst; a spinning star for a huge blow, which also shakes the number), numbers on the same
+-- On top of the owner's motion: a scale bounce (pop-in with overshoot), a flash behind the
+-- number (a squashing disc; a spinning diamond for a huge blow, which also shakes the number), numbers on the same
 -- target stack upwards instead of overlapping. Every HP drop also plays an impact (Vfx/Hits).
 
 local Players = game:GetService("Players")
@@ -26,7 +26,6 @@ local MERGE = 0.2 -- s: further hits on the same entity add into the number alre
 local HEAL_MERGE = 0.5 -- heals tick (regen, garrison): merge longer so they read as one number
 local BIG = 0.25 -- a hit of at least this share of MaxHP is drawn bigger
 local HUGE = 0.4 -- ... and this share gets the star flash and shakes
-local BURST, STAR = "rbxassetid://6490035152", "rbxassetid://1084970835" -- the pack's burst and 4-point star decals
 local LIFE = 0.85 -- 0.35 s of punch + tilt, then the 0.5 s drop and fade
 local PARKED = CFrame.new(0, -500, 0)
 -- Gui size: studs + pixels, aspect 4:1 like the template, so a number stays legible far away
@@ -56,7 +55,8 @@ type Label = {
 	value: number,
 	heal: boolean,
 	key: BasePart?,
-	pop: ImageLabel,
+	pop: Frame, -- the flash: a plain frame (a disc, a square for a huge blow); never an image, whose black matte showed as a box
+	corner: UICorner,
 	huge: boolean,
 	lift: number, -- studs the number has been pushed up by newer ones on the same target (eased toward liftTo)
 	liftTo: number,
@@ -87,13 +87,18 @@ local function newLabel(): Label
 	gui.AlwaysOnTop = true -- a number behind a body says nothing
 	gui.LightInfluence = 0
 	gui.Enabled = false
-	local pop = Instance.new("ImageLabel") -- the flash behind the number (pooled with the label)
+	gui.ClipsDescendants = false -- the pop-in and the flash grow past the gui
+	local pop = Instance.new("Frame") -- the flash behind the number (pooled with the label)
 	pop.Name = "Pop"
-	pop.BackgroundTransparency = 1
+	pop.BorderSizePixel = 0
+	pop.BackgroundTransparency = 1 -- from the first frame
+	pop.Size = UDim2.new()
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = pop
 	pop.AnchorPoint = Vector2.new(0.5, 0.5)
 	pop.Position = UDim2.fromScale(0.5, 0.5)
 	pop.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	pop.ImageTransparency = 1
 	pop.ZIndex = 1
 	pop.Parent = gui
 	amount.ZIndex = 2
@@ -102,7 +107,7 @@ local function newLabel(): Label
 	return {
 		part = part, gui = gui, amount = amount, stroke = amount.TextStrokeTransparency,
 		t0 = 0, start = Vector3.zero, punch = Vector3.zero, drop = Vector3.zero, tilt = 0,
-		value = 0, heal = false, key = nil, pop = pop, huge = false, lift = 0, liftTo = 0,
+		value = 0, heal = false, key = nil, pop = pop, corner = corner, huge = false, lift = 0, liftTo = 0,
 	}
 end
 
@@ -173,7 +178,7 @@ local function show(part: BasePart, delta: number, maxHp: number)
 		label.amount.TextStrokeTransparency = label.stroke
 		label.amount.Rotation = 0
 		setText(label, maxHp)
-		label.pop.Image = if label.huge then STAR else BURST
+		label.corner.CornerRadius = UDim.new(if label.huge then 0 else 0.5, 0)
 		return
 	end
 
@@ -222,9 +227,10 @@ local function show(part: BasePart, delta: number, maxHp: number)
 	amount.Rotation = 0
 	amount.Size = UDim2.fromScale(0.3, 0.3)
 	setText(label, maxHp)
-	label.pop.Image = if label.huge then STAR else BURST
-	label.pop.ImageColor3 = if label.huge then Color3.fromRGB(255, 236, 160) else amount.TextColor3
-	label.pop.ImageTransparency = 0.35
+	label.corner.CornerRadius = UDim.new(if label.huge then 0 else 0.5, 0)
+	label.pop.Rotation = if label.huge then 45 else 0
+	label.pop.BackgroundColor3 = if label.huge then Color3.fromRGB(255, 236, 160) else amount.TextColor3
+	label.pop.BackgroundTransparency = 0.55
 	label.part.CFrame = CFrame.new(label.start)
 	label.gui.Enabled = true
 end
@@ -291,14 +297,14 @@ local function step()
 			local e = 1 - (1 - pt) * (1 - pt)
 			if l.huge then
 				l.pop.Size = UDim2.fromScale(1.4 + 2.4 * e, 1.4 + 2.4 * e)
-				l.pop.Rotation = 100 * e
+				l.pop.Rotation = 45 + 100 * e
 			else
 				l.pop.Size = UDim2.fromScale(0.7 + 2.2 * e, 1.5 - 0.7 * e)
 				l.pop.Rotation = 0
 			end
-			l.pop.ImageTransparency = 0.3 + 0.7 * e
-		elseif l.pop.ImageTransparency < 1 then
-			l.pop.ImageTransparency = 1
+			l.pop.BackgroundTransparency = 0.55 + 0.45 * e
+		elseif l.pop.BackgroundTransparency < 1 then
+			l.pop.BackgroundTransparency = 1
 		end
 		table.insert(moveParts, l.part)
 		table.insert(moveCFs, CFrame.new(pos))

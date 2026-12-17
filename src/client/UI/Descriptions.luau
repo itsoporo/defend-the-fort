@@ -304,7 +304,7 @@ Descriptions.Keys = {
 	{ K("Disperse"), "Disperse" },
 	{ "1-5", "Control groups (Ctrl+N saves)" },
 	{ `{K("PanelUnit")} {K("PanelBuilding")} {K("PanelSpell")}`, "Unit / Building / Spell panel" },
-	{ "1-6", "Slot of the open panel" },
+	{ "1-8", "Slot of the open panel" },
 	{ K("CancelLast"), "Cancel last queued" },
 	{ K("KeepUpgrade"), "Upgrade post / keep" },
 	{ `{K("Defend")} {K("Advance")} {K("Retreat")}`, "Defend / Advance / Retreat" },

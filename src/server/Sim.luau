@@ -719,6 +719,12 @@ local function stepHealer(u: Entity, order: any, dt: number)
 		if not t then
 			u.order = nil
 		end
+	elseif order and order.type == "Follow" then
+		local t = Sim.entities[order.target]
+		goal = t and t.pos
+		if not t then
+			u.order = nil
+		end
 	elseif order then
 		goal = order.pos
 	end
@@ -1054,6 +1060,13 @@ local function stepUnit(u: Entity, dt: number)
 		return
 	end
 
+	if order and order.type == "Follow" then -- the owner's Follow state: stay by an own unit, fighting what comes near
+		local leader = Sim.entities[order.target]
+		if not leader or leader.hp <= 0 then
+			u.order, order = nil, nil
+		end
+	end
+
 	local target
 	if order and order.type == "Attack" then
 		target = Sim.entities[order.target]
@@ -1085,6 +1098,8 @@ local function stepUnit(u: Entity, dt: number)
 		else
 			setState(u, "Move")
 		end
+	elseif order and order.type == "Follow" then
+		setState(u, if moveToward(u, Sim.entities[order.target].pos, dt, 3) then "Idle" else "Move")
 	elseif camp then -- nothing to fight: back to its spot, licking its wounds
 		if u.hp < u.maxHp then
 			u.hp = math.min(u.maxHp, u.hp + u.maxHp * Game.Wildkin.regen * dt)
@@ -1530,6 +1545,22 @@ function handlers.Attack(teamId: number, cmd: any): (boolean, any)
 	return true
 end
 
+-- The owner's Follow state (ReplicatedStorage.Modules.Utils.Unit.States): the selected fighters trail cmd.targetId, one of
+-- their own units, and fight what comes near. Guard = Hold and GoTo = Move below are the owner's names for the same orders.
+function handlers.Follow(teamId: number, cmd: any): (boolean, any)
+	local leader = entityAt(cmd.targetId)
+	if not leader or leader.kind ~= "Unit" or leader.team ~= teamId then
+		return false, "bad target"
+	end
+	for _, u in ownUnits(teamId, cmd.unitIds) do
+		if u ~= leader and u.def.role ~= "Miner" then
+			u.order = { type = "Follow", target = leader.id }
+			u.hold = false
+		end
+	end
+	return true
+end
+
 function handlers.Gather(teamId: number, cmd: any): (boolean, any)
 	local res = entityAt(cmd.resourceId)
 	if not res or res.kind ~= "Resource" then
@@ -1628,6 +1659,9 @@ function handlers.Hold(teamId: number, cmd: any): (boolean, any)
 	end
 	return true
 end
+
+handlers.Guard = handlers.Hold -- the owner's state names (Modules.Utils.Unit.States): Guard = Hold, GoTo = Move
+handlers.GoTo = handlers.Move
 
 -- Army-wide stance, for one-tap control, applied to EVERY unit of the team whatever it is doing (moving,
 -- holding, garrisoned): Defend (rally in front of the keep), Advance (attack-move to the enemy Statue),

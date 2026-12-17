@@ -96,3 +96,10 @@ and `HpBar` (the segmented health bar; its name line is copied from the owner's 
 into the command bar, save the place. Re-running replaces only those three. `bake_hud.luau` also bakes the
 crystal / build-site / research billboards, the crystal panel, the yard research panel and the Fighters-only
 toggle; re-run it after any change to those.
+
+## bake_barracks.luau
+
+Builds the Barracks prefab `Assets.Models.Structures.Barracks` (timber hall on a stone footing, stepped gable roof, door, weapon rack, banner pole) from primitives: an
+invisible footprint root Part (`Game.Structures.Barracks.size`) with the visible parts inside it, front = -Z. Parts named `Banner` are tinted with `Game.TeamColors` by
+`Sim.createSite`. Run in Edit mode (execute_luau or the command bar), then save the place; re-running replaces it. It reads a clone of `Shared.Config.Game` so it never sees a
+stale cached module.

@@ -46,25 +46,25 @@ UI intent are captured as decisions below.)
 ## GAME (Sim, Config, AI; owner: GAME)
 1. Pacing: slower overall. Training times about 2x, mining slower (mineTime up, carry same), passive gold lower,
    build times longer, keep upgrades longer, unit speeds already -13% (Units.SPEED_SCALE). The match should take
-   several minutes before the first real clash. Tune in config only; no logic rewrites.
+   several minutes before the first real clash. Tune in config only; no logic rewrites. (done)
 2. Miner combat: miners have an Attack clip (Miner/Attack = rbxassetid://114341665831155 in Rig PUBLISHED). A miner
    fights back ONLY when (a) its resource ran dry and no other node is near, or (b) it is being hit by a melee unit,
    or an enemy swordsman is within ~3 studs. Otherwise it keeps mining. Small damage (Delver 6, Thrall 6). Resume
-   mining after the fight.
+   mining after the fight. (done)
 3. Barracks: new buildable structure (built by miners, Z/X/C Building panel). Trains the infantry roster
    (Bladesworn/Reaver, Bulwark/Dreadguard) as a second production queue closer to the front, with its own rally. Cost
-   300 gold, hp 900, tier 1. AI builds one when it has surplus gold.
+   300 gold, hp 900, tier 1. AI builds one when it has surplus gold. (done)
 4. Walls: a placed wall of length N is built from segments stretched evenly to fill the span exactly (no gaps, no
-   overlaps): segment length = N / ceil(N / segmentSize). Client placement ghost shows the same split.
+   overlaps): segment length = N / ceil(N / segmentSize). Client placement ghost shows the same split. (done)
 5. Flying units: Angel (Oathbound) and Demon (Gravemark) hover above the ground, ignore walls/stakes for movement, can
    be hit only by ranged units and towers/keep arrows (melee cannot reach). Tier 2 (Bastion), 2 pop, mana cost.
-   Angel supports (smite + heals a little), Demon attacks (fire bolt).
+   Angel supports (smite + heals a little), Demon attacks (fire bolt). (done)
 6. Giant: a huge unit (scale 2.2, hp 1400) that can only be trained after the "Giant's Rite" upgrade (Armory, needs
-   Citadel) and costs gold + mana + 5 pop; slow, splash melee, big structure damage. Both factions.
-7. Control (possession) stays; also expose on the billboard button. Ability readouts must show on the possession bar.
+   Citadel) and costs gold + mana + 5 pop; slow, splash melee, big structure damage. Both factions. (done)
+7. Control (possession) stays; also expose on the billboard button. Ability readouts must show on the possession bar. (GAME side done: the bar reads Config/Abilities so the new units' kits show; the billboard Control button is UI 2)
 8. Align with the owner's conventions: read ReplicatedStorage.Modules (Utils.Damage, Unit states Guard/Follow/GoTo,
    Selection, Hitbox, Formations, AnimTagger). Where our code duplicates one of these, follow their approach (naming,
-   attribute tags, state names) unless it would break the server-authoritative sim.
+   attribute tags, state names) unless it would break the server-authoritative sim. (done)
 9. Pickaxe: the pickaxe prop's Motor6D is named "Pickaxe" (place-only edit on the miner rig/prefab, done by WORLD).
 
 ## WORLD (place art, Blender, Studio bake; owner: WORLD)

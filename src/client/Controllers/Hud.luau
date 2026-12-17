@@ -116,7 +116,7 @@ local PANELS: { [string]: PanelDef } = {
 	Spell = { bind = "PanelSpell", tab = "TabSpell", title = "Overseer" },
 }
 local PANEL_ORDER = { "Unit", "Building", "Spell" }
-local DIGITS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6 }
+local DIGITS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6, [Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8 }
 local RMB_TIME, RMB_MOVE = 0.35, 6 -- a right click shorter and stiller than this closes the panel (longer = camera drag)
 local TIP_DX, TIP_DY = 18, 26 -- design px from the pointer to the tooltip's corner
 local PENDING_TIME = 1 -- s an optimistic queue change waits for the server before it is forgotten
@@ -716,7 +716,7 @@ function Hud.start()
 		end
 	end
 
-	-- Puts the kind's entries into the six baked slots; slots beyond the list hide.
+	-- Puts the kind's entries into the eight baked slots; slots beyond the list hide.
 	local function fillPanel(kind: string)
 		local ids = entriesOf(kind)
 		slotIds = ids
@@ -997,20 +997,28 @@ function Hud.start()
 		end
 		local first = parts[1]
 		local single = if first and #parts == 1 then str(first, "Kind") else ""
-		info.hide()
-		yard.hide()
-		resource.hide()
+		local isYard = single == "Structure" and (first :: BasePart):GetAttribute("Team") == teamId and Upgrades.Buildings[str(first :: BasePart, "TypeId")] ~= nil
+		-- hide the side panels that do not apply (never the one about to show again: hide fades and would win over show)
+		if not (single == "Structure" and not isYard) then
+			info.hide()
+		end
+		if not isYard then
+			yard.hide()
+		end
+		if single ~= "Resource" then
+			resource.hide()
+		end
 		if single == "Structure" then
 			selection.Visible = false
-			if first:GetAttribute("Team") == teamId and Upgrades.Buildings[str(first, "TypeId")] then
-				yard.show(first)
+			if isYard then
+				yard.show(first :: BasePart)
 			else
-				info.show(first)
+				info.show(first :: BasePart)
 			end
 			return
 		elseif single == "Resource" then
 			selection.Visible = false
-			resource.show(first)
+			resource.show(first :: BasePart)
 			return
 		end
 		selection.Visible = #parts > 0
@@ -1480,7 +1488,7 @@ function Hud.start()
 			frame.Visible = false
 		end
 	else
-		for i = 1, 6 do
+		for i = 1, 8 do
 			local slot: Slot = as(panelCard.Slots:FindFirstChild("Slot" .. i) :: Instance)
 			panelSlots[i] = slot
 			click(slot, function()
@@ -1505,7 +1513,7 @@ function Hud.start()
 				togglePanel(kind)
 			end)
 			tip(tab, function()
-				return { title = `{PANELS[kind].title} panel`, text = `Press {keyText(PANELS[kind].bind)} to open or close. Then press 1-6 or click a slot.\n{keyText("Cancel")}, right-click or a click outside closes it.` }
+				return { title = `{PANELS[kind].title} panel`, text = `Press {keyText(PANELS[kind].bind)} to open or close. Then press 1-8 or click a slot.\n{keyText("Cancel")}, right-click or a click outside closes it.` }
 			end)
 		end
 		for i = 1, Game.MaxQueue do
