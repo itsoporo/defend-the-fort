@@ -22,3 +22,6 @@ Last update: 2026-12-17, main session.
 
 ## Campaign map (in progress)
 - Code done: `Controllers/CampaignMap.luau`, `tools/studio/bake_campaign_map.luau`, Menu's Campaign button opens the map (grid picker removed), HUD-behind-menu guard. **Not yet baked into the place**: run `loadstring(HttpService:GetAsync("http://127.0.0.1/tools/studio/bake_campaign_map.luau"))()` in Edit, then `Preview=CampaignMap` to screenshot. Until baked, the Campaign button logs a warning and does nothing.
+
+## Name
+The game is now **Hold the Fort** (menu title, audio descriptions). The Roblox place/Studio window is still named "Blox Wars" and runbooks keep matching that name. Renaming the experience on Roblox is an owner action (store-facing), so I left it.

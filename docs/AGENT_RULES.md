@@ -14,13 +14,13 @@ StarterGui (never Instance.new for UI at runtime), original names/art only.
 - Never bind Escape. Keys live in src/shared/Config/Keys.luau and `Keys.check()` must keep passing.
 - No API keys, no outside services, nothing about the owner's identity leaves this machine.
 - Do not commit or push; the lead commits. Do not launch Studio or other heavy programs (the machine has ~1 GB free
-  RAM). If the Hold the Fort window is gone, stop and report.
+  RAM). If the Blox Wars window is gone, stop and report.
 - Other agents work in parallel in the same checkout. Edit only the files your brief owns (small surgical edits in
   shared files like Sim.luau / Game.luau are fine: re-read the region right before editing, never rewrite a whole shared
   file, never revert someone else's change). Run `git status` / `git diff <file>` if something looks off.
 
 ## Studio
-- Place "Hold the Fort" (placeId 104125089112091). Studio ids change: call list_roblox_studios and pick "Hold the Fort"
+- Place "Blox Wars" (placeId 104125089112091). Studio ids change: call list_roblox_studios and pick "Blox Wars"
   (now 543800f7-c89f-4d02-8f0e-7c6909b04bf8). Rojo is connected, src edits sync live in Edit mode (give it ~5 s; the
   server half of a running playtest does not hot-reload, restart play).
 - `require(Game)` inside execute_luau is cached per session: bake scripts that need fresh config must run the
