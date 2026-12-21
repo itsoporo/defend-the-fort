@@ -28,3 +28,11 @@
 - Council planning round: Fable + Opus slice order merged into docs/NEXT_SLICES.md; Gemini scored menu v2 (6/4/6/5/5/6), see docs/SCORECARD.md.
 - Done: menu v2 (FredokaOne, gold START pulse, pips, SOON tiles, hover/press via Fx.wire), fog toggle wired (MatchState.Fog), Match.onFinish + DevSim win, Controllers/Preview registry, all src `--!strict`, SFX manifest (40 rows) + 7 sounds uploaded (3 approved + baked), docs/WELCOME_BACK.md.
 - Next: M2b+B1 (3D backdrop + Gemini list), then R1/S1/C1 per NEXT_SLICES.
+
+- 2026-12-21 (away run, branch t3/away-master-plan-slice): NO SLICE BUILT, free RAM was 0.9 GB (runbook: commit/save and stop).
+  Studio was closed at run start; relaunched once (Blox Wars, edit). Note: `rojo serve` needs `--port 34875` (default is 34872) and the
+  Rojo plugin needs a manual Connect + Accept (click it via `user_mouse_input` with `plugin_gui_id` "edit_cloud_13916111004_Rojo 7.8.0");
+  accepting the first sync crashed Studio (it came back by itself ~minutes later, still WITHOUT the latest code: no
+  `CampaignMap` controller yet, so `bake_campaign_map.luau` is still **bake pending**). Analyzer clean on main (3810689).
+  Next run: check free RAM first; if > 3 GB connect Rojo, bake campaign map, screenshot Preview=CampaignMap (phone + desktop), Fable
+  council, save_place; then L1a (loadout wiring, code-only) is the next unchecked slice. Needs owner: nothing new.
