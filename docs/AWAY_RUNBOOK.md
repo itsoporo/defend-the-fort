@@ -16,7 +16,7 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   generation call, log each in `docs/SFX_MANIFEST.md`, call `account_get_usage` first and stop at about 70 % of the plan.
   Other credit-spending tools (Higgsfield, etc.) stay off unless MASTER_PLAN says otherwise.
 - Gemini and other council members get only screenshots/code, never the owner's name, email or account details.
-- Never stop a playtest you did not start. In Play mode, do code-only work this run. Keep one Blox Wars window only and
+- Never stop a playtest you did not start. In Play mode, do code-only work this run. Keep one Hold the Fort window only and
   at most 2-3 agents at once (the PC has little free RAM, see the studio-tooling memory note).
 - Animations are the owner's (`Rig.play`). Never bind Escape. Mobile first, kid-friendly, UI as baked instances.
 - Commit only with a clean analyzer, message "Checkpoint: ...". Push after a good commit if the last push is over
@@ -69,7 +69,7 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   Studio in sync; start it if the port is not listening).
 - Analyzer: `rojo sourcemap default.project.json -o sourcemap.json; ./tools/bin/luau-lsp.exe analyze --sourcemap=sourcemap.json --definitions=tools/globalTypes.d.luau src`
   (errors are lines matching `\([0-9]+,[0-9]+\)`).
-- Place: "Blox Wars", placeId 104125089112091, universeId 10385326419. Studio ids change on relaunch: always `list_roblox_studios`.
+- Place: "Hold the Fort", placeId 104125089112091, universeId 10385326419. Studio ids change on relaunch: always `list_roblox_studios`.
 - Baked UI (StarterGui, ReplicatedStorage.Assets, Terrain, Map) is not in git: rebake via `tools/studio/*.luau`
   (`tools/studio/README.md`) in Edit mode, then `save_place`. Edit-mode `require` is cached: use the fresh-require
   loader (see the studio-tooling memory / earlier bakes: loadstring each module's Source, check a marker string first).
@@ -79,7 +79,7 @@ End by appending 3-5 lines to `docs/AWAY_LOG.md` and replying with the same.
   research / review / design / test / general. Call `orchestrator_capabilities` once per run before the first delegate.
 
 ## Studio health check (every run, first)
-1. `list_roblox_studios`. If an instance named "Blox Wars" exists, use it.
+1. `list_roblox_studios`. If an instance named "Hold the Fort" exists, use it.
 2. If none: Studio probably crashed or was closed. `Get-Process RobloxStudioBeta`. Never kill other Studio windows.
    Try the `open_place` tool for placeId 104125089112091 / universeId 10385326419; if unavailable launch with
    `Start-Process "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:104125089112091+universeId:10385326419"`,

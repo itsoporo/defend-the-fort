@@ -61,7 +61,7 @@ local holder = new("Frame", { Name = "Main", BackgroundTransparency = 1, Size = 
 local main = new("Frame", { Name = "Content", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1280, 720) }, holder)
 new("UIScale", { Name = "Scale", Scale = 1 }, main)
 
-label(main, "Title", { Position = UDim2.fromOffset(80, 70), Size = UDim2.fromOffset(700, 80), Font = SERIF, TextSize = 76, TextColor3 = T.Title, TextXAlignment = Enum.TextXAlignment.Left, Text = "BLOX WARS" })
+label(main, "Title", { Position = UDim2.fromOffset(80, 70), Size = UDim2.fromOffset(700, 80), Font = SERIF, TextSize = 76, TextColor3 = T.Title, TextXAlignment = Enum.TextXAlignment.Left, Text = "HOLD THE FORT" })
 label(main, "Tagline", { Position = UDim2.fromOffset(84, 148), Size = UDim2.fromOffset(700, 30), TextSize = 24, TextColor3 = T.Secondary, TextXAlignment = Enum.TextXAlignment.Left, Text = "Oathbound against Gravemark. Hold the Heart." })
 
 local modes = new("Frame", { Name = "Modes", BackgroundTransparency = 1, Position = UDim2.fromOffset(80, 214), Size = UDim2.fromOffset(400, 430) }, main)

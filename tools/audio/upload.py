@@ -18,7 +18,7 @@ def call(url, data=None, headers=None):
 
 def upload(path):
     name = os.path.splitext(os.path.basename(path))[0]
-    meta = json.dumps({"assetType": "Audio", "displayName": ("BW " + name)[:50], "description": "Blox Wars sound",
+    meta = json.dumps({"assetType": "Audio", "displayName": ("BW " + name)[:50], "description": "Hold the Fort sound",
                        "creationContext": {"creator": {"userId": USER_ID}}})
     b = uuid.uuid4().hex
     ctype = mimetypes.guess_type(path)[0] or "audio/wav"
